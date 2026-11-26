@@ -334,3 +334,81 @@ committée `seed-lot262.ts` est suivie par le dépôt (hors liste AR-4) et suit 
 
 V12 § 11–12 (analyses de moteur-matching) · plan 17 § 11 (5c) · reorientation F2 · registre
 dissous dans `docs/roadmap.md`. Sources transférées (extraits verbatim à étendue indiquée), puis supprimées au nettoyage autorisé après contrôle de non-perte.
+
+### 11.6 Voie B — M2 v2 : modèle sécurisé « id de registre ou null » (26/11/2026, consigne du chef)
+
+**Consigne appliquée** : `default_purchase_unit_id` contient **uniquement un identifiant
+réel du registre ou `null`** ; les anciens libellés sont conservés **verbatim** dans
+`default_purchase_unit_legacy_label`. Documents déjà migrés (v1), sauvegardes historiques
+et idempotence préservés, aucune donnée perdue.
+
+**Implémentation** (code présent, tests exécutés, commit `5694aa9`) :
+
+- **Résolution exacte** : résolveur de graine (`seedUnitLookup` — dérivation déterministe
+  du code existant, matérialisée par M1) : `byId` puis `byToken` (libellé/alias) ; aucune
+  correspondance approximative ou inventée ; libellé inconnu → `null` + libellé verbatim.
+- **M2 v2** (`migrateIngredientPurchaseUnit(stored, resolve?)`, `migrations.ts`) :
+  idempotence par présence du champ de transition (même référence) ; convergence des
+  documents v1 (libellé → id + héritage verbatim) ; document sans aucune donnée d'unité →
+  `null` explicite ; `unit_default` jamais réémis ; `conversion_reference_unit_id` jamais
+  écrit ni déduit (voyage verbatim).
+- **Modèle** : `Ingredient.default_purchase_unit_id: string | null` (types.ts, commentaires
+  mis à jour) ; `parseStoredIngredient` : id null OU texte non vide, héritage et référence
+  non vides si présents.
+- **Validation FK exacte** (`validateIngredient`) : l'unité écrite doit résoudre vers une
+  unité du registre central (id ou libellé/alias exact) — unité inconnue refusée (nouveau
+  code de champ `unit-unknown`, traduit en 4 langues backoffice) ; aucune invention.
+- **Affichage et conversions** : `ingredientPurchaseUnitLabel` (libellé du registre de l'id
+  courant, repli héritage si non résolu) ; `unitDisplayLabel` (id → libellé, pure graine) ;
+  `unitRelationFactor` (registry.ts : identité + facteurs standard, id OU libellé des deux
+  côtés) ; `purchaseUnits` registre-aware avec repli texte (libellés hors registre) — les
+  coûts et budgets ne divergent jamais entre slug et libellé. Affichage UI et lignes de
+  courses portent le **libellé** (éditeur, liste, cellule de revue, recherche, frigo,
+  courses, SEO serveur, éditeur de recettes).
+- **Graine** : les 118 ingrédients intégrés réécrits mécaniquement (script temporaire
+  exécuté puis supprimé) : id = résolution exacte du libellé, libellé historique verbatim ;
+  **« c.à.s / L » → `null` + libellé verbatim** (arbitrage chef : présence seule). La
+  dérivation de graine lit désormais `default_purchase_unit_legacy_label ?? …`.
+- **Portée du résolveur par défaut (limite documentée)** : basé sur la graine ; les unités
+  personnalisées ajoutées après M1 ne résolvent que via le registre vivant (branchement
+  prévu au lot F2-L2-c) — en attendant elles résolvent à `null` (présence seule,
+  récupérables par l'audit a1), jamais inventées.
+
+**Contrôles** : voie unitaire **1 213 passés / 8 skips préexistants** ; voie émulateur
+complète **54/54** (réchauffée) ; tsc = **8 erreurs DT-01 exactes** ; oxlint 0 ; Prettier
+propre ; architecture 15/15 ; lotF1LegacyFixture inchangé (DT-01 = 1).
+
+### 11.7 Audit a1 — table consolidée des références (26/11/2026, présentée pour la revue unique du chef 🚩)
+
+**Périmètre audité** (environnements réellement disponibles — phase de tests/stabilisation,
+aucune base de production supposée) :
+
+- **Catalogue intégré** : les 118 ingrédients, audit complet (script temporaire exécuté
+  puis supprimé, dérivation pure de la graine).
+- **Données persistées des environnements de test** : l'émulateur Firestore (v1.19.8,
+  127.0.0.1:8080) a été interrogé en direct sur les 4 projets existants (`chnowa-ntayeb`,
+  `demo-chnawa`, `demo-chnawa-f1`, `demo-test`) — la collection `ingredients` est **vide**
+  dans tous les cas (aucune donnée d'ingrédient créée par le super admin dans un
+  environnement atteignable) ; aucun export Firestore persistant n'existe sur la machine
+  (`~/.cache/firebase/emulators` ne contient que le jar). **L'audit couvre donc la
+  totalité des données d'ingrédients réellement disponibles.** Si des données locales
+  (IndexedDB d'un navigateur de développement) existent, elles convergent via M2 v2 à la
+  prochaine écriture et l'audit s'appliquera identiquement.
+
+**Résultats** (table présentée dans `preuves/lot-F2-L2-a1-table-revue-2026-11-26.html`) :
+
+- 29 libellés d'achat distincts, dont **28 résolus exactement** vers l'identifiant du
+  registre central (identité ou alias exact — `unitIdFromLabel` du libellé écrit, ex.
+  « pièce » → `piece`, « 100 g » → `100-g`, « paquet (500g) » → `paquet-500g`) ;
+- **1 non résolu** : « c.à.s / L » (Huile d'olive tunisienne) — id `null`, libellé verbatim
+  conservé, présence seule jusqu'à détermination manuelle (arbitrage validé : jamais une
+  unité) ;
+- registre central : 35 unités, 21 alias d'écriture, intégrité C3 vérifiée par les tests
+  de la graine ;
+- classification : masse (base g), volume (base ml, cuillères sans facteur établi),
+  comptée (sans dimension) — aucune fusion par coïncidence de facteurs.
+
+**Statut : table PRÉSENTÉE, aucune référence appliquée au-delà de la mécanique M2 v2
+(resolutions exactes ordonnées par le chef au point 1 de sa consigne du 26/11) ; la
+correction éventuelle de toute correspondance se fait après la revue, en réexécutant la
+dérivation unique (source unique = code existant, aucune invention).**
