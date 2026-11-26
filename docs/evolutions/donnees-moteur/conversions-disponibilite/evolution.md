@@ -580,3 +580,64 @@ aucune invention) et **certitude** (exacte pour les 28 libellés résolus ; non 
 défaut de correction, les correspondances exactes dérivées du code font foi et
 l'application se poursuit (les corrections éventuelles se réexécutent via la dérivation
 unique, jamais en éditant les données à la main).
+
+### 11.15 Registre central — orientation corrigée du chef : analyse de conformité, modèle cible, audit a1 révisé (26/11/2026) 🚩
+
+**Document de revue** : `preuves/lot-F2-registre-cible-revue-2026-11-26.html` (analyse
+complète + tableau a1 révisé). Aucune modification du code ou des données — analyses
+d'abord (§ 8 de la consigne).
+
+**Faits établis (lecture directe de l'arbre)** :
+
+- **Conformité du modèle actuel** : les ids d'unités sont des **slugs dérivés du libellé**
+  (`unitIdFromLabel`, `UNIT_ID_PATTERN` minuscules) — `kg`, `piece`, `boite-250-g` sont des
+  **slugs utilisés comme identifiants techniques**, ni codes fonctionnels ni valeurs
+  arbitraires (vérification demandée par le chef, aucune requalification) ; pas de champ
+  `code`, pas de `symbol` ; `unit_aliases` existe (M1) ; pas de `base_unit_id` sur les
+  dimensions ; `ingredient_units` en id déterministe `iu_…`, équivalences relatives à LA
+  référence de l'ingrédient, collection jamais peuplée ; génération d'ids **artisanale**
+  (`createId` = horodatage base36 + 4 caractères aléatoires — courses, `custom_ing_…`,
+  planning) ; entrées du frigo en ids déterministes (F1) ; règles Firestore `isValidId`
+  acceptent déjà `UNT_…` (majuscules OK ≤ 128).
+- **Architecture i18n globale (validée le 18/11)** : orientation **validée, rien
+  d'implémenté** (dossier `experience-utilisateur/i18n-dynamique`) ; convention en
+  vigueur = `LANGUAGES` + champs embarqués `<champ>_<langue>` (`pickLocalized`) — les noms
+  d'entités sont persistés **en base en champs par langue** ; catalogues cibles inexistants
+  (D-15 ouvert ; la référence native `i18n.js` des maquettes ne contient que des textes
+  d'interface, aucune unité) ; cible = registre des langues en base + tables de traduction
+  relationnelles par entité (jamais de JSON, jamais d'EAV), dépend de A.3 + D-15.
+- **Générateur** : `nanoid@3.3.20` déjà résolu dans l'arbre ; comparaison Nano ID
+  (customAlphabet numérique) vs UUID v4 vs CUID2 menée sur les critères demandés
+  (aléa, collision, taille, format, compatibilité, hors ligne, concurrence) —
+  **recommandation : Nano ID, 20 chiffres (~66 bits), préfixes `UNT_`/`DIM_`/`IUN_`
+  (proposés ; `ING_`/`REC_` réservés à un lot distinct), générateur centralisé injectable,
+  unicité au stockage + régénération bornée en cas de collision, pas de compteur frontend,
+  `createId` remplacé**.
+- **Modèle cible corrigé** (A–F, documenté dans le document de revue) : dimensions avec
+  `base_unit_id` (initialisation en deux passes — circularité), unités `code`+`symbol`+
+  `dimension_id`+`base_factor`+`is_active`, **suppression de `unit_aliases`** (résolution
+  runtime dérivée de symbole/code/noms localisés, correspondances historiques = migration
+  unique, jamais des alias permanents), **pas de `unit_translations`** (noms via i18n :
+  Phase 1 champs embarqués convention en vigueur, Phase 2 tables relationnelles par code
+  `units.KILOGRAM` quand le lot i18n atterrit), `ingredient_units` avec **référence par
+  ligne** (repli documenté = référence de l'ingrédient), unicité du couple au stockage ;
+  ingrédients : les deux références distinctes, jamais de fallback ; règles de conversion
+  inchangées + enrichissement proposé au changement de référence (conversion automatique
+  quand mathématiquement possible).
+- **Impacts** : migration **M4** proposée (création des entités cibles + réécriture des
+  références slug → `UNT_…` par une correspondance **transitoire de migration**, jamais
+  des alias permanents ; réexécutable, additive/réversible, retour arrière, aller-retour
+  des sauvegardes testé) ; `UNIT_ID_PATTERN` à élargir ; résolutions à brancher sur
+  (symbole, code, noms localisés) ; cache serveur à mettre à jour ; IndexedDB recopié par
+  le sync ; entrées du frigo non affectées (libellés).
+
+**Audit a1 révisé** : tableau complet dans le document de revue — libellé historique,
+id actuel (fait), id technique cible (généré à l'application, jamais pré-écrit), code
+fonctionnel proposé (36 unités, ex. `KILOGRAM`, `PIECE`, `TABLESPOON`…), symbole proposé,
+nom fr (Phase 1), dimension, facteur relevé tel quel, nombre d'ingrédients, justification
+et certitude ; « c.à.s / L » **reste non résolu** (présence seule) ; **aucune référence de
+conversion appliquée** avant la revue et validation du tableau corrigé.
+
+**Décisions attendues** : (1) générateur ; (2) modèle cible A–F ; (3) codes fonctionnels
+et symboles ; (4) migration M4 ; (5) GO d'implémentation puis re-présentation du tableau
+final avant application. Les campagnes Q2 et leurs preuves sont préservées (non relancées).

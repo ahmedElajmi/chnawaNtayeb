@@ -1,0 +1,143 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><style>
+:root { color-scheme: light dark; }
+body { font-family: system-ui, sans-serif; margin: 0; padding: 18px 22px 40px; color: var(--foreground,#e5e7eb); background: transparent; font-size: 13px; line-height: 1.5; }
+h1 { font-size: 18px; margin: 0 0 6px; } h2 { font-size: 15px; margin: 26px 0 8px; border-bottom: 1px solid var(--border,#2b3240); padding-bottom: 4px; }
+h3 { font-size: 13px; margin: 16px 0 6px; }
+.meta { color: var(--muted-foreground,#9ca3af); font-size: 12px; margin-bottom: 12px; }
+table { border-collapse: collapse; width: 100%; margin: 8px 0; }
+th { text-align: left; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted-foreground,#9ca3af); border-bottom: 1px solid var(--border,#2b3240); padding: 5px 8px; }
+td { padding: 4px 8px; border-bottom: 1px solid var(--border,#232a36); vertical-align: top; }
+code { font-family: ui-monospace, monospace; font-size: 12px; color: var(--chart-1,#7dd3fc); }
+.flag { color: #fbbf24; font-weight: 700; } .ok { color: #34d399; font-weight: 600; }
+.note { font-size: 12px; color: var(--muted-foreground,#9ca3af); border: 1px solid var(--border,#2b3240); border-left: 3px solid #fbbf24; border-radius: 8px; padding: 8px 12px; margin: 10px 0; }
+.note.green { border-left-color: #34d399; } .note.red { border-left-color: #f87171; }
+ul { margin: 6px 0 6px 18px; padding: 0; } li { margin: 3px 0; }
+.decision { border: 1px solid #fbbf24; border-radius: 8px; padding: 8px 12px; margin: 8px 0; font-size: 12px; }
+.kv td:first-child { font-weight: 600; width: 220px; }
+</style></head><body>
+<h1>Registre central des unités (F2) — analyse de conformité, modèle cible corrigé, audit a1 révisé</h1>
+<p class="meta">Document préparé pour la revue du chef — AUCUNE modification du code ou des données : les analyses et propositions précèdent toute application.</p>
+
+<h2>1 · Analyse de conformité du modèle actuel (vérifié dans l'arbre)</h2>
+<table class="kv">
+<tr><td>Identifiant d'une unité</td><td><b>Un slug dérivé du libellé</b> (<code>unitIdFromLabel</code>, <code>UNIT_ID_PATTERN ^[a-z0-9_-]{1,64}$</code>) : <code>kg</code>, <code>piece</code>, <code>boite-250-g</code>. Ce sont <b>des slugs utilisés comme identifiants techniques</b> — ni codes fonctionnels, ni identifiants indépendants du contenu métier. Immuables en pratique (C4) mais <b>dépendants du libellé</b> (conforme à la dérivation du code, non conforme à la nouvelle orientation).</td></tr>
+<tr><td>Code fonctionnel</td><td>N'existe pas encore (aucun champ <code>code</code>).</td></tr>
+<tr><td>Symbole</td><td>N'existe pas encore ; le libellé joue le rôle d'affichage compacte.</td></tr>
+<tr><td>Alias</td><td>Une table <code>unit_aliases</code> existe (graine dérivée, M1) et alimente la résolution <code>byToken</code> — la nouvelle orientation <b>la supprime</b>.</td></tr>
+<tr><td>Dimensions</td><td><code>unit_dimensions</code> (Masse/Volume) existe (M1) ; l'unité de base est implicite (facteur vers g ou ml), pas de <code>base_unit_id</code>.</td></tr>
+<tr><td>ingredient_units</td><td>Id déterministe <code>iu_&lt;ing&gt;_&lt;unit&gt;</code> ; équivalence relative à LA référence de l'ingrédient (pas d'unité de référence par ligne) ; jamais peuplé (collection vide).</td></tr>
+<tr><td>Génération d'ids</td><td><code>createId(prefix)</code> (<code>src/core/shared/id.ts</code>) = <code>prefix_&lt;horodatage base36&gt;_&lt;aléatoire base36&gt;</code> — <b>mécanisme artisanal</b> (courses, nouveaux ingrédients <code>custom_ing_…</code>, planning). <b>Non conforme à la nouvelle orientation</b> (le mécanisme artisanal est exclu).</td></tr>
+<tr><td>Autres conventions</td><td>Frigo : id déterministe <code>st_&lt;emplacement&gt;_&lt;ingrédient&gt;</code> (garantie de cible unique, lot F1) ; uids Firebase pour les comptes ; ids curés de graine (<code>ing_tomate</code>, <code>r1</code>…).</td></tr>
+<tr><td>Règles Firestore</td><td><code>isValidId</code> = <code>^[a-zA-Z0-9_-]+$</code> ≤ 128 — <code>UNT_583920174628391047</code> <b>passe sans changement de règles</b>.</td></tr>
+<tr><td>Pattern core</td><td><code>UNIT_ID_PATTERN</code> (minuscules) devra accepter le préfixe en majuscules (impact listé).</td></tr>
+</table>
+
+<h2>2 · Vérification de l'architecture i18n globale (validée le 18/11)</h2>
+<div class="note green"><b>Fait établi</b> (lecture directe de <code>docs/evolutions/experience-utilisateur/i18n-dynamique/evolution.md</code> et de l'arbre) : l'orientation est <b>validée mais rien n'est implémenté</b>. Ce qui existe réellement :</div>
+<ul>
+<li><b>Convention en vigueur (transitoire)</b> : liste <code>LANGUAGES</code> (<code>src/core/shared/language.ts</code>) et contenu localisé en <b>champs embarqués <code>&lt;champ&gt;_&lt;langue&gt;</code></b> lus via <code>pickLocalized</code>/<code>localizedField</code> (<code>src/core/shared/localized.ts</code>). Les noms d'entités (recettes, ingrédients) sont <b>persistés en base en champs par langue</b> — ni table de traductions, ni catalogue de fichiers.</li>
+<li><b>Catalogues cibles</b> inexistants ; la référence native (D-15, ouverte) est <code>docs/reference-visuelle/site/assets/cn/i18n.js</code> : textes de <b>composants d'interface</b> (clé = usage), 4 langues — <b>aucune traduction d'unités</b> n'y figure.</li>
+<li><b>Cible</b> : registre des langues <b>en base</b> + <b>tables de traduction relationnelles par entité localisable</b> (jamais de JSON de persistance, jamais d'EAV, jamais de table universelle) ; versionnement + cache IndexedDB prévus au lot ; dépend de l'arbitrage A.3 (id de lot) et D-15.</li>
+</ul>
+<div class="note"><b>Conséquence pour les unités (clause de dépendance de la consigne)</b> : la clé <code>units.KILOGRAM</code> par catalogue centralisé n'est <b>pas encore possible</b> (le moteur cible n'existe pas). Proposition en deux temps, alignée sur l'évolution i18n :<br>
+· <b>Phase 1 (dès maintenant, convention en vigueur)</b> — le nom complet de l'unité vit sur le document de l'unité en champs embarqués <code>name_fr / name_derja / name_ar / name_derja_ar</code>, lu par <code>pickLocalized</code> — le mécanisme global actuel, aucune solution particulière ;<br>
+· <b>Phase 2 (quand le lot i18n atterrit : A.3 + D-15)</b> — les noms migrent <b>additivement et réversiblement</b> vers les tables de traduction relationnelles ; le <b>code fonctionnel devient la clé</b> (<code>units.KILOGRAM</code>) ; les codes posés en Phase 1 rendent cette migration immédiate.</div>
+
+<h2>3 · Générateur d'identifiants — recommandation argumentée</h2>
+<table>
+<thead><tr><th>Critère</th><th>Nano ID <code>customAlphabet('0123456789', 20)</code> + préfixe</th><th>UUID v4</th><th>CUID2</th></tr></thead>
+<tbody>
+<tr><td>Aléa</td><td class="ok">CSPRNG (Node <code>randomBytes</code> / navigateur <code>getRandomValues</code>) — ~66,4 bits</td><td class="ok">CSPRNG — 122 bits</td><td class="ok">CSPRNG — ~2⁶⁴+</td></tr>
+<tr><td>Collision (anniversaire)</td><td class="ok">~1 % vers 10¹⁸ ids ; à l'échelle du projet (millions d'entités) : probabilité ~5×10⁻¹⁶ par paire — négligeable</td><td>négligeable</td><td>négligeable</td></tr>
+<tr><td>Taille</td><td class="ok">25 caractères (préfixe + <code>_</code> + 20 chiffres)</td><td>36 (tirets, hexa)</td><td>24–32</td></tr>
+<tr><td>Format demandé</td><td class="ok">exactement <code>PREFIXE_20 chiffres</code></td><td>non (tirets + lettres)</td><td>non (lettres)</td></tr>
+<tr><td>Node + navigateur</td><td class="ok">oui — <code>nanoid@3.3.20</code> déjà résolu dans l'arbre (à passer en dépendance directe ; rester en v3, v5 étant ESM-only)</td><td>oui</td><td>dépendance à ajouter</td></tr>
+<tr><td>Firestore / SQLite</td><td class="ok">chaîne ≤ 128 sans <code>/</code> — compatible <code>isValidId</code> (règles) et PK TEXT (pilot réel better-sqlite3/knex, contrat DataStore vert)</td><td>oui</td><td>oui</td></tr>
+<tr><td>Hors ligne</td><td class="ok">génération locale, aucun serveur, aucun compteur</td><td>oui</td><td>oui</td></tr>
+<tr><td>Créations concurrentes</td><td class="ok">indépendantes ; unicité garantie par le stockage (Firestore : id de document unique ; SQLite : PRIMARY KEY + INSERT sans REPLACE) + <b>régénération bornée en cas de collision</b></td><td>idem</td><td>idem</td></tr>
+</tbody></table>
+<div class="note green"><b>Recommandation</b> : Nano ID, alphabet numérique, suffixe de <b>20 chiffres</b>, préfixes par entité ; générateur <b>centralisé</b> dans <code>src/core/shared</code> (configuré par entité, injectable pour les tests — jamais dispersé dans les services) ; <b>pas de compteur frontend</b> ; le générateur artisanal <code>createId</code> est <b>remplacé</b> aux mêmes points d'injection.<br>
+<b>Préfixes proposés</b> : <code>UNT_</code> (unités), <code>DIM_</code> (dimensions), <code>IUN_</code> (configurations par ingrédient) dès maintenant ; <code>ING_</code>/<code>REC_</code> <b>réservés</b> — l'évolution des identifiants des ingrédients et recettes existants (ids curés de graine + <code>custom_ing_…</code>) est un lot de migration <b>distinct</b>, hors périmètre du registre (décision séparée du chef).</div>
+
+<h2>4 · Modèle cible corrigé</h2>
+<h3>A. <code>unit_dimensions</code> — registre des dimensions physiques</h3>
+<ul>
+<li>Champs : <code>id</code> (<code>DIM_…</code>), <code>code</code> (<code>MASS</code>, <code>VOLUME</code>), <code>base_unit_id</code> → <code>units.id</code>, <code>is_active</code> ; <b>pas de dimension COUNT</b> (les comptées restent sans dimension — arbitrage conservé).</li>
+<li><b>Dépendance circulaire units ↔ dimensions</b> : initialisation en <b>deux passes</b> — passe 1 : dimensions créées, <code>base_unit_id</code> absent ; passe 2 : unités de base (GRAM, MILLILITER…) créées, puis <code>base_unit_id</code> complété. Réexécutable ; en SQL : clé étrangère différée ou deuxième passe — aucune boucle à l'exécution.</li>
+</ul>
+<h3>B. <code>units</code> — registre des unités</h3>
+<ul>
+<li>Champs : <code>id</code> (<code>UNT_…</code>), <code>code</code> (anglais, stable), <code>symbol</code> (non localisé), <code>dimension_id</code> (nullable — comptées sans dimension), <code>base_factor</code> (nullable — cuillères sans facteur établi, jamais inventé), <code>is_active</code>.</li>
+<li>Facteurs <b>relevés tels quels</b> du code en vigueur (aucun requalifié — voir table § 6) ; cohérence C3 re-vérifiée par le core.</li>
+<li><b><code>unit_aliases</code> supprimée</b> (table + graine) — la résolution runtime des formes écrites est couverte par : le symbole, le code (normalisation <code>unitLookupKey</code> : <code>PIECE</code> → <code>piece</code>) et les formes localisées du nom (<code>Pièce</code> → <code>piece</code>) via un index de résolution <b>dérivé à l'exécution</b>, rien de persisté ; les correspondances historiques (a1) sont appliquées <b>une fois</b> comme migration — jamais stockées en alias permanents.</li>
+</ul>
+<h3>C. Traductions des noms</h3>
+<ul>
+<li><b>Aucune table <code>unit_translations</code></b> — noms via le moteur i18n global (Phase 1 embarqués / Phase 2 tables par code, § 2) ; le <b>symbole n'est pas une traduction</b> (<code>units.symbol</code>).</li>
+</ul>
+<h3>D. <code>ingredient_units</code> — équivalences par ingrédient</h3>
+<ul>
+<li><code>id</code> (<code>IUN_…</code> — remplace l'id déterministe <code>iu_…</code>) ; l'<b>unicité du couple</b> <code>(ingredient_id, unit_id)</code> devient une contrainte du stockage (index unique SQLite ; garde de transaction Firestore re-vérifiée par le core).</li>
+<li>Ligne : <code>ingredient_id</code>, <code>unit_id</code>, <code>reference_unit_id</code> (unité de référence <b>de cette équivalence</b> — proposition : présent sur la ligne ; repli documenté = la référence de l'ingrédient quand absent, jamais une valeur inventée), <code>reference_units_per_unit</code>, <code>accuracy</code> (exact/estimé), <code>note</code> facultative.</li>
+<li>Une unité autorisée <b>sans équivalence</b> = présence seule (règle conservée) ; pas de doublon, pas de valeur par défaut inventée, pas d'exception codée en dur.</li>
+</ul>
+<h3>E. Ingrédients — les deux références restent distinctes</h3>
+<ul>
+<li><code>default_purchase_unit_id</code> et <code>conversion_reference_unit_id</code> référencent toutes deux <code>units.id</code> ; <b>jamais de fallback</b> de l'une vers l'autre ; référence <code>null</code> = présence seule uniquement (code actuel déjà conforme) ; l'unité d'achat n'est <b>jamais déduite</b> comme référence.</li>
+</ul>
+<h3>F. Règles de conversion — conservées</h3>
+<div class="note green">Standards centralisées (même hors <code>allowed_units</code>) · équivalences par ingrédient · jamais de conversion masse/volume sans équivalence justifiée · jamais de moyenne inventée · exact/estimé stricts et propagés · inverse calculé, jamais enregistré en seconde équivalence · aucune boucle · aucun fallback vers l'unité d'achat · modes quantitatif/présence · agrégation 4 conclusions inchangée.<br>
+<b>Enrichissement proposé au changement de référence</b> (cœur F2-L2-b) : <b>conversion automatique des équivalences quand mathématiquement possible</b> (ex. g → kg : facteur ×1000 recalculé), confirmation explicite si certaines valeurs ne peuvent pas être converties, avertissement clair des pertes/remplacements, opération atomique, traçabilité conservée.</div>
+
+<h2>5 · Impacts sur les données existantes (vérifiés)</h2>
+<table class="kv">
+<tr><td>Références actuelles aux ids</td><td><code>units.id</code> (slugs) ; <code>ingredients.default_purchase_unit_id</code> (graine : slugs ou null) ; <code>ingredient_units</code> vide ; entrées du frigo <code>unit</code> = libellé écrit (non affecté) ; cache registre du serveur (labels + ids) ; IndexedDB (recopié par le sync).</td></tr>
+<tr><td>Migration proposée (M4)</td><td>Création des entités cibles (générateur centralisé) + <b>réécriture des références</b> slug → <code>UNT_…</code> via une correspondance de migration <b>transitoire</b> (jamais stockée en alias permanent) ; réexécutable, additive/réversible, retour arrière documenté ; sauvegardes : test d'aller-retour des fichiers anciens (les libellés verbatim survivent ; les références slug d'avant-migration re-résolvent par la correspondance de migration).</td></tr>
+<tr><td>Impacts code</td><td><code>UNIT_ID_PATTERN</code> (majuscules), résolution par (symbole, code, noms localisés), éditeur (saisie par symbole/code), SEO serveur, cache <code>kitchenRoutes</code> — listés, chiffrés à l'implémentation.</td></tr>
+<tr><td>Périmètre exclu</td><td>Ids <code>ING_</code>/<code>REC_</code> des ingrédients/recettes existants (lot distinct) ; les ids curés de graine restent valables tant que le chef n'en décide pas autrement.</td></tr>
+</table>
+
+<h2>6 · Audit a1 révisé — prêt pour votre revue (aucune application avant validation)</h2>
+<div class="note">Vérification demandée (§ 7) : <code>kg</code>, <code>piece</code>, <code>boite-250-g</code>… sont aujourd'hui <b>des slugs utilisés comme identifiants techniques</b> (dérivés du libellé, stockés dans <code>units.id</code>, référencés par les ingrédients) — <b>ni codes fonctionnels ni valeurs arbitraires</b> ; aucune requalification arbitraire : les dimensions et facteurs présentés sont ceux du code en vigueur, relevés tels quels. Les 36 unités du registre sont listées (29 référencées par les ingrédients + 7 non référencées issues des tables du code). Les identifiants techniques <code>UNT_…</code> <b>ne sont pas pré-écrits</b> : générés par le générateur centralisé <b>au moment de l'application validée</b> (unicité au stockage + régénération en cas de collision).</div>
+<table>
+<thead><tr><th>Libellé historique (verbatim)</th><th>Id actuel (slug, fait)</th><th>Id technique cible</th><th>Code fonctionnel (proposé)</th><th>Symbole (proposé)</th><th>Nom fr (Phase 1)</th><th>Dimension</th><th>Facteur → base</th><th>Ingrédients</th></tr></thead>
+<tbody>
+<tr><td>kg</td><td><code>kg</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>KILOGRAM</code></td><td>kg</td><td>Kilogramme</td><td>MASSE (base g)</td><td>1000</td><td>36</td></tr>
+<tr><td>tête</td><td><code>tete</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>HEAD</code></td><td>tête</td><td>Tête</td><td>— (comptée)</td><td>—</td><td>1</td></tr>
+<tr><td>botte</td><td><code>botte</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>BUNCH</code></td><td>botte</td><td>Botte</td><td>— (comptée)</td><td>—</td><td>6</td></tr>
+<tr><td>pièce</td><td><code>piece</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>PIECE</code></td><td>pce</td><td>Pièce</td><td>— (comptée)</td><td>—</td><td>11</td></tr>
+<tr><td>barquette (250 g)</td><td><code>barquette-250-g</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>TRAY_250_G</code></td><td>barquette (250 g)</td><td>Barquette (250 g)</td><td>MASSE (base g)</td><td>250</td><td>1</td></tr>
+<tr><td>100 g</td><td><code>100-g</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>PACK_100_G</code></td><td>100 g</td><td>Paquet de 100 g</td><td>MASSE (base g)</td><td>100</td><td>8</td></tr>
+<tr><td>500 g</td><td><code>500-g</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>PACK_500_G</code></td><td>500 g</td><td>Paquet de 500 g</td><td>MASSE (base g)</td><td>500</td><td>5</td></tr>
+<tr><td>tranche</td><td><code>tranche</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>SLICE</code></td><td>tranche</td><td>Tranche</td><td>— (comptée)</td><td>—</td><td>2</td></tr>
+<tr><td>boîte</td><td><code>boite</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>BOX</code></td><td>boîte</td><td>Boîte</td><td>— (comptée)</td><td>—</td><td>4</td></tr>
+<tr><td>L</td><td><code>l</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>À PROPOSER</code></td><td>L</td><td></td><td>VOLUME (base ml)</td><td>1000</td><td>2</td></tr>
+<tr><td>pot</td><td><code>pot</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>JAR</code></td><td>pot</td><td>Pot</td><td>— (comptée)</td><td>—</td><td>4</td></tr>
+<tr><td>brique (20 cl)</td><td><code>brique-20-cl</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>BRICK_200_ML</code></td><td>brique (20 cl)</td><td>Brique (20 cl)</td><td>VOLUME (base ml)</td><td>200</td><td>1</td></tr>
+<tr><td>200 g</td><td><code>200-g</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>PACK_200_G</code></td><td>200 g</td><td>Paquet de 200 g</td><td>MASSE (base g)</td><td>200</td><td>2</td></tr>
+<tr><td>paquet (500g)</td><td><code>paquet-500g</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>PACKAGE_500_G</code></td><td>paquet (500g)</td><td>Paquet (500 g)</td><td>MASSE (base g)</td><td>500</td><td>1</td></tr>
+<tr><td>paquet</td><td><code>paquet</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>PACKAGE</code></td><td>paquet</td><td>Paquet</td><td>— (comptée)</td><td>—</td><td>1</td></tr>
+<tr><td>paquet (10 pcs)</td><td><code>paquet-10-pcs</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>PACKAGE_10_PIECES</code></td><td>paquet (10 pcs)</td><td>Paquet de 10 pièces</td><td>— (comptée)</td><td>—</td><td>1</td></tr>
+<tr><td>rouleau</td><td><code>rouleau</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>ROLL</code></td><td>rouleau</td><td>Rouleau</td><td>— (comptée)</td><td>—</td><td>2</td></tr>
+<tr><td>250 g</td><td><code>250-g</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>PACK_250_G</code></td><td>250 g</td><td>Paquet de 250 g</td><td>MASSE (base g)</td><td>250</td><td>2</td></tr>
+<tr><td>boîte (250 g)</td><td><code>boite-250-g</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>BOX_250_G</code></td><td>boîte (250 g)</td><td>Boîte (250 g)</td><td>MASSE (base g)</td><td>250</td><td>1</td></tr>
+<tr><td>boule</td><td><code>boule</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>BALL</code></td><td>boule</td><td>Boule</td><td>— (comptée)</td><td>—</td><td>1</td></tr>
+<tr><td>sachet</td><td><code>sachet</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>BAG</code></td><td>sachet</td><td>Sachet</td><td>— (comptée)</td><td>—</td><td>2</td></tr>
+<tr><td>boîte (400 ml)</td><td><code>boite-400-ml</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>BOX_400_ML</code></td><td>boîte (400 ml)</td><td>Boîte (400 ml)</td><td>VOLUME (base ml)</td><td>400</td><td>1</td></tr>
+<tr><td>tablette (100 g)</td><td><code>tablette-100-g</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>BAR_100_G</code></td><td>tablette (100 g)</td><td>Tablette (100 g)</td><td>MASSE (base g)</td><td>100</td><td>1</td></tr>
+<tr><td>c.à.s</td><td><code>c-a-s</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>TABLESPOON</code></td><td>c. à s.</td><td>Cuillère à soupe</td><td>VOLUME (base ml)</td><td>—</td><td>6</td></tr>
+<tr><td>c.à.c</td><td><code>c-a-c</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>TEASPOON</code></td><td>c. à c.</td><td>Cuillère à café</td><td>VOLUME (base ml)</td><td>—</td><td>10</td></tr>
+<tr><td>bouteille</td><td><code>bouteille</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>BOTTLE</code></td><td>bouteille</td><td>Bouteille</td><td>— (comptée)</td><td>—</td><td>3</td></tr>
+<tr class="unresolved"><td>c.à.s / L</td><td><span class="flag">null (présence seule)</span></td><td>—</td><td><code>— (non résolu)</code></td><td>c.à.s / L</td><td></td><td>— (comptée)</td><td>—</td><td>1</td></tr>
+<tr><td>pincée</td><td><code>pincee</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>PINCH</code></td><td>pincée</td><td>Pincée</td><td>— (comptée)</td><td>—</td><td>1</td></tr>
+<tr><td>50 g</td><td><code>50-g</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>PACK_50_G</code></td><td>50 g</td><td>Paquet de 50 g</td><td>MASSE (base g)</td><td>50</td><td>1</td></tr>
+<tr><td>g</td><td><code>g</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>GRAM</code></td><td>g</td><td>Gramme</td><td>MASSE (base g)</td><td>1</td><td>0</td></tr>
+<tr><td>ml</td><td><code>ml</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>MILLILITER</code></td><td>ml</td><td>Millilitre</td><td>VOLUME (base ml)</td><td>1</td><td>0</td></tr>
+<tr><td>cl</td><td><code>cl</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>CENTILITER</code></td><td>cl</td><td>Centilitre</td><td>VOLUME (base ml)</td><td>10</td><td>0</td></tr>
+<tr><td>dl</td><td><code>dl</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>DECILITER</code></td><td>dl</td><td>Décilitre</td><td>VOLUME (base ml)</td><td>100</td><td>0</td></tr>
+<tr><td>feuilles</td><td><code>feuilles</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>LEAVES</code></td><td>feuilles</td><td>Feuilles</td><td>— (comptée)</td><td>—</td><td>0</td></tr>
+<tr><td>gousses</td><td><code>gousses</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>CLOVES</code></td><td>gousses</td><td>Gousses</td><td>— (comptée)</td><td>—</td><td>0</td></tr>
+<tr><td>verre</td><td><code>verre</code></td><td><code>UNT_&lt;20 ch&gt;</code></td><td><code>GLASS</code></td><td>verre</td><td>Verre</td><td>— (comptée)</td><td>—</td><td>0</td></tr></tbody></table>
+<div class="note red">Non résolu : « c.à.s / L » (Huile d'olive tunisienne) — <b>reste en présence seule</b> tant qu'aucune correspondance fiable n'est établie ; aucune référence de conversion appliquée avant votre revue et validation de ce tableau corrigé.</div>
+<div class="decision"><b>Décisions attendues du chef</b> : (1) validation du générateur (Nano ID numérique, 20 chiffres, préfixes UNT/DIM/IUN) ; (2) validation du modèle cible (A–F) ; (3) validation ou correction des codes fonctionnels et symboles proposés ; (4) validation de la migration M4 (réécriture des références, correspondance transitoire) ; (5) GO d'implémentation, puis re-présentation du tableau final avant application des références.</div>
+</body></html>
