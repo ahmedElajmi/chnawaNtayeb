@@ -545,3 +545,13 @@ verbatim (2 assertions nouvelles, `migrations.test.ts` 16/16).
 
 **Contrôles** : voie unitaire **1 244 passés / 8 skips préexistants** ; tsc = 8 DT-01 ;
 oxlint 0 ; Prettier propre.
+
+### 11.13 Campagne Q2 — fin de la voie B (26/11/2026)
+
+Qualification complète exécutée et archivée : rapport daté
+`preuves/lot-F2-Q2-campagne-2026-11-26.md`, sorties brutes
+`.vitest/audit-f2-q2-2026-11-26/`. Résultats : unitaire **1 244 / 8 skips**, émulateur
+**54/54**, tsc **8 DT-01 exactes**, oxlint 0, Prettier propre sur le périmètre F2,
+architecture 15/15. Écarts Prettier préexistants à la base consignés hors périmètre
+(dette, non corrigée — pollution de diff évitée) ; flake contractuel observé une fois
+(non reproduit), anomalie maintenue ouverte.
