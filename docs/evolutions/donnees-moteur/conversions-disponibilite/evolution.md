@@ -555,3 +555,28 @@ Qualification complète exécutée et archivée : rapport daté
 architecture 15/15. Écarts Prettier préexistants à la base consignés hors périmètre
 (dette, non corrigée — pollution de diff évitée) ; flake contractuel observé une fois
 (non reproduit), anomalie maintenue ouverte.
+
+### 11.14 Revue unique a1 — table consolidée complète présentée au chef (26/11/2026) 🚩
+
+Table présentée (`preuves/lot-F2-L2-a1-revue-consolidee-2026-11-26.html`, rendue au chef) :
+les 118 ingrédients intégrés avec libellé historique verbatim, identifiant exact proposé
+du registre, libellé d'affichage, classe (masse base g / volume base ml / comptée sans
+dimension), facteur, **justification de dérivation** (source unique = code existant :
+identité exacte, table de facteurs `MASS`/`VOLUME`, alias exact, ou graine du catalogue —
+aucune invention) et **certitude** (exacte pour les 28 libellés résolus ; non résolu pour
+« c.à.s / L » — présence seule, id `null`, détermination manuelle attendue).
+
+**Vérifications jointes à la présentation** :
+- **0 ingrédient supplémentaire** dans les environnements de développement, test et
+  stabilisation (émulateur v1.19.8 interrogé en direct sur les 4 projets accessibles :
+  collection `ingredients` vide partout ; aucun export persistant sur la machine) ;
+- **`conversion_reference_unit_id` : 0 occurrence** dans les données — aucune unité de
+  référence quantitative n'est proposée ni déduite de l'unité d'achat (consigne du chef,
+  rappel respecté) ;
+- application des références : **suspendue à la validation du chef** (aucune écriture
+  au-delà de la mécanique M2 v2 déjà ordonnée).
+
+**Décision attendue** : validation (ou correction) des correspondances par le chef ; à
+défaut de correction, les correspondances exactes dérivées du code font foi et
+l'application se poursuit (les corrections éventuelles se réexécutent via la dérivation
+unique, jamais en éditant les données à la main).
