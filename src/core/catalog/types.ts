@@ -35,20 +35,17 @@ export interface Ingredient {
   /** Id of its category (managed in the backoffice, see @/core/categories) */
   category: IngredientCategory;
   icon?: string;
-  /** Unit the market price refers to (one purchase unit: kg, 100 g, paquet (500 g)…).
-   *  Renamed from the legacy `unit_default` (lot F2-L2-a2, migration M2: the old field is
-   *  always readable, moved once, never re-emitted). Pending the reference audit (F2-L2-a1,
-   *  chef review): the value stays the written LABEL, verbatim — never presented as a
-   *  registry id, never matched approximately; the audit application (after the chef's
-   *  review) writes the registry unit id here and parks the original label in
-   *  `default_purchase_unit_legacy_label`. Unresolved labels keep the raw value — nothing
-   *  is invented, the foreign-key validation applies from the audit application on. */
-  default_purchase_unit_id: string;
-  /** Explicit transitional field (lot F2-L2-a1, chef-validated mechanism): the historical
-   *  label preserved when the audit application replaces the label with a registry unit id
-   *  (or when the label stays unresolved — presence only until a manual determination).
-   *  NEVER interpreted, NEVER converted, never invented; written only by the audit
-   *  application, never by M2 (which moves the value verbatim). */
+  /** Unit the market price refers to — **the id of a central-registry unit**, or null.
+   *  Renamed from the legacy `unit_default` (lot F2-L2-a2, migration M2 v2, chef-validated:
+   *  this field holds ONLY a genuine registry unit id or null — a historical label never
+   *  poses as an id). The written form of every value that was a label is preserved
+   *  verbatim in `default_purchase_unit_legacy_label`; null = the label is unresolved
+   *  (presence only, until a manual determination — never matched approximately). */
+  default_purchase_unit_id: string | null;
+  /** Explicit transitional field (lot F2-L2-a2 v2, chef-validated): the historical
+   *  label preserved verbatim when migration M2 writes a registry unit id (or parks the
+   *  unresolved label) into `default_purchase_unit_id`. NEVER interpreted, NEVER
+   *  converted, never invented; written only by the migration or the audit application. */
   default_purchase_unit_legacy_label?: string;
   /** Unit every equivalence of this ingredient is relative to (central registry, lot
    *  F2-L2-a1). Absent = no quantitative availability analysis for this ingredient

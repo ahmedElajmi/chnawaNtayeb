@@ -4,9 +4,10 @@ import { initialIngredients } from './seed/initialIngredients';
 import { normalizeRecipe } from './course';
 import { hasAnyText, localizedField, trimLocalized, withLocalizedField, withoutUndefined } from '../shared';
 import { hasImplausibleUnitPrice } from './costEstimate';
+import { seedUnitLookup } from '../units';
 
 /** Part of the edited object an error is about, so a form can show it next to the right field. */
-export type CheckedField = 'name' | 'ingredients' | 'steps' | 'video' | 'price' | 'unit' | 'photo';
+export type CheckedField = 'name' | 'ingredients' | 'steps' | 'video' | 'price' | 'unit' | 'unit-unknown' | 'photo';
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string; field?: CheckedField };
 
@@ -74,19 +75,34 @@ export function parseImageUrl(raw: string | undefined): string | undefined | nul
 export function validateIngredient(ingredient: Ingredient): Checked<Ingredient> {
   const name_fr = trim(ingredient.name_fr);
   if (!name_fr) return { ok: false, field: 'name', error: "Le nom de l'ingrédient en français est obligatoire." };
-  const purchaseUnit = trim(ingredient.default_purchase_unit_id);
-  if (!purchaseUnit) return { ok: false, field: 'unit', error: "L'unité est obligatoire." };
+  const written = trim(ingredient.default_purchase_unit_id ?? ingredient.default_purchase_unit_legacy_label ?? '');
+  if (!written) return { ok: false, field: 'unit', error: "L'unité est obligatoire." };
+  // Foreign-key validation (lot F2-L2-a2 v2, exact, never approximate): the written unit
+  // must resolve to a central-registry unit — by id or by exact label/alias. An unknown
+  // unit is refused (nothing is invented): the unit is registered first (backoffice,
+  // lot F2-L2-c adds the in-editor creation).
+  const lookup = seedUnitLookup();
+  const resolved = lookup.byId(written)?.id ?? lookup.byToken(written)?.id ?? null;
+  if (!resolved)
+    return {
+      ok: false,
+      field: 'unit-unknown',
+      error: `Unité « ${written} » inconnue du registre central : enregistrez d'abord l'unité (administrateur › Ingrédients › Unités).`,
+    };
   const min = Number(ingredient.price_min_tnd);
   if (!Number.isFinite(min) || min < 0)
     return { ok: false, field: 'price', error: 'Le prix minimum doit être un nombre positif.' };
   const max = Number(ingredient.price_max_tnd);
   if (!Number.isFinite(max) || max < min)
     return { ok: false, field: 'price', error: 'Le prix maximum doit être supérieur ou égal au prix minimum.' };
-  if (hasImplausibleUnitPrice({ unit: purchaseUnit, price_max_tnd: max }))
+  // The plausibility check reads the WRITTEN label ('100 g'), never the slug id.
+  // The plausibility check reads the WRITTEN form the editor provides, never the slug id.
+  const plausibilityLabel = written;
+  if (hasImplausibleUnitPrice({ unit: plausibilityLabel, price_max_tnd: max }))
     return {
       ok: false,
       field: 'unit',
-      error: `Ce prix ne peut pas être celui d'un seul « ${purchaseUnit} » : indiquez l'unité d'achat réelle (ex. 100 g, 250 g, kg, paquet (500 g)).`,
+      error: `Ce prix ne peut pas être celui d'un seul « ${plausibilityLabel} » : indiquez l'unité d'achat réelle (ex. 100 g, 250 g, kg, paquet (500 g)).`,
     };
   const image_url = parseImageUrl(ingredient.image_url);
   if (image_url === null)
@@ -96,6 +112,9 @@ export function validateIngredient(ingredient: Ingredient): Checked<Ingredient> 
       error: 'Le lien de la photo doit être une adresse complète commençant par https://',
     };
   const { image_url: _previous, name_derja_ar: _variant, ...rest } = ingredient;
+  // The historical written form is preserved verbatim when it differs from the id.
+  const legacyLabel =
+    trim(ingredient.default_purchase_unit_legacy_label) ?? (written !== resolved ? written : undefined);
   return {
     ok: true,
     value: {
@@ -105,7 +124,8 @@ export function validateIngredient(ingredient: Ingredient): Checked<Ingredient> 
       name_ar: trim(ingredient.name_ar) || name_fr,
       // Optional variants stay empty (they fall back to their family, see LANGUAGES)
       ...(trim(ingredient.name_derja_ar) ? { name_derja_ar: trim(ingredient.name_derja_ar) } : {}),
-      default_purchase_unit_id: purchaseUnit,
+      default_purchase_unit_id: resolved,
+      default_purchase_unit_legacy_label: legacyLabel,
       price_min_tnd: min,
       price_max_tnd: max,
       ...(image_url ? { image_url } : {}),
@@ -152,14 +172,22 @@ export function parseStoredRecipe(raw: unknown): Recipe | null {
  */
 export function parseStoredIngredient(raw: unknown): Ingredient | null {
   if (!isObject(raw)) return null;
-  // Migration M2 (lot F2-L2-a2): the legacy `unit_default` moves to
-  // `default_purchase_unit_id` before the checks — old documents stay readable, the
-  // legacy field is never re-emitted.
+  // Migration M2 v2 (lot F2-L2-a2): the legacy `unit_default` moves to the model —
+  // `default_purchase_unit_id` = registry unit id or null, the written form preserved
+  // verbatim in `default_purchase_unit_legacy_label` — old documents, documents migrated
+  // by the v1 rename and backups converge; the legacy field is never re-emitted as the id.
   const renamed = migrateIngredientPurchaseUnit(raw as Record<string, unknown>);
-  const textsOk = ['id', 'name_fr', 'default_purchase_unit_id'].every(
+  const textsOk = ['id', 'name_fr'].every(
     (k) => typeof renamed[k] === 'string' && (renamed[k] as string).trim() !== ''
   );
   if (!textsOk) return null;
+  // The purchase unit is a registry id or null (unresolved: presence only).
+  const unit = renamed.default_purchase_unit_id;
+  if (unit !== null && (typeof unit !== 'string' || unit.trim() === '')) return null;
+  const legacyLabel = renamed.default_purchase_unit_legacy_label;
+  if (legacyLabel !== undefined && (typeof legacyLabel !== 'string' || legacyLabel.trim() === '')) return null;
+  const reference = renamed.conversion_reference_unit_id;
+  if (reference !== undefined && (typeof reference !== 'string' || reference.trim() === '')) return null;
   const withNames = {
     ...renamed,
     // A category deleted or never known keeps the ingredient readable, in "Other"

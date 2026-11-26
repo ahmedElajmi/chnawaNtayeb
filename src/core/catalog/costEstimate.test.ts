@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   hasImplausibleUnitPrice,
+  ingredientPurchaseUnitLabel,
   parseMeasure,
   purchaseUnits,
   recipeCostRange,
@@ -77,7 +78,7 @@ describe('recipeCostRange', () => {
     const byId = new Map([[egg.id, egg]]);
     const recipe = {
       estimated_cost_tnd: 99,
-      ingredients: [{ ingredient_id: egg.id, quantity_base: 2, unit: egg.default_purchase_unit_id }],
+      ingredients: [{ ingredient_id: egg.id, quantity_base: 2, unit: ingredientPurchaseUnitLabel(egg) }],
     };
     const range = recipeCostRange(recipe, byId);
     expect(range.min).toBeCloseTo(2 * egg.price_min_tnd, 1);
@@ -133,7 +134,9 @@ describe('hasImplausibleUnitPrice', () => {
   it('every built-in ingredient has a plausible unit price', () => {
     expect(
       initialIngredients
-        .filter((i) => hasImplausibleUnitPrice({ unit: i.default_purchase_unit_id, price_max_tnd: i.price_max_tnd }))
+        .filter((i) =>
+          hasImplausibleUnitPrice({ unit: ingredientPurchaseUnitLabel(i), price_max_tnd: i.price_max_tnd })
+        )
         .map((i) => i.id)
     ).toEqual([]);
   });

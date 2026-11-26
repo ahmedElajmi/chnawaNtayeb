@@ -1,12 +1,26 @@
 import type { Ingredient, PriceRange, Recipe } from './types';
 import { addPriceRanges, roundPriceRange, ZERO_PRICE } from './pricing';
-import { parseMeasure } from '../units';
+import { parseMeasure, seedUnitLookup, unitRelationFactor, unitDisplayLabel } from '../units';
 
 // Unit parsing lives in @/core/units; re-exported here for the existing catalog API
 export { parseMeasure };
 
-/** How many purchase units of the ingredient a recipe quantity represents, or null if not comparable. */
+/** The written unit the purchase price refers to — the label shown to users and used for
+ *  conversions (the historical label when the audit preserved it, the registry label of
+ *  the resolved id otherwise). Never the raw slug id. */
+export function ingredientPurchaseUnitLabel(ingredient: Ingredient): string {
+  return unitDisplayLabel(ingredient.default_purchase_unit_id) || ingredient.default_purchase_unit_legacy_label || '';
+}
+
+/** How many purchase units of the ingredient a recipe quantity represents, or null if not
+ *  comparable. Registry-aware (lot F2-L2-a2 v2): both units resolve through the central
+ *  registry — a slug id and its written label are the SAME unit (identity factor 1),
+ *  mass/volume convert through the established factors; counted units match only when
+ *  they resolve to the same unit. Falls back to the text parsing for labels the registry
+ *  does not know (never invented). */
 export function purchaseUnits(quantity: number, unit: string, purchaseUnit: string): number | null {
+  const factor = unitRelationFactor(unit, purchaseUnit, seedUnitLookup());
+  if (factor !== null) return quantity * factor;
   const need = parseMeasure(unit);
   const sold = parseMeasure(purchaseUnit);
   if (!need || !sold || need.kind !== sold.kind || sold.amount <= 0) return null;
@@ -65,12 +79,17 @@ export function suggestRecipeCost(
   for (const item of recipe.ingredients) {
     if (item.is_optional) continue;
     const ingredient = ingredientsById.get(item.ingredient_id);
-    const units = ingredient ? purchaseUnits(item.quantity_base, item.unit, ingredient.default_purchase_unit_id) : null;
+    const units = ingredient
+      ? purchaseUnits(item.quantity_base, item.unit, ingredientPurchaseUnitLabel(ingredient))
+      : null;
     if (
       ingredient &&
       units !== null &&
       (units > MAX_PURCHASE_UNITS ||
-        hasImplausibleUnitPrice({ unit: ingredient.default_purchase_unit_id, price_max_tnd: ingredient.price_max_tnd }))
+        hasImplausibleUnitPrice({
+          unit: ingredientPurchaseUnitLabel(ingredient),
+          price_max_tnd: ingredient.price_max_tnd,
+        }))
     ) {
       unpriced.push(item.ingredient_id);
       suspicious.push(item.ingredient_id);

@@ -68,6 +68,18 @@ export interface RegistryUnitLookup {
   standardFactor(fromUnitId: string, toUnitId: string): { factor: number } | null;
 }
 
+/** Factor converting one quantity written in unit `from` into unit `to`, or null when no
+ *  exact path exists (unknown unit on either side, incompatible dimensions, or no
+ *  established standard factor). Both values may be an id OR a written label/alias — the
+ *  lookup resolves both (identity rule: same resolved unit = exact factor 1). Used by the
+ *  quantitative consumers (costs, budgets) so a slug id and its label never diverge. */
+export function unitRelationFactor(from: string, to: string, lookup: RegistryUnitLookup): number | null {
+  const a = lookup.byId(from) ?? lookup.byToken(from);
+  const b = lookup.byId(to) ?? lookup.byToken(to);
+  if (!a || !b) return null;
+  return lookup.standardFactor(a.id, b.id)?.factor ?? null;
+}
+
 const DIMENSIONS = UNIT_DIMENSIONS;
 
 /** One integrity problem of a registry candidate (field + explicit kind, translated by the interface). */

@@ -11,49 +11,58 @@ const base = {
   default_purchase_unit_id: 'kg',
 };
 
-describe('migrateIngredient', () => {
-  it('moves the legacy unit_default label to default_purchase_unit_id (M2, lot F2-L2-a2)', () => {
-    const legacy = {
-      id: 'ing_x',
-      name_fr: 'X',
-      name_derja: '',
-      name_ar: '',
-      category: 'vegetables' as const,
-      unit_default: 'pièce',
-    };
+describe('migrateIngredientPurchaseUnit — M2 v2 (chef-validated model)', () => {
+  it('resolves the legacy label to the registry id and preserves it verbatim (label never poses as an id)', () => {
+    const legacy = { id: 'ing_x', unit_default: 'pièce' };
     const migrated = migrateIngredientPurchaseUnit(legacy) as Record<string, unknown>;
-    expect(migrated.default_purchase_unit_id).toBe('pièce'); // the value travels verbatim
+    expect(migrated.default_purchase_unit_id).toBe('piece'); // the genuine registry id (slug)
+    expect(migrated.default_purchase_unit_legacy_label).toBe('pièce'); // written form, verbatim
     expect('unit_default' in migrated).toBe(false); // never re-emitted
   });
 
-  it('M2 is re-runnable without damage (no-op when the new field is present)', () => {
+  it('an unresolved label parks verbatim in the legacy field with a null id (nothing invented)', () => {
+    const legacy = { id: 'ing_x', unit_default: 'c.à.s / L' };
+    const migrated = migrateIngredientPurchaseUnit(legacy) as Record<string, unknown>;
+    expect(migrated.default_purchase_unit_id).toBeNull();
+    expect(migrated.default_purchase_unit_legacy_label).toBe('c.à.s / L');
+  });
+
+  it('a value that already is the registry id stays untouched (no history invented)', () => {
     const doc = { id: 'ing_x', default_purchase_unit_id: 'kg' };
     expect(migrateIngredientPurchaseUnit(doc)).toBe(doc); // same reference, untouched
   });
 
-  it('M2 keeps a document with neither field untouched (the parser refuses it)', () => {
-    const doc = { id: 'ing_x', name_fr: 'X' };
+  it('documents migrated by the v1 rename converge: their label becomes legacy + id resolves', () => {
+    const doc = { id: 'ing_x', default_purchase_unit_id: 'pièce' }; // v1 output
+    const migrated = migrateIngredientPurchaseUnit(doc) as Record<string, unknown>;
+    expect(migrated.default_purchase_unit_id).toBe('piece');
+    expect(migrated.default_purchase_unit_legacy_label).toBe('pièce');
+  });
+
+  it('M2 v2 is idempotent (a migrated document — the legacy field present — is untouched)', () => {
+    const doc = {
+      id: 'ing_x',
+      default_purchase_unit_id: 'piece',
+      default_purchase_unit_legacy_label: 'pièce',
+    };
     expect(migrateIngredientPurchaseUnit(doc)).toBe(doc);
   });
 
-  it('M2 never writes the transitional fields and preserves them verbatim when present', () => {
-    // A document already carrying the transitional fields (written by the audit
-    // application, F2-L2-a1): M2 neither invents, nor deduces, nor drops them.
-    const doc = {
-      id: 'ing_x',
-      unit_default: 'pièce',
-      default_purchase_unit_legacy_label: 'pièce (ancien libellé)',
-      conversion_reference_unit_id: 'g',
-    };
+  it('a document with neither field gets the explicit null (model completeness, no invention)', () => {
+    const doc = { id: 'ing_x', name_fr: 'X' };
     const migrated = migrateIngredientPurchaseUnit(doc) as Record<string, unknown>;
-    expect(migrated.default_purchase_unit_id).toBe('pièce'); // label moved verbatim
-    expect(migrated.default_purchase_unit_legacy_label).toBe('pièce (ancien libellé)');
-    expect(migrated.conversion_reference_unit_id).toBe('g');
-    // And M2 alone never CREATES either field:
-    expect(
-      'default_purchase_unit_legacy_label' in
-        (migrateIngredientPurchaseUnit({ id: 'x', unit_default: 'kg' }) as Record<string, unknown>)
-    ).toBe(false);
+    expect(migrated.default_purchase_unit_id).toBeNull();
+    expect('default_purchase_unit_legacy_label' in migrated).toBe(false);
+    // idempotent: re-running returns the document untouched
+    expect(migrateIngredientPurchaseUnit(migrated as Record<string, unknown>)).toBe(migrated);
+  });
+
+  it('M2 never writes or deduces conversion_reference_unit_id; it travels verbatim when present', () => {
+    const doc = { id: 'ing_x', unit_default: 'kg', conversion_reference_unit_id: 'g' };
+    const migrated = migrateIngredientPurchaseUnit(doc) as Record<string, unknown>;
+    expect(migrated.default_purchase_unit_id).toBe('kg'); // exact identity resolution
+    expect(migrated.default_purchase_unit_legacy_label).toBe('kg'); // written form preserved
+    expect(migrated.conversion_reference_unit_id).toBe('g'); // never deduced, never dropped
     expect(
       'conversion_reference_unit_id' in
         (migrateIngredientPurchaseUnit({ id: 'x', unit_default: 'kg' }) as Record<string, unknown>)

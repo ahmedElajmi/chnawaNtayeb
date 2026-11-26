@@ -80,7 +80,10 @@ describe('deriveUnitRegistrySeed — derivation and integrity', () => {
     const unresolved: string[] = [];
     const seen = new Set<string>();
     for (const ingredient of initialIngredients) {
-      const label = (ingredient as { default_purchase_unit_id?: string }).default_purchase_unit_id ?? '';
+      const label =
+        (ingredient as { default_purchase_unit_legacy_label?: string }).default_purchase_unit_legacy_label ??
+        (ingredient as { default_purchase_unit_id?: string | null }).default_purchase_unit_id ??
+        '';
       if (!label || seen.has(label)) continue;
       seen.add(label);
       if (!registry.byToken(label)) unresolved.push(label);

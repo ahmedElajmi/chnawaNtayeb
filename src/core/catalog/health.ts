@@ -1,5 +1,5 @@
 import { LANGUAGE_CODES, REFERENCE_LANGUAGE, localizedField, type Language } from '../shared';
-import { hasImplausibleUnitPrice } from './costEstimate';
+import { hasImplausibleUnitPrice, ingredientPurchaseUnitLabel } from './costEstimate';
 import type { Ingredient, Recipe } from './types';
 import { countIngredientUsage } from './usage';
 
@@ -43,7 +43,7 @@ export function catalogHealth(recipes: readonly Recipe[], ingredients: readonly 
     ingredientsWithoutPhoto: ingredients.filter((i) => !i.image_url?.trim()).length,
     ingredientsToTranslate: ingredients.filter(ingredientNeedsTranslation).length,
     ingredientsUnitCheck: ingredients.filter((i) =>
-      hasImplausibleUnitPrice({ unit: i.default_purchase_unit_id, price_max_tnd: i.price_max_tnd })
+      hasImplausibleUnitPrice({ unit: ingredientPurchaseUnitLabel(i), price_max_tnd: i.price_max_tnd })
     ).length,
     ingredientsUnused: ingredients.filter((i) => !usage.get(i.id)).length,
   };

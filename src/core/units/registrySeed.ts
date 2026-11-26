@@ -27,7 +27,8 @@
 import { initialIngredients } from '../catalog/seed/initialIngredients';
 import { BUILTIN_UNIT_OPTIONS, unitIdFromLabel, unitLookupKey } from './info';
 import { MASS, VOLUME, parseMeasure } from './units';
-import type { RegistryUnitAlias, UnitDimension, UnitRecord } from './registry';
+import { createMemoryRegistry } from './registry';
+import type { RegistryUnitAlias, RegistryUnitLookup, UnitDimension, UnitRecord } from './registry';
 
 /** Volume units whose standard factor to ml is not established in the code (chef
  *  correction: a spoon IS a volume unit). Seeded without a factor, never invented. */
@@ -125,7 +126,12 @@ export function deriveUnitRegistrySeed(): UnitRegistrySeed {
   for (const option of BUILTIN_UNIT_OPTIONS) push(deriveLabelUnit(option.label));
   const seen = new Set<string>();
   for (const ingredient of initialIngredients) {
-    const label = (ingredient as { default_purchase_unit_id?: string }).default_purchase_unit_id ?? '';
+    // The written form is the historical label (preserved verbatim by M2 v2); the id field
+    // may hold the slug or null — the label is what the registry seed materializes.
+    const label =
+      (ingredient as { default_purchase_unit_legacy_label?: string }).default_purchase_unit_legacy_label ??
+      (ingredient as { default_purchase_unit_id?: string | null }).default_purchase_unit_id ??
+      '';
     if (!label || seen.has(label)) continue;
     seen.add(label);
     push(deriveLabelUnit(label));
@@ -135,4 +141,34 @@ export function deriveUnitRegistrySeed(): UnitRegistrySeed {
     units,
     aliases,
   };
+}
+
+/**
+ * The seed as a live lookup (memoized): the deterministic derivation of the code's own
+ * tables, materialized by M1 into the central registry — the registry ids of the seed ARE
+ * the ids M1 writes, so resolving against the seed resolves against the registry for every
+ * label the code knows. Custom super-admin units added after M1 resolve through the live
+ * registry at the storage boundaries (lot F2-L2-c); until then they resolve to null
+ * (nothing is invented). */
+let seedLookup: RegistryUnitLookup | null = null;
+export function seedUnitLookup(): RegistryUnitLookup {
+  if (!seedLookup) {
+    const seed = deriveUnitRegistrySeed();
+    seedLookup = createMemoryRegistry(
+      seed.units.map((entry) => entry.record),
+      seed.aliases
+    );
+  }
+  return seedLookup;
+}
+
+/** Display label of a unit value: the label of the registry unit when the value is a
+ *  known id (the id is a slug, the label is the written form the app shows), the value
+ *  itself otherwise (already a label or unresolved). Seed-based, pure. */
+export function unitDisplayLabel(value: string | null | undefined): string {
+  if (!value) return '';
+  const unit = seedUnitLookup().byId(value);
+  if (!unit) return value;
+  const seed = deriveUnitRegistrySeed();
+  return seed.units.find((entry) => entry.record.id === unit.id)?.label ?? value;
 }

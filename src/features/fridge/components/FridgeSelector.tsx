@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { Search, Sparkles, Trash2, Check, ArrowRight, Package, X, ChevronDown } from 'lucide-react';
 import { useLanguage } from '@/app/providers/LanguageContext';
-import { Ingredient, STAPLE_INGREDIENT_IDS, ingredientPriceRange } from '@/core/catalog';
+import { Ingredient, STAPLE_INGREDIENT_IDS, ingredientPriceRange, ingredientPurchaseUnitLabel } from '@/core/catalog';
 import type { NewGroceryItem } from '@/core/grocery';
 import { sortBySearchScore } from '@/core/search';
 import { categoryUsage, categoryWithDescendants } from '@/core/categories';
@@ -340,7 +340,7 @@ export const FridgeSelector: React.FC<FridgeSelectorProps> = ({
                       ? t.noRecipeYet
                       : inPantry && !isChosen
                         ? t.inPantry
-                        : `${formatPriceRange(ingredientPriceRange(ing), t.currency)} / ${ing.default_purchase_unit_id}`}
+                        : `${formatPriceRange(ingredientPriceRange(ing), t.currency)} / ${ingredientPurchaseUnitLabel(ing)}`}
                   </span>
                 </span>
               </button>
@@ -355,7 +355,7 @@ export const FridgeSelector: React.FC<FridgeSelectorProps> = ({
                       ingredient_id: ing.id,
                       name,
                       quantity: 1,
-                      unit: ing.default_purchase_unit_id,
+                      unit: ingredientPurchaseUnitLabel(ing),
                       category: ing.category,
                     },
                     onDone

@@ -2,6 +2,7 @@ import type { Ingredient, Recipe } from './types';
 import { normalizeRecipe } from './course';
 import { initialRecipes } from './seed/initialRecipes';
 import { initialIngredients } from './seed/initialIngredients';
+import { seedUnitLookup } from '../units';
 
 /**
  * Version of the built-in catalog (seed/). Bump it when initialRecipes / initialIngredients
@@ -64,28 +65,55 @@ const toPrice = (v: unknown): number | undefined => {
 };
 
 /**
- * Migration M2 (lot F2-L2-a2, chef-validated rename): moves the legacy `unit_default`
- * label to the `default_purchase_unit_id` field on a raw stored record (rerunnable without
- * damage (no-op when the new field is present), the legacy field is never re-emitted,
- * and the value itself is kept verbatim — never converted, never guessed (the reference
- * audit F2-L2-a1 maps labels to registry unit ids, after the chef's review). Applied by
- * `parseStoredIngredient` (the single entry of the stored ingredient docs, database and
- * backup alike).
+ * Resolution of a written unit value to a central-registry unit id, or null when the
+ * value matches no known unit (nothing is ever matched approximately or invented).
  */
-export function migrateIngredientPurchaseUnit<T extends Record<string, unknown>>(stored: T): T {
-  if (stored.default_purchase_unit_id !== undefined || stored.unit_default === undefined) return stored;
-  const { unit_default, ...rest } = stored;
-  return { ...rest, default_purchase_unit_id: unit_default } as unknown as T;
-}
+export type PurchaseUnitResolver = (value: string) => string | null;
+
+/** The default resolver (lot F2-L2-a2 v2): the seed lookup — the deterministic derivation
+ *  of the code's own tables, materialized by M1 into the registry. Every label the code
+ *  knows resolves to its unit id; unknown/custom labels resolve to null (presence only,
+ *  recovered by the audit a1) until the live-registry wiring (lot F2-L2-c). */
+const defaultPurchaseUnitResolver: PurchaseUnitResolver = (value) => {
+  const lookup = seedUnitLookup();
+  return lookup.byId(value)?.id ?? lookup.byToken(value)?.id ?? null;
+};
 
 /**
- * M2 integrity guarantees, checked explicitly (chef questions, 26/11):
- * - the two transitional fields (`default_purchase_unit_legacy_label`,
- *   `conversion_reference_unit_id`) are NEVER written by M2 — they travel verbatim when a
- *   document already carries them, and are never deduced from the moved label;
- * - no label→id mapping happens here: the moved value stays a label until the audit
- *   application (F2-L2-a1) replaces it, after the chef's review.
+ * Migration M2 v2 (lot F2-L2-a2, chef-validated model): `default_purchase_unit_id` holds
+ * ONLY a genuine registry unit id or null; the historical label is preserved VERBATIM in
+ * `default_purchase_unit_legacy_label` (never interpreted, never converted, never
+ * invented). Rerunnable without damage (a migrated document — the transitional field
+ * present — is returned untouched), applied by `parseStoredIngredient` (the single entry
+ * of the stored ingredient docs, database and backup alike) — old documents, documents
+ * migrated by the v1 rename and historical backups all converge to the same model.
  */
+export function migrateIngredientPurchaseUnit<T extends Record<string, unknown>>(
+  stored: T,
+  resolve: PurchaseUnitResolver = defaultPurchaseUnitResolver
+): T {
+  // Already migrated to the v2 model: nothing to do (idempotence, same reference).
+  if (stored.default_purchase_unit_legacy_label !== undefined) return stored;
+  const { unit_default, ...rest } = stored;
+  const value = unit_default ?? stored.default_purchase_unit_id;
+  if (typeof value !== 'string' || value.trim() === '') {
+    // Nothing historical to preserve: the model completeness gives an explicit null.
+    return unit_default === undefined && stored.default_purchase_unit_id === undefined
+      ? ({ ...rest, default_purchase_unit_id: null } as unknown as T)
+      : (stored as T);
+  }
+  const written = value.trim();
+  const resolved = resolve(written);
+  if (resolved === written && unit_default === undefined) {
+    // The value is already the registry id: untouched (no history was moved).
+    return stored as T;
+  }
+  return {
+    ...rest,
+    default_purchase_unit_id: resolved,
+    default_purchase_unit_legacy_label: written,
+  } as unknown as T;
+}
 
 const seedIngredientsById = new Map(initialIngredients.map((i) => [i.id, i]));
 
