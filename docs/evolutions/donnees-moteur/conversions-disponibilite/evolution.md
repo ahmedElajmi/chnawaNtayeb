@@ -525,3 +525,24 @@ documenté (2 échecs historiques) reste ouvert — jamais déclaré résolu.
 **Contrôles** : voie unitaire **1 243 passés / 8 skips préexistants** ; voie émulateur
 complète **54/54** (réchauffée, après observation flake) ; tsc = **8 erreurs DT-01
 exactes** ; oxlint 0 ; Prettier propre.
+
+### 11.12 Voie B — résolveur serveur : non-dégradation des ids validés (26/11/2026)
+
+**Risque traité** : un identifiant d'unité personnalisée validé par le registre vivant à
+l'écriture (F2-L2-c) mais inconnu de la graine aurait été **dégradé** (`null` + héritage)
+à chaque relecture serveur — perte de la référence côté mémoire et risque d'écriture
+dégradée.
+
+**Décision appliquée** (règle du résolveur par défaut, `migrations.ts`) : une valeur déjà
+au format id (`UNIT_ID_PATTERN`) non résoluble par la graine est **conservée telle
+quelle** — elle a été validée par la FK vivante à la frontière d'écriture ; la relecture
+ne dégrade jamais une donnée validée ; l'audit a1 signale tout id pendant. Une valeur
+**non-id** (libellé) inconnue reste résolue via la graine ou `null` + libellé verbatim.
+Aucune correspondance approximative ; le branchement d'un résolveur vivant côté serveur
+restera possible sans changer le contrat (le parseur accepte un résolveur injectable).
+
+**Tests** : non-dégradation id conservé (sans héritage inventé) + libellé non-id → `null`
+verbatim (2 assertions nouvelles, `migrations.test.ts` 16/16).
+
+**Contrôles** : voie unitaire **1 244 passés / 8 skips préexistants** ; tsc = 8 DT-01 ;
+oxlint 0 ; Prettier propre.

@@ -2,7 +2,7 @@ import type { Ingredient, Recipe } from './types';
 import { normalizeRecipe } from './course';
 import { initialRecipes } from './seed/initialRecipes';
 import { initialIngredients } from './seed/initialIngredients';
-import { seedUnitLookup } from '../units';
+import { seedUnitLookup, UNIT_ID_PATTERN } from '../units';
 
 /**
  * Version of the built-in catalog (seed/). Bump it when initialRecipes / initialIngredients
@@ -72,11 +72,16 @@ export type PurchaseUnitResolver = (value: string) => string | null;
 
 /** The default resolver (lot F2-L2-a2 v2): the seed lookup — the deterministic derivation
  *  of the code's own tables, materialized by M1 into the registry. Every label the code
- *  knows resolves to its unit id; unknown/custom labels resolve to null (presence only,
- *  recovered by the audit a1) until the live-registry wiring (lot F2-L2-c). */
+ *  knows resolves to its unit id; unknown labels resolve to null (presence only,
+ *  recovered by the audit a1). A value already shaped as an id (`UNIT_ID_PATTERN`) that
+ *  the seed does not know is KEPT as-is: it was validated against the live registry at
+ *  the write boundary (lot F2-L2-c) — a re-read never degrades validated data, and the
+ *  audit a1 surfaces any dangling id. Nothing is ever matched approximately. */
 const defaultPurchaseUnitResolver: PurchaseUnitResolver = (value) => {
   const lookup = seedUnitLookup();
-  return lookup.byId(value)?.id ?? lookup.byToken(value)?.id ?? null;
+  const resolved = lookup.byId(value)?.id ?? lookup.byToken(value)?.id ?? null;
+  if (resolved) return resolved;
+  return UNIT_ID_PATTERN.test(value) ? value : null;
 };
 
 /**

@@ -27,6 +27,22 @@ describe('migrateIngredientPurchaseUnit — M2 v2 (chef-validated model)', () =>
     expect(migrated.default_purchase_unit_legacy_label).toBe('c.à.s / L');
   });
 
+  it('an id-shaped value unknown to the seed is kept as-is (never degraded, FK lives at the write)', () => {
+    // A custom unit id validated by the live registry at write time (F2-L2-c): a re-read
+    // by the seed resolver preserves it — the audit a1 surfaces any dangling id.
+    const doc = { id: 'ing_x', default_purchase_unit_id: 'pieces-5' };
+    const migrated = migrateIngredientPurchaseUnit(doc) as Record<string, unknown>;
+    expect(migrated.default_purchase_unit_id).toBe('pieces-5');
+    expect('default_purchase_unit_legacy_label' in migrated).toBe(false);
+    // A NON-id-shaped label unknown to the seed still parks verbatim with a null id.
+    const labeled = migrateIngredientPurchaseUnit({ id: 'ing_y', unit_default: 'Sachet 500' }) as Record<
+      string,
+      unknown
+    >;
+    expect(labeled.default_purchase_unit_id).toBeNull();
+    expect(labeled.default_purchase_unit_legacy_label).toBe('Sachet 500');
+  });
+
   it('a value that already is the registry id stays untouched (no history invented)', () => {
     const doc = { id: 'ing_x', default_purchase_unit_id: 'kg' };
     expect(migrateIngredientPurchaseUnit(doc)).toBe(doc); // same reference, untouched
