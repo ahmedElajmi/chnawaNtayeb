@@ -18,6 +18,7 @@ import { ModalShell } from '@/shared/ui/ModalShell';
 import { IngredientThumb } from '@/shared/ui/IngredientThumb';
 import { LocalizedField } from '@/features/backoffice/ui/LocalizedField';
 import { useIngredientCategories } from '@/shared/i18n/useCategoryNames';
+import { useUnitRegistryLookup } from '@/app/ContainerContext';
 import { format, type BackofficeTexts } from '../i18n/backofficeTexts';
 import { useBackofficeText } from '../i18n/useBackofficeText';
 
@@ -72,6 +73,8 @@ function errorMessage(field: CheckedField | undefined, checked: Ingredient, b: B
 export function IngredientEditorModal({ ingredient, catalog, onSave, onClose }: IngredientEditorModalProps) {
   const { getIngredientName } = useLanguage();
   const b = useBackofficeText();
+  // The live central registry (shared `units` + `unit_aliases`): custom units resolve (F2-L2-c).
+  const unitLookup = useUnitRegistryLookup();
   const categories = useIngredientCategories();
   const isNew = !ingredient.id;
   // The editor draft carries the WRITTEN form of the purchase unit (the label the chef
@@ -100,7 +103,7 @@ export function IngredientEditorModal({ ingredient, catalog, onSave, onClose }: 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const typed: Ingredient = { ...draft, price_min_tnd: priceInput(minText), price_max_tnd: priceInput(maxText) };
-    const checked = validateIngredient(typed);
+    const checked = validateIngredient(typed, unitLookup);
     if (!checked.ok) setError(errorMessage(checked.field, typed, b));
     else if (duplicate) setError(format(b.edIngredientExists, { name: getIngredientName(duplicate) }));
     else onSave(checked.value);

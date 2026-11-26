@@ -1,10 +1,11 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useMemo, useSyncExternalStore, createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { ReviewStore, SearchKind, Store } from '@/application';
 import type { ReviewKind } from '@/core/review';
 import { enabledCountries } from '@/core/accounts';
 import type { CategoryKind } from '@/core/categories';
 import { recipeCostRange, type Ingredient, type PriceRange, type Recipe } from '@/core/catalog';
 import type { UnitKind } from '@/core/units';
+import { createMemoryRegistry, deriveUnitRegistrySeed, type RegistryUnitLookup, type UnitRecord } from '@/core/units';
 import { useLanguage } from './providers/LanguageContext';
 import type { Container } from './container';
 
@@ -89,6 +90,35 @@ export const useUnitOptions = (): Array<{ label: string; kind: UnitKind }> => {
   useStore(catalog); // follows the shared `units` collection live
   return catalog.unitOptions();
 };
+
+/** The live central-registry lookup (lot F2-L2-c): the shared `units` and `unit_aliases`
+ *  collections composed into a `RegistryUnitLookup`, with the seed (the code's own tables)
+ *  always merged in — the built-in units stay resolvable while the registry loads or when
+ *  a custom unit is removed. Rebuilt live when the collections change; the seed part is
+ *  memoized once. */
+export function useUnitRegistryLookup(): RegistryUnitLookup {
+  const { unitRegistry } = useContainer();
+  const units = useStore(unitRegistry.units).items;
+  const aliases = useStore(unitRegistry.unitAliases).items;
+  return useMemo(() => {
+    const seed = deriveUnitRegistrySeed();
+    const records = new Map<string, UnitRecord>();
+    // The seed first; a live definition wins (the super admin may have refined a factor).
+    for (const unit of [
+      ...seed.units.map((entry) => entry.record),
+      ...units.map((u): UnitRecord => ({
+        id: u.id,
+        dimension: u.dimension,
+        factorToBase: u.factor_to_base,
+        active: u.active ?? true,
+      })),
+    ]) {
+      records.set(unit.id, unit);
+    }
+    const aliasList = [...seed.aliases, ...aliases.map((a) => ({ alias: a.alias, unitId: a.unit_id }))];
+    return createMemoryRegistry([...records.values()], aliasList);
+  }, [units, aliases]);
+}
 
 export const useMatchingSettings = () => {
   const { matchingSettings } = useContainer();

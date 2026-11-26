@@ -469,3 +469,27 @@ propre.
 table d'audit sont du ressort de la frontière d'écriture (serveur/frontière de collection)
 et du lot F2-L2-c (backoffice) — le cœur produit l'état et l'audit, la frontière garantit
 l'atomicité de la paire (ingrédient + audit) et la détection d'écriture concurrente.
+
+### 11.10 Voie B — F2-L2-c (1re incrémentation) : branchement du registre vivant (26/11/2026)
+
+**Implémentation** (code présent, tests exécutés, commit en cours) :
+
+- **`useUnitRegistryLookup`** (ContainerContext) : les collections partagées `units` et
+  `unit_aliases` composées en un `RegistryUnitLookup` vivant, avec la **graine toujours
+  fusionnée** (les unités intégrées restent résolubles pendant le chargement du registre
+  ou si une unité personnalisée est retirée) ; une définition vivante gagne sur la graine
+  (facteur affiné par le super admin). Suivi réactif (reconstruit quand les collections
+  changent).
+- **`validateIngredient`** : le lookup du registre est **injectable** (défaut = graine) —
+  la FK exacte s'exerce désormais sur le **registre vivant** dans le backoffice :
+  l'éditeur d'ingrédient passe `useUnitRegistryLookup()` ; une unité personnalisée
+  enregistrée dans /admin › Ingrédients › Unités résout immédiatement ; une unité
+  inconnue reste refusée (jamais approximée, jamais inventée).
+- **Contrôles** : voie unitaire **1 232 passés / 8 skips** ; émulateur **54/54** ;
+  tsc = 8 DT-01 ; oxlint 0 ; Prettier propre ; architecture 15/15.
+
+**Suite du lot c (ouvert)** : gestion des équivalences par ingrédient (`ingredient_units`)
+et de l'unité de référence dans le backoffice (consomme le cœur F2-L2-b : prévisualisation,
+confirmation, audit) — utile après l'application de l'audit a1 (les références sont
+actuellement `null`) ; branchement du résolveur vivant aux frontières serveur
+(`server/storage/collections.ts`) pour les documents portant des ids personnalisés.

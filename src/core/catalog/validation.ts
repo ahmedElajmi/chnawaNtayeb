@@ -4,7 +4,7 @@ import { initialIngredients } from './seed/initialIngredients';
 import { normalizeRecipe } from './course';
 import { hasAnyText, localizedField, trimLocalized, withLocalizedField, withoutUndefined } from '../shared';
 import { hasImplausibleUnitPrice } from './costEstimate';
-import { seedUnitLookup } from '../units';
+import { seedUnitLookup, type RegistryUnitLookup } from '../units';
 
 /** Part of the edited object an error is about, so a form can show it next to the right field. */
 export type CheckedField = 'name' | 'ingredients' | 'steps' | 'video' | 'price' | 'unit' | 'unit-unknown' | 'photo';
@@ -72,7 +72,13 @@ export function parseImageUrl(raw: string | undefined): string | undefined | nul
  * price range with 0 <= min <= max, optional https photo link; empty derja /
  * Arabic names take the French name.
  */
-export function validateIngredient(ingredient: Ingredient): Checked<Ingredient> {
+/** Validates an ingredient edited by the chef. The registry lookup is injectable: the
+ *  backoffice passes the LIVE registry (shared `units` + `unit_aliases` collections, lot
+ *  F2-L2-c) so custom units resolve; the default is the seed (the code's own tables). */
+export function validateIngredient(
+  ingredient: Ingredient,
+  lookup: RegistryUnitLookup = seedUnitLookup()
+): Checked<Ingredient> {
   const name_fr = trim(ingredient.name_fr);
   if (!name_fr) return { ok: false, field: 'name', error: "Le nom de l'ingrédient en français est obligatoire." };
   const written = trim(ingredient.default_purchase_unit_id ?? ingredient.default_purchase_unit_legacy_label ?? '');
@@ -81,7 +87,7 @@ export function validateIngredient(ingredient: Ingredient): Checked<Ingredient> 
   // must resolve to a central-registry unit — by id or by exact label/alias. An unknown
   // unit is refused (nothing is invented): the unit is registered first (backoffice,
   // lot F2-L2-c adds the in-editor creation).
-  const lookup = seedUnitLookup();
+
   const resolved = lookup.byId(written)?.id ?? lookup.byToken(written)?.id ?? null;
   if (!resolved)
     return {
