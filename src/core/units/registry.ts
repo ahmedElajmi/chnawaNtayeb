@@ -29,10 +29,12 @@
  * the caller; `validateUnitRegistry` checks the integrity rules before building.
  */
 
-import { UNIT_ID_PATTERN, unitLookupKey } from './info';
+import { UNIT_DIMENSIONS, UNIT_ID_PATTERN, unitLookupKey, type UnitDimension } from './info';
 
-/** Physical dimensions of the registry. Counted units carry no dimension. */
-export type UnitDimension = 'mass' | 'volume';
+/** Re-exported from its single home (`info.ts`, unit concepts): the physical dimensions of
+ *  the registry — two standard dimensions only, counted units carry none. */
+export type { UnitDimension };
+export { UNIT_DIMENSIONS };
 
 /** One unit of the central registry, as the conversion contracts see it. */
 export interface UnitRecord {
@@ -66,7 +68,7 @@ export interface RegistryUnitLookup {
   standardFactor(fromUnitId: string, toUnitId: string): { factor: number } | null;
 }
 
-const DIMENSIONS: readonly UnitDimension[] = ['mass', 'volume'];
+const DIMENSIONS = UNIT_DIMENSIONS;
 
 /** One integrity problem of a registry candidate (field + explicit kind, translated by the interface). */
 export type RegistryProblem =

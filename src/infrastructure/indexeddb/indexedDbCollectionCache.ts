@@ -17,13 +17,18 @@ export const COLLECTIONS = [
   'ingredient_categories',
   'countries',
   'units',
+  // Central unit registry (lot F2-L2-a): three synced collections, followed like the catalog
+  'unit_aliases',
+  'unit_dimensions',
+  'ingredient_units',
 ] as const;
 export type CollectionName = (typeof COLLECTIONS)[number];
 
 const DB_NAME = 'chnowa';
-// 2: workspaces of the validation workflow; 3: categories; 4: countries; 5: unit descriptions
-// (stores created on upgrade, existing ones kept)
-const DB_VERSION = 5;
+// 2: workspaces of the validation workflow; 3: categories; 4: countries; 5: unit descriptions;
+// 6: central unit registry collections (lot F2-L2-a: unit_aliases, unit_dimensions,
+// ingredient_units — stores created on upgrade, existing ones kept)
+const DB_VERSION = 6;
 const META = 'meta';
 
 interface Meta {

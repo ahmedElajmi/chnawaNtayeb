@@ -62,7 +62,11 @@ describe('parseStoredUnitInfo', () => {
     expect(parseStoredUnitInfo(makeUnit({ id: 'KG !' }))).toBeNull(); // id invalid
     expect(parseStoredUnitInfo(makeUnit({ id: 'a'.repeat(65) }))).toBeNull(); // too long
     expect(parseStoredUnitInfo(makeUnit({ label: '  ' }))).toBeNull(); // no label
-    expect(parseStoredUnitInfo(makeUnit({ description_fr: '' }))).toBeNull(); // no French description
+    // Registry evolution (lot F2-L2-a): an undescribed unit is tolerated on reads (it
+    // exists for the conversion); the description stays required on the WRITE path
+    // (validateUnitInfo). The empty description is preserved, never defaulted.
+    const undescribed = parseStoredUnitInfo(makeUnit({ description_fr: '' }));
+    expect(undescribed?.description_fr).toBe('');
     expect(parseStoredUnitInfo({ ...makeUnit(), deleted: true })).toBeNull(); // deletion marker
   });
 

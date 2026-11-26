@@ -3,6 +3,7 @@ import { parseStoredCountry, resolveUserProfile } from '../../src/core/accounts'
 import { parseScenario } from '../../src/core/matching';
 import { parseStoredIngredient, parseStoredRecipe } from '../../src/core/catalog';
 import { parseStoredUnitInfo } from '../../src/core/units';
+import { parseStoredIngredientUnit, parseStoredUnitAlias, parseStoredUnitDimension } from '../../src/core/units';
 import { parseTeamMember, parseWorkCopy, type ReviewKind } from '../../src/core/review';
 import type { ParseDoc } from './types';
 
@@ -122,13 +123,44 @@ export const COLLECTIONS: Readonly<Record<string, CollectionSpec>> = {
     parse: (r) => parseStoredCountry(r) as Record<string, unknown> | null,
   },
   // Unit descriptions ("c.à.s" → "Cuillère à soupe…"): public read, publisher write; the id is
-  // the slugified unit label (unitIdFromLabel, checked by UNIT_ID_PATTERN)
+  // the slugified unit label (unitIdFromLabel, checked by UNIT_ID_PATTERN). Lot F2-L2-a: the
+  // document also carries the central registry fields (dimension, factor_to_base, active) —
+  // the parser re-reads them and drops the inconsistent ones (C3).
   units: {
     name: 'units',
     read: 'public',
     write: 'publisher',
     pageLimit: 300,
     parse: (r) => parseStoredUnitInfo(r) as Record<string, unknown> | null,
+  },
+  // Unit registry aliases (lot F2-L2-a): several written forms → one unit (C3: one alias
+  // key per unit after normalization). Public read (the engine resolves tokens), publisher write.
+  unit_aliases: {
+    name: 'unit_aliases',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredUnitAlias(r) as Record<string, unknown> | null,
+  },
+  // The registry's physical dimensions (mass, volume): tiny seeded taxonomy, never a
+  // "count" dimension (chef correction). Public read, publisher write.
+  unit_dimensions: {
+    name: 'unit_dimensions',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredUnitDimension(r) as Record<string, unknown> | null,
+  },
+  // Per-ingredient unit configuration (lot F2-L2-a): one document per (ingredient, unit)
+  // couple (deterministic id), optional equivalence towards the ingredient's reference —
+  // presence alone when absent, never a quantity. Public read (the matching engine),
+  // publisher write.
+  ingredient_units: {
+    name: 'ingredient_units',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredIngredientUnit(r) as Record<string, unknown> | null,
   },
   recipes_workspace: {
     name: 'recipes_workspace',

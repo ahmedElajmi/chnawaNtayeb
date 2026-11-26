@@ -236,6 +236,51 @@ d'architecture 15/15. Enseignement d'implémentation consigné : le parseur text
 comme chose comptée (singularisation « c.à. ») — la classification du registre prime
 explicitement (correction du chef), d'où la dérivation ordonnée en conséquence.
 
+### 11.4 Voie B — persistance du registre (F2-L2-a, 26/11/2026)
+
+**Implémentation** (code présent, tests exécutés, commit en cours) :
+
+- `src/core/units/info.ts` — `UnitDimension` (type unique, deux dimensions standard, jamais
+  « count ») ; `UnitInfo` enrichi des champs registre (`dimension`, `factor_to_base`,
+  `active` — optionnels, rétrocompatibles) ; `parseStoredUnitInfo` les relit (document
+  incohérent = rejeté, jamais réparé silencieusement — C3) ; **tolérance de lecture** : une
+  unité de registre non décrite est acceptée (description vide conservée, jamais de texte
+  par défaut) — l'écriture backoffice reste exigeante (`validateUnitInfo`, nouveaux
+  problèmes `factor-without-dimension` / `factor-not-positive-finite` /
+  `dimension-invalid`) ; `registryRecordOf` (mapping explicite UnitInfo → CT-A2).
+- `src/core/units/persistence.ts` — documents `UnitAliasDoc` (`unit_aliases`, C3 : une clé
+  d'alias normalisée par unité), `UnitDimensionDoc` (`unit_dimensions`),
+  `IngredientUnitDoc` (`ingredient_units`, id déterministe `ingredientUnitId` =
+  `iu_<ingrédient>_<unité>`, équivalence facultative — présence seule quand absente,
+  jamais une quantité) ; parsers (`parseStoredUnitAlias`/`parseStoredUnitDimension`/
+  `parseStoredIngredientUnit` + pluriels) et validations (`validateUnitAlias`,
+  `validateIngredientUnit` — l'existence croisée des collections reste à l'appelant).
+- `server/storage/collections.ts` — trois nouvelles collections (lecture publique,
+  écriture publisher, parse du domaine) ; le parse d'`units` évolué reste
+  `parseStoredUnitInfo`.
+- `src/app/container.ts` — trois collections synchronisées (mécanisme commun :
+  `SyncedCollectionStore` + caches IndexedDB, version DB 6) exposées via
+  `container.unitRegistry` ; `src/infrastructure/indexeddb/indexedDbCollectionCache.ts` —
+  trois noms ajoutés (stores créés à l'upgrade, existants conservés).
+- `firestore.rules` — trois matchs (lecture publique, écriture `canPublish()` + id valide
+  + écriture versionnée) ; l'amorçage serveur M1 passe par l'SDK admin (hors règles).
+- **Migration M1** — `server/storage/unitRegistrySeed.ts` (`seedUnitRegistry`, branché dans
+  `createDataStore` pour Firestore **et** SQL) : dimensions créées une fois (fr :
+  « Masse »/« Volume », derja/ar laissées au backoffice) ; `units` existants **conservés
+  (ids et contenu éditorial intacts — arbitrage 3)**, seuls les champs registre manquants
+  sont complétés, correspondance par id puis par clé de libellé normalisée ; unités
+  manquantes créées (description vide) ; alias créés une fois (id = slug du libellé,
+  jamais de doublon C3) ; **réexécutable sans dommage** (relance = no-op, testé).
+- Tests : `server/storage/unitRegistrySeed.test.ts` (4, store réel en mémoire — M1 sur
+  données **réellement persistées**) ; `info.test.ts` mis à jour (tolérance de lecture,
+  description vide conservée).
+
+**Contrôles** : voie unitaire **1 203 passés / 8 skips préexistants** ; voie émulateur
+complète **54/54** (réchauffée, protocole documenté, `tmp-admin-cert-preload`) ; tsc =
+**8 erreurs DT-01 exactes** ; oxlint 0 ; Prettier propre. Reste à venir dans la voie B :
+M2 (renommage `unit_default`), audit global des références (a1 — revue unique du chef
+🚩), changement protégé de référence (b), backoffice (c).
+
 ## 12. Provenance
 
 V12 § 11–12 (analyses de moteur-matching) · plan 17 § 11 (5c) · reorientation F2 · registre

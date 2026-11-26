@@ -25,6 +25,14 @@ import {
 import { createId } from '@/core/shared';
 import { BUILT_IN_CATEGORIES, parseStoredCategories, type CategoryKind, type ContentCategory } from '@/core/categories';
 import { parseStoredUnitInfos, type UnitInfo } from '@/core/units';
+import {
+  parseStoredIngredientUnits,
+  parseStoredUnitAliases,
+  parseStoredUnitDimensions,
+  type IngredientUnitDoc,
+  type UnitAliasDoc,
+  type UnitDimensionDoc,
+} from '@/core/units';
 import { initialCountries, parseStoredCountries, type CountryRecord } from '@/core/accounts';
 import { localMatchingSettingsCache } from '@/infrastructure/local/localMatchingSettingsCache';
 import { localPreferences } from '@/infrastructure/local/localPreferences';
@@ -80,6 +88,9 @@ export function createContainer() {
   const recipesCloud = createHttpSharedCollection<Recipe>('recipes');
   const ingredientsCloud = createHttpSharedCollection<Ingredient>('ingredients');
   const unitsCloud = createHttpSharedCollection<UnitInfo>('units');
+  const unitAliasesCloud = createHttpSharedCollection<UnitAliasDoc>('unit_aliases');
+  const unitDimensionsCloud = createHttpSharedCollection<UnitDimensionDoc>('unit_dimensions');
+  const ingredientUnitsCloud = createHttpSharedCollection<IngredientUnitDoc>('ingredient_units');
   const countriesCloud = createHttpSharedCollection<CountryRecord>('countries');
   const recipes = new SyncedCollectionStore<Recipe>({
     source: recipesCloud.source,
@@ -108,6 +119,34 @@ export function createContainer() {
     fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
   });
   const catalog = new CatalogStore(recipes, ingredients, units);
+
+  // Central unit registry (lot F2-L2-a): aliases, dimensions and per-ingredient unit
+  // configurations — public, followed like the catalog, edited by a publisher account;
+  // read by the conversion service (CT-A3) and the availability analysis (F2-L2-d).
+  const unitAliases = new SyncedCollectionStore<UnitAliasDoc>({
+    source: unitAliasesCloud.source,
+    cache: createIndexedDbCollectionCache<UnitAliasDoc>('unit_aliases'),
+    read: parseStoredUnitAliases,
+    builtIn: () => [],
+    now,
+    fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
+  });
+  const unitDimensions = new SyncedCollectionStore<UnitDimensionDoc>({
+    source: unitDimensionsCloud.source,
+    cache: createIndexedDbCollectionCache<UnitDimensionDoc>('unit_dimensions'),
+    read: parseStoredUnitDimensions,
+    builtIn: () => [],
+    now,
+    fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
+  });
+  const ingredientUnits = new SyncedCollectionStore<IngredientUnitDoc>({
+    source: ingredientUnitsCloud.source,
+    cache: createIndexedDbCollectionCache<IngredientUnitDoc>('ingredient_units'),
+    read: parseStoredIngredientUnits,
+    builtIn: () => [],
+    now,
+    fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
+  });
 
   // Validation workflow: private workspaces (admin only, started from the backoffice)
   const recipesWorkspace = createHttpReviewWorkspace<'recipe'>('recipes');
@@ -239,6 +278,10 @@ export function createContainer() {
     // Stores (state shared by the screens)
     catalog,
     categories,
+    // Central unit registry (lot F2-L2-a): aliases, dimensions and per-ingredient unit
+    // configurations, followed like the catalog; consumed by the conversion service (CT-A3)
+    // and the availability analysis (F2-L2-d), edited in the backoffice (F2-L2-c).
+    unitRegistry: { units, unitAliases, unitDimensions, ingredientUnits },
     // Text search on the device copy of the catalog (swap the engines here, e.g. for a server one)
     search: new CatalogSearch(catalog, { recipes: createMiniSearchEngine(), ingredients: createMiniSearchEngine() }),
     kitchen,

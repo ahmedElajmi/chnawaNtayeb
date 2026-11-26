@@ -94,11 +94,38 @@ service cloud.firestore {
     }
 
     // Unit descriptions shown as tooltips on the site ("c.à.s" → "Cuillère à soupe…"),
-    // managed in the backoffice like the categories; the id is the slugified unit label
+    // managed in the backoffice like the categories; the id is the slugified unit label.
+    // Lot F2-L2-a: the document also carries the central registry fields (dimension,
+    // factor_to_base, active) — coherence is re-checked by the domain parser.
     match /units/{unitId} {
       allow read: if true;
       allow create, update: if canPublish() && isValidId(unitId) && isVersionedWrite(request.resource.data);
       allow delete: if canPublish() && isValidId(unitId);
+    }
+
+    // Unit registry aliases (lot F2-L2-a): written forms resolving to one unit; the alias
+    // key is owned by exactly one unit after normalization (C3, re-checked by the domain).
+    match /unit_aliases/{aliasId} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(aliasId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(aliasId);
+    }
+
+    // The registry's physical dimensions (mass, volume): seeded by the server (M1),
+    // localizable in the backoffice; never a "count" dimension (chef correction).
+    match /unit_dimensions/{dimensionId} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(dimensionId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(dimensionId);
+    }
+
+    // Per-ingredient unit configuration (lot F2-L2-a): one document per (ingredient, unit)
+    // couple (deterministic id `iu_<ingredient>_<unit>`), optional equivalence towards the
+    // ingredient's reference — presence alone when absent, never an invented quantity.
+    match /ingredient_units/{docId} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(docId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(docId);
     }
 
     // ------------------------------------------------------------------

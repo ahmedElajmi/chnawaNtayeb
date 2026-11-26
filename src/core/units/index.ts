@@ -5,3 +5,5 @@ export * from './conversionTable';
 export * from './conversionContext';
 export * from './registry';
 export * from './conversionService';
+export * from './registrySeed';
+export * from './persistence';
