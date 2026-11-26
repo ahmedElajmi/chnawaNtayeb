@@ -23,6 +23,7 @@ import {
   purgeStockTombstones,
   readStockSection,
   parseStockSectionUnbounded,
+  stripRetiredExpiryProperties,
   stubOfTombstone,
   stockDerivedPresence,
   stockRemovalTarget,
@@ -111,21 +112,19 @@ describe('checkStockEntryStructure (structural rules, no registry)', () => {
     expect(checkStockEntryStructure(entry({ quantity: STOCK_LIMITS.quantity + 1, unit: 'g' }))).toBe('quantity');
   });
 
-  it('requires expiry_type with expires_at (and only then)', () => {
-    expect(checkStockEntryStructure(entry({ expires_at: '2026-02-01' }))).toBe('expiry');
-    expect(checkStockEntryStructure(entry({ expiry_type: 'DLC' }))).toBe('expiry');
-    expect(checkStockEntryStructure(entry({ expires_at: '2026-02-01', expiry_type: 'DDM' }))).toBeNull();
+  it('keeps a legacy persisted entry valid and the parsers drop the retired properties', () => {
+    // Old documents (written before lot F2-L2-a3) keep parsing: the properties are simply
+    // not copied — never rejected, never re-emitted (chef decision: complete removal).
+    const legacy = {
+      ...entry(),
+      expires_at: '2026-02-01',
+      expiry_type: 'DDM',
+    } as unknown as StockEntry;
+    expect(checkStockEntryStructure(legacy)).toBeNull();
   });
 
-  it('refuses an expiry date with a time or a timezone (day precision only)', () => {
-    expect(checkStockEntryStructure(entry({ expires_at: '2026-02-01T00:00:00Z', expiry_type: 'DLC' }))).toBe('expiry');
-  });
-
-  it('forbids quantity, unit or expiry on a permanent entry', () => {
+  it('forbids quantity and unit on a permanent entry (DLC/DDM retired)', () => {
     expect(checkStockEntryStructure(entry({ permanent: true, quantity: 1, unit: 'g' }))).toBe('permanent');
-    expect(checkStockEntryStructure(entry({ permanent: true, expires_at: '2026-02-01', expiry_type: 'DLC' }))).toBe(
-      'permanent'
-    );
     expect(checkStockEntryStructure(entry({ permanent: true }))).toBeNull();
   });
 
@@ -1149,14 +1148,23 @@ describe('parseStockSectionUnbounded (own-state read, lot F1 A4 — chef decisio
     const stock: StockSection = {};
     // 600 active entries (300 fridge + 300 pantry, the B1d adopted state) ...
     for (let i = 0; i < 300; i++) {
-      stock[`st_fridge_i${i}`] = active({ id: `st_fridge_i${i}`, ingredient_id: `i${i}`, location: 'fridge' }, ver(100 + i));
-      stock[`st_pantry_i${i}`] = active({ id: `st_pantry_i${i}`, ingredient_id: `i${i}`, location: 'pantry' }, ver(200 + i));
+      stock[`st_fridge_i${i}`] = active(
+        { id: `st_fridge_i${i}`, ingredient_id: `i${i}`, location: 'fridge' },
+        ver(100 + i)
+      );
+      stock[`st_pantry_i${i}`] = active(
+        { id: `st_pantry_i${i}`, ingredient_id: `i${i}`, location: 'pantry' },
+        ver(200 + i)
+      );
     }
     // ... plus 2 000 tombstones (the adopted deletions) and ONE more toggle made offline
     for (let i = 0; i < 2000; i++) {
       stock[`st_fridge_t${i}`] = tomb(`st_fridge_t${i}`, `t${i}`, 'fridge', ver(1000 + i));
     }
-    stock['st_fridge_ing0299'] = active({ id: 'st_fridge_ing0299', ingredient_id: 'ing0299', location: 'fridge' }, ver(5000));
+    stock['st_fridge_ing0299'] = active(
+      { id: 'st_fridge_ing0299', ingredient_id: 'ing0299', location: 'fridge' },
+      ver(5000)
+    );
     const counts = stockSectionCounts(stock);
     expect(counts.active.fridge).toBe(301);
     expect(counts.active.pantry).toBe(300);
@@ -1181,5 +1189,97 @@ describe('parseStockSectionUnbounded (own-state read, lot F1 A4 — chef decisio
   it('refuses a section that is not a plain object (shape rule unchanged)', () => {
     expect(parseStockSectionUnbounded(null)).toBeNull();
     expect(parseStockSectionUnbounded([active({ id: 'x' }, ver(1))])).toBeNull();
+  });
+});
+
+describe('stripRetiredExpiryProperties — migration M3 (lot F2-L2-a3, complete DLC/DDM removal)', () => {
+  const legacyEntry = {
+    id: 'st_fridge_ing1',
+    ingredient_id: 'ing1',
+    location: 'fridge',
+    origin: 'manual',
+    added_at: '2026-11-01T10:00:00Z',
+    quantity: 2,
+    unit: 'kg',
+    expires_at: '2026-02-01',
+    expiry_type: 'DDM',
+  };
+
+  it('removes EXACTLY the retired properties, everything else travels verbatim', () => {
+    const stock = { st_fridge_ing1: { state: 'active', entry: legacyEntry, version: ver(100) } };
+    const cleaned = stripRetiredExpiryProperties(stock) as typeof stock;
+    const entryShape = (cleaned.st_fridge_ing1 as { entry: Record<string, unknown> }).entry;
+    expect('expires_at' in entryShape).toBe(false);
+    expect('expiry_type' in entryShape).toBe(false);
+    // Every other field preserved, byte for byte
+    expect(entryShape).toEqual({
+      id: 'st_fridge_ing1',
+      ingredient_id: 'ing1',
+      location: 'fridge',
+      origin: 'manual',
+      added_at: '2026-11-01T10:00:00Z',
+      quantity: 2,
+      unit: 'kg',
+    });
+    expect((cleaned.st_fridge_ing1 as { version: unknown }).version).toEqual(ver(100));
+  });
+
+  it('preserves the F1 semantics of permanent and exhausted_at, untouched (C6)', () => {
+    const stock = {
+      st_pantry_sel: {
+        state: 'active',
+        entry: {
+          id: 'st_pantry_sel',
+          ingredient_id: 'sel',
+          location: 'pantry',
+          origin: 'manual',
+          added_at: '2026-11-01T10:00:00Z',
+          permanent: true,
+          exhausted_at: '2026-01-15',
+        },
+        version: ver(200),
+      },
+    };
+    const cleaned = stripRetiredExpiryProperties(stock) as typeof stock;
+    const entryShape = (cleaned.st_pantry_sel as { entry: Record<string, unknown> }).entry;
+    expect(entryShape.permanent).toBe(true);
+    expect(entryShape.exhausted_at).toBe('2026-01-15');
+  });
+
+  it('never touches a tombstone (no business data to strip)', () => {
+    const stock = {
+      st_fridge_t1: {
+        state: 'tombstoned',
+        stub: { id: 'st_fridge_t1', ingredient_id: 't1', location: 'fridge' },
+        version: ver(300),
+        removed: ver(300),
+      },
+    };
+    expect(stripRetiredExpiryProperties(stock)).toBe(stock);
+  });
+
+  it('is re-runnable without damage: no-op when nothing is retired (same reference)', () => {
+    const stock = {
+      st_fridge_ing1: active({ id: 'st_fridge_ing1', ingredient_id: 'ing1', location: 'fridge' }, ver(100)),
+    };
+    expect(stripRetiredExpiryProperties(stock)).toBe(stock);
+    const once = stripRetiredExpiryProperties({
+      st_fridge_ing1: { state: 'active', entry: legacyEntry, version: ver(100) },
+    });
+    expect(stripRetiredExpiryProperties(once)).toBe(once);
+  });
+
+  it('leaves non-object sections untouched and cleans the parsed result of a legacy document', () => {
+    expect(stripRetiredExpiryProperties(null)).toBeNull();
+    expect(stripRetiredExpiryProperties('stock')).toBe('stock');
+    // Server path (merge base): strip, then parse — a legacy document converges
+    const legacyDoc = { st_fridge_ing1: { state: 'active', entry: legacyEntry, version: ver(100) } };
+    const parsed = parseStockSection(stripRetiredExpiryProperties(legacyDoc))!;
+    expect(parsed.st_fridge_ing1?.state).toBe('active');
+    const cleanedEntry = (parsed.st_fridge_ing1 as unknown as { entry: Record<string, unknown> }).entry;
+    expect('expires_at' in cleanedEntry).toBe(false);
+    expect('expiry_type' in cleanedEntry).toBe(false);
+    expect(cleanedEntry.quantity).toBe(2);
+    expect(cleanedEntry.unit).toBe('kg');
   });
 });

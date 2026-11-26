@@ -42,10 +42,6 @@ export interface StockEntry {
   quantity?: number;
   /** Required together with `quantity`; stable reference to the unit registry. */
   unit?: string;
-  /** ISO 8601 calendar date (day precision); its effects (DLC/DDM) are rules of F2. */
-  expires_at?: string;
-  /** Required together with `expires_at`. */
-  expiry_type?: 'DLC' | 'DDM';
   /** Habitual presence marker; allowed only for the E6 categories. */
   permanent?: boolean;
   /** « je n'en ai plus » → present = temporarily exhausted; absent = active
@@ -296,17 +292,11 @@ export function checkStockEntryStructure(entry: StockEntry): string | null {
   } else if (entry.unit !== undefined) {
     return 'unit'; // unit without quantity is meaningless (they are required together)
   }
-  if (entry.expires_at !== undefined) {
-    if (typeof entry.expires_at !== 'string' || !isCalendarDate(entry.expires_at)) return 'expiry';
-    if (entry.expiry_type !== 'DLC' && entry.expiry_type !== 'DDM') return 'expiry';
-  } else if (entry.expiry_type !== undefined) {
-    return 'expiry';
-  }
   if (entry.permanent !== undefined && typeof entry.permanent !== 'boolean') return 'permanent';
   if (entry.permanent === true) {
-    // A habitual stock carries neither quantity nor expiry (§ 4.2)
+    // A habitual stock carries no quantity (§ 4.2); the retired DLC/DDM properties are
+    // stripped by the migration (lot F2-L2-a3, M3) and never re-emitted.
     if (entry.quantity !== undefined || entry.unit !== undefined) return 'permanent';
-    if (entry.expires_at !== undefined || entry.expiry_type !== undefined) return 'permanent';
   }
   if (entry.exhausted_at !== undefined) {
     if (typeof entry.exhausted_at !== 'string' || !isCalendarDate(entry.exhausted_at)) return 'exhausted-at';
@@ -432,8 +422,6 @@ const parseEnvelopeEntry = (raw: unknown): StockEntry | null => {
   } as StockEntry;
   if (present(entry.quantity)) candidate.quantity = entry.quantity as number;
   if (present(entry.unit)) candidate.unit = entry.unit as string;
-  if (present(entry.expires_at)) candidate.expires_at = entry.expires_at as string;
-  if (present(entry.expiry_type)) candidate.expiry_type = entry.expiry_type as 'DLC' | 'DDM';
   if (present(entry.permanent)) candidate.permanent = entry.permanent as boolean;
   if (present(entry.exhausted_at)) candidate.exhausted_at = entry.exhausted_at as string;
   if (present(entry.note)) candidate.note = entry.note as string;
@@ -552,6 +540,48 @@ export function parseStockSection(raw: unknown): StockSection | null {
  */
 export function parseStockSectionUnbounded(raw: unknown): StockSection | null {
   return parseStockEnvelopes(raw);
+}
+
+/**
+ * Migration M3 (lot F2-L2-a3, chef decision: complete removal of the DLC/DDM model):
+ * removes EXACTLY the retired `expires_at`/`expiry_type` properties from the raw stock
+ * section — nothing else is touched (every other field of every entry, all versions,
+ * tombstones and stubs travel verbatim). The authentication-session expirations are a
+ * different notion and are never in scope of a stock section. The F1 semantics of
+ * `permanent` and `exhausted_at` are preserved unchanged (C6): exhaustion stays a
+ * voluntary state on a habitual entry, never a date-based rule.
+ *
+ * Re-runnable without damage: a section without those properties travels unchanged
+ * (same reference when nothing changed). Applied on the server at the merge base and on
+ * any adoption path; combined with the parsers (which only copy known fields), a pushed
+ * or restored entry can never re-emit the retired properties — old documents are cleaned
+ * at the next write, and a never-pushed dormant document keeps its data until then
+ * (never lost, never re-emitted).
+ */
+export function stripRetiredExpiryProperties(raw: unknown): unknown {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return raw;
+  let changed = false;
+  const next: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const envelope = value as Record<string, unknown>;
+      const entry = envelope.entry;
+      if (entry && typeof entry === 'object' && !Array.isArray(entry)) {
+        const shape = entry as Record<string, unknown>;
+        if ('expires_at' in shape || 'expiry_type' in shape) {
+          const cleaned: Record<string, unknown> = {};
+          for (const [field, fielded] of Object.entries(shape)) {
+            if (field !== 'expires_at' && field !== 'expiry_type') cleaned[field] = fielded;
+          }
+          next[key] = { ...envelope, entry: cleaned };
+          changed = true;
+          continue;
+        }
+      }
+    }
+    next[key] = value;
+  }
+  return changed ? next : raw;
 }
 
 /**
@@ -675,9 +705,10 @@ export function purgeStockTombstones(stock: StockSection, retentionMs: number, n
 /* ------------------------------------------------------------------ */
 
 /** The ingredient ids whose presence is derived at this location: the ACTIVE envelopes
- *  except the permanently exhausted ones (`permanent` + `exhausted_at`). The expired
- *  DLC/DDM effects are rules of F2 and are NOT applied here. Deduplicated in the map's
- *  insertion order — the same list the legacy section would derive. */
+ *  except the permanently exhausted ones (`permanent` + `exhausted_at`). The retired
+ *  DLC/DDM properties are removed from the model (lot F2-L2-a3, migration M3): their
+ *  effects were never applied here. Deduplicated in the map's insertion order — the same
+ *  list the legacy section would derive. */
 export function stockDerivedPresence(stock: StockSection, location: StockLocation): string[] {
   const seen = new Set<string>();
   for (const envelope of Object.values(stock)) {

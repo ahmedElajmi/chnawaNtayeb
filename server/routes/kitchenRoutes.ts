@@ -19,6 +19,7 @@ import {
   purgeStockTombstones,
   purgeTombstones,
   readStockSection,
+  stripRetiredExpiryProperties,
   validateStockEntry,
   withinStockCaps,
   wrapLegacyList,
@@ -307,7 +308,11 @@ function mergeSections(
   // valid envelope because there is never one over the caps to drop). If a future write
   // path ever stores a stock WITHOUT the admission check, this read would narrow the merge
   // base — the invariant must keep holding at every new write path.
-  const storedStock = stored?.stock ? (parseStockSection(stored.stock.value) ?? {}) : {};
+  // Migration M3 (lot F2-L2-a3): the retired DLC/DDM properties are stripped from the
+  // stored documents before parsing — re-runnable, removal exclusive, everything else
+  // verbatim; the cleaned shape is written back at this push, so every document converges
+  // without any other change.
+  const storedStock = stored?.stock ? (parseStockSection(stripRetiredExpiryProperties(stored.stock.value)) ?? {}) : {};
   const incomingStock = incoming.stock ? (incoming.stock.value as StockSection) : {};
   let stock = mergeStockSections(storedStock, incomingStock);
   stock = mergeLegacyCandidates(stock, candidates);

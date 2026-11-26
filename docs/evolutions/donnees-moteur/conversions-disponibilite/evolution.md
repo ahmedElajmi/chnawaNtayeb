@@ -162,6 +162,44 @@ décision métier nouvelle) : équivalences exigent une référence (CT-A1) ; ra
 `IngredientConversionResult` côté service (le contrat F2-L1 reste intact) ; cuillères enregistrées
 volume-sans-facteur (dérivation du code existant, aucune valeur inventée).
 
+### 11.2 Lot F2-L2-a3 — retrait complet des DLC/DDM et migration M3 (26/11/2026, voie C)
+
+**Décision appliquée (validée)** : suppression **complète** des DLC/DDM (champs, modèle,
+validation, données) ; les expirations des **sessions d'authentification** (`expires_at` des
+routes auth et passerelles HTTP) sont une notion distincte — **jamais touchées** (vérifié :
+occurrences intactes) ; les sémantiques F1 de `permanent`/`exhausted_at` sont conservées
+intégralement (C6).
+
+**Implémentation** (code présent, tests exécutés, non commité à la clôture de cette section) :
+
+- `src/core/kitchen/entries.ts` : champs `expires_at`/`expiry_type` retirés du modèle
+  `StockEntry` ; validation (`checkStockEntryStructure`) nettoyée (le couple requis, le
+  refus horodaté et la garde `permanent`+expiry disparaissent — `isCalendarDate` reste
+  requis pour `exhausted_at`, aucun helper supprimé) ; `parseEnvelopeEntry` ne copie plus
+  ces champs — **un document ancien reste valide à la lecture et les propriétés sont
+  abandonnées (jamais réémises)** ; commentaire de `stockDerivedPresence` actualisé.
+- **Migration M3** — `stripRetiredExpiryProperties(raw)` (fonction pure du core, même
+  fonction partagée client/serveur) : suppression **exclusive** des deux propriétés des
+  entrées actives d'une section brute — tout le reste voyage verbatim (versions, stubs,
+  tombstones, notes) ; **réexécutable sans dommage** (no-op et même référence quand rien
+  n'est à retirer) ; appliquée **au serveur** (`server/routes/kitchenRoutes.ts`, base de
+  fusion `mergeSections`, avant `parseStockSection`) — tout document converge à la
+  prochaine écriture, combiné aux parseurs (un push ou une restauration ne peut jamais
+  réémettre les propriétés) ; un document dormant non repoussé conserve ses données
+  (jamais perdues, jamais réémises) — stratégie validée.
+- Tests : `entries.test.ts` — tests DLC/DDM remplacés (lecture d'un document ancien valide
+  et abandon des propriétés ; garde `permanent`+quantité seule) ; nouvelle suite M3
+  (suppression exacte des deux propriétés, verbatim ailleurs, tombstones intacts,
+  `permanent`/`exhausted_at` intacts, réexécution no-op, chemin serveur strip→parse).
+
+**Contrôles** : suites kitchen + backup **178/178**, module entries 95/95, voie unitaire
+complète **1 188 passés / 8 skips préexistants** ; tsc = **8 erreurs DT-01 exactes**
+(aucune nouvelle) ; oxlint 0 ; Prettier propre. Sauvegardes : `parseBackup` lit le stock via
+`parseStockSectionUnbounded` — les propriétés des sauvegardes anciennes sont ignorées puis
+disparaissent (jamais réémises) — conforme au dossier de conception (§ 7 du rapport
+précédent). Périmètre strict : aucune occurrence DLC/DDM ne subsiste dans le modèle stock,
+les sessions auth restent inchangées.
+
 ## 12. Provenance
 
 V12 § 11–12 (analyses de moteur-matching) · plan 17 § 11 (5c) · reorientation F2 · registre
