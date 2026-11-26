@@ -412,3 +412,35 @@ aucune base de production supposée) :
 (resolutions exactes ordonnées par le chef au point 1 de sa consigne du 26/11) ; la
 correction éventuelle de toute correspondance se fait après la revue, en réexécutant la
 dérivation unique (source unique = code existant, aucune invention).**
+
+### 11.8 Voie A — F2-L2-d : agrégation honnête des disponibilités (26/11/2026)
+
+**Implémentation** (code présent, tests exécutés, commit en cours) :
+
+- **Module** `src/core/kitchen/availability.ts` (TypeScript pur, horloge/aléatoire sans
+  objet) — verdict honnête d'un besoin contre le stock, source unique de conversion =
+  service ingredient-aware CT-A3, garde de mode = `quantitativeAnalysisAllowed` CT-A1.
+- **Quatre conclusions, jamais fusionnées** : `confirmed` (couverture exacte ou présence
+  seule suffisante) / `estimated` (couverture via approximation **marquée**, jamais
+  silencieuse) / `insufficient-demonstrated` (la **seule** conclusion qui peut dire
+  « manquant » : conversion exacte qui prouve l'insuffisance, absence totale ou épuisement
+  explicite) / `indeterminate` (quantité inconnue, conversion impossible, estimation
+  sous le besoin, analyse quantitative non permise — **jamais « missing »**, correction C2
+  validée par le chef).
+- **Règle non-borne** (validée) : une estimation — et une quantité inconnue — **ne
+  démontrent jamais une insuffisance** ; seules les conversions exactes et
+  l'absence/l'épuisement explicite le peuvent.
+- **Deux modes** : analyse quantitative permise (contexte avec `referenceUnitId`) vs
+  présence seule — l'absence reste démontrée quel que soit le mode.
+- **Agrégation recette** : la conclusion honnête la plus défavorable l'emporte
+  (confirmed < estimated < indeterminate < insufficient-demonstrated) ; compteurs par
+  conclusion ; comparaison dans l'unité du besoin ; entrées multiples additionnées,
+  exact/approximé/inconnu suivis séparément.
+- **Tests** : `availability.test.ts` (12) — absente/épuisée, présence seule, exact
+  suffisant/insuffisant, estimé suffisant, estimé sous le besoin → indéterminé, entrée
+  sans quantité → indéterminé, conversion impossible → indéterminé, garde de mode,
+  agrégation et C2.
+
+**Contrôles** : voie unitaire **1 225 passés / 8 skips préexistants** ; voie émulateur
+complète **54/54** (réchauffée) ; tsc = **8 erreurs DT-01 exactes** ; oxlint 0 ; Prettier
+propre.
