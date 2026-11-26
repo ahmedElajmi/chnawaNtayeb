@@ -125,7 +125,7 @@ export function deriveUnitRegistrySeed(): UnitRegistrySeed {
   for (const option of BUILTIN_UNIT_OPTIONS) push(deriveLabelUnit(option.label));
   const seen = new Set<string>();
   for (const ingredient of initialIngredients) {
-    const label = (ingredient as { unit_default?: string }).unit_default ?? '';
+    const label = (ingredient as { default_purchase_unit_id?: string }).default_purchase_unit_id ?? '';
     if (!label || seen.has(label)) continue;
     seen.add(label);
     push(deriveLabelUnit(label));

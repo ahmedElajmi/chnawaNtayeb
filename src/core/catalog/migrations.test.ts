@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { migrateIngredient, migrateIngredients } from './migrations';
+import { migrateIngredient, migrateIngredientPurchaseUnit, migrateIngredients } from './migrations';
 import { initialIngredients } from './seed/initialIngredients';
 
 const base = {
@@ -8,10 +8,49 @@ const base = {
   name_derja: 'X',
   name_ar: 'X',
   category: 'vegetables' as const,
-  unit_default: 'kg',
+  default_purchase_unit_id: 'kg',
 };
 
 describe('migrateIngredient', () => {
+  it('moves the legacy unit_default label to default_purchase_unit_id (M2, lot F2-L2-a2)', () => {
+    const legacy = {
+      id: 'ing_x',
+      name_fr: 'X',
+      name_derja: '',
+      name_ar: '',
+      category: 'vegetables' as const,
+      unit_default: 'pièce',
+    };
+    const migrated = migrateIngredientPurchaseUnit(legacy);
+    expect(migrated.default_purchase_unit_id).toBe('pièce'); // the value travels verbatim
+    expect('unit_default' in migrated).toBe(false); // never re-emitted
+  });
+
+  it('M2 is re-runnable without damage (no-op when the new field is present)', () => {
+    const doc = { id: 'ing_x', default_purchase_unit_id: 'kg' };
+    expect(migrateIngredientPurchaseUnit(doc)).toBe(doc); // same reference, untouched
+  });
+
+  it('M2 keeps a document with neither field untouched (the parser refuses it)', () => {
+    const doc = { id: 'ing_x', name_fr: 'X' };
+    expect(migrateIngredientPurchaseUnit(doc)).toBe(doc);
+  });
+
+  it('the price migration runs on top of the renamed field (old docs stay readable end to end)', () => {
+    const migrated = migrateIngredient({
+      id: 'ing_x',
+      name_fr: 'X',
+      name_derja: '',
+      name_ar: '',
+      category: 'vegetables' as const,
+      unit_default: 'kg',
+      default_price_tnd: 2.5,
+    } as never);
+    expect(migrated.default_purchase_unit_id).toBe('kg');
+    expect(migrated.price_min_tnd).toBe(2.5);
+    expect(migrated.price_max_tnd).toBe(2.5);
+  });
+
   it('turns the old fixed price into a range', () => {
     const migrated = migrateIngredient({ ...base, default_price_tnd: 2.5 });
     expect(migrated).toEqual({ ...base, price_min_tnd: 2.5, price_max_tnd: 2.5 });

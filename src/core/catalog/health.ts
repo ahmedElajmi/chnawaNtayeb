@@ -42,7 +42,9 @@ export function catalogHealth(recipes: readonly Recipe[], ingredients: readonly 
     recipesWithoutVideo: recipes.filter((r) => !r.video_url?.trim()).length,
     ingredientsWithoutPhoto: ingredients.filter((i) => !i.image_url?.trim()).length,
     ingredientsToTranslate: ingredients.filter(ingredientNeedsTranslation).length,
-    ingredientsUnitCheck: ingredients.filter(hasImplausibleUnitPrice).length,
+    ingredientsUnitCheck: ingredients.filter((i) =>
+      hasImplausibleUnitPrice({ unit: i.default_purchase_unit_id, price_max_tnd: i.price_max_tnd })
+    ).length,
     ingredientsUnused: ingredients.filter((i) => !usage.get(i.id)).length,
   };
 }

@@ -35,7 +35,11 @@ export interface Ingredient {
   /** Id of its category (managed in the backoffice, see @/core/categories) */
   category: IngredientCategory;
   icon?: string;
-  unit_default: string;
+  /** Unit the market price refers to (one purchase unit: kg, 100 g, paquet (500 g)…).
+   *  Renamed from the legacy `unit_default` (lot F2-L2-a2, migration M2: the old field is
+   *  always readable, moved once, never re-emitted). During the transition the value stays
+   *  the written label; the reference audit (F2-L2-a1) rewrites it to the registry unit id. */
+  default_purchase_unit_id: string;
   /** Market prices vary: lowest and highest price of one purchase unit, in DT (min <= max) */
   price_min_tnd: number;
   price_max_tnd: number;

@@ -98,7 +98,7 @@ const INGREDIENT_RULES: readonly ReviewRule<Ingredient>[] = [
     id: 'ingredient.category',
     part: 'details',
     level: 'blocking',
-    check: (i) => filled(i.category) && filled(i.unit_default),
+    check: (i) => filled(i.category) && filled(i.default_purchase_unit_id),
   },
   {
     id: 'ingredient.price',

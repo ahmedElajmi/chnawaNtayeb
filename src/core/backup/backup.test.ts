@@ -77,6 +77,18 @@ describe('parseBackup', () => {
     expect(parsed?.groceryList).toEqual([]);
     expect(parsed?.skipped).toBe(4);
   });
+
+  it('reads a backup written before the M2 rename and never re-emits the legacy field', () => {
+    // A saved file still carrying the legacy `unit_default` (before lot F2-L2-a2): the
+    // ingredient stays readable, the field moves once, the legacy name is gone.
+    const legacyIngredient = JSON.parse(JSON.stringify(initialIngredients[0]));
+    legacyIngredient.unit_default = legacyIngredient.default_purchase_unit_id;
+    delete legacyIngredient.default_purchase_unit_id;
+    const parsed = parseBackup({ ingredients: [legacyIngredient] });
+    const restored = parsed?.ingredients?.[0] as Record<string, unknown> | undefined;
+    expect(restored?.default_purchase_unit_id).toBe(legacyIngredient.unit_default);
+    expect('unit_default' in (restored ?? {})).toBe(false);
+  });
 });
 
 describe('createBackup', () => {

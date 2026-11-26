@@ -20,7 +20,7 @@ export function groceryCost(items: GroceryItem[], ingredientsById: ReadonlyMap<s
     const ingredient =
       (item.ingredient_id ? ingredientsById.get(item.ingredient_id) : undefined) ?? byName.get(item.name);
     if (!ingredient) continue;
-    const units = purchaseUnits(item.quantity, item.unit, ingredient.unit_default);
+    const units = purchaseUnits(item.quantity, item.unit, ingredient.default_purchase_unit_id);
     if (units === null) continue;
     const price = ingredientPriceRange(ingredient);
     total = addPriceRanges(total, { min: units * price.min, max: units * price.max });

@@ -340,7 +340,7 @@ export const FridgeSelector: React.FC<FridgeSelectorProps> = ({
                       ? t.noRecipeYet
                       : inPantry && !isChosen
                         ? t.inPantry
-                        : `${formatPriceRange(ingredientPriceRange(ing), t.currency)} / ${ing.unit_default}`}
+                        : `${formatPriceRange(ingredientPriceRange(ing), t.currency)} / ${ing.default_purchase_unit_id}`}
                   </span>
                 </span>
               </button>
@@ -355,7 +355,7 @@ export const FridgeSelector: React.FC<FridgeSelectorProps> = ({
                       ingredient_id: ing.id,
                       name,
                       quantity: 1,
-                      unit: ing.unit_default,
+                      unit: ing.default_purchase_unit_id,
                       category: ing.category,
                     },
                     onDone

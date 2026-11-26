@@ -29,7 +29,7 @@ export const NEW_INGREDIENT: Ingredient = {
   name_derja: '',
   name_ar: '',
   category: 'vegetables',
-  unit_default: 'kg',
+  default_purchase_unit_id: 'kg',
   price_min_tnd: 1,
   price_max_tnd: 2,
 };
@@ -51,8 +51,8 @@ function errorMessage(field: CheckedField | undefined, checked: Ingredient, b: B
     case 'name':
       return b.edErrIngredientName;
     case 'unit':
-      return checked.unit_default.trim()
-        ? format(b.edErrUnitPrice, { unit: checked.unit_default.trim() })
+      return checked.default_purchase_unit_id.trim()
+        ? format(b.edErrUnitPrice, { unit: checked.default_purchase_unit_id.trim() })
         : b.edErrUnitRequired;
     case 'price':
       return Number.isFinite(checked.price_min_tnd) && checked.price_min_tnd >= 0 ? b.edErrPriceMax : b.edErrPriceMin;
@@ -152,8 +152,8 @@ export function IngredientEditorModal({ ingredient, catalog, onSave, onClose }: 
               {b.edPurchaseUnit}
               <input
                 type="text"
-                value={draft.unit_default}
-                onChange={(e) => set({ unit_default: e.target.value })}
+                value={draft.default_purchase_unit_id}
+                onChange={(e) => set({ default_purchase_unit_id: e.target.value })}
                 placeholder={b.edUnitPlaceholder}
                 className={INPUT}
                 required

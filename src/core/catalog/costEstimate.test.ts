@@ -15,7 +15,7 @@ const ing = (id: string, unit: string, min: number, max = min): Ingredient => ({
   name_derja: id,
   name_ar: id,
   category: 'other',
-  unit_default: unit,
+  default_purchase_unit_id: unit,
   price_min_tnd: min,
   price_max_tnd: max,
 });
@@ -77,7 +77,7 @@ describe('recipeCostRange', () => {
     const byId = new Map([[egg.id, egg]]);
     const recipe = {
       estimated_cost_tnd: 99,
-      ingredients: [{ ingredient_id: egg.id, quantity_base: 2, unit: egg.unit_default }],
+      ingredients: [{ ingredient_id: egg.id, quantity_base: 2, unit: egg.default_purchase_unit_id }],
     };
     const range = recipeCostRange(recipe, byId);
     expect(range.min).toBeCloseTo(2 * egg.price_min_tnd, 1);
@@ -92,7 +92,7 @@ describe('recipeCostRange', () => {
 });
 
 describe('recipeCostRange: inconsistent data never gives an absurd cost', () => {
-  const shrimp = { ...initialIngredients.find((i) => i.id === 'ing_crevettes')!, unit_default: 'g' };
+  const shrimp = { ...initialIngredients.find((i) => i.id === 'ing_crevettes')!, default_purchase_unit_id: 'g' };
   const lemon = initialIngredients.find((i) => i.id === 'ing_citron')!;
   const byId = new Map([
     [shrimp.id, shrimp],
@@ -124,18 +124,22 @@ describe('recipeCostRange: inconsistent data never gives an absurd cost', () => 
 
 describe('hasImplausibleUnitPrice', () => {
   it('flags a pack price given for a single gram, not real purchase units', () => {
-    expect(hasImplausibleUnitPrice({ unit_default: 'g', price_max_tnd: 3.6 })).toBe(true);
-    expect(hasImplausibleUnitPrice({ unit_default: '100 g', price_max_tnd: 3.6 })).toBe(false);
-    expect(hasImplausibleUnitPrice({ unit_default: 'kg', price_max_tnd: 66 })).toBe(false);
-    expect(hasImplausibleUnitPrice({ unit_default: 'pièce', price_max_tnd: 40 })).toBe(false);
+    expect(hasImplausibleUnitPrice({ unit: 'g', price_max_tnd: 3.6 })).toBe(true);
+    expect(hasImplausibleUnitPrice({ unit: '100 g', price_max_tnd: 3.6 })).toBe(false);
+    expect(hasImplausibleUnitPrice({ unit: 'kg', price_max_tnd: 66 })).toBe(false);
+    expect(hasImplausibleUnitPrice({ unit: 'pièce', price_max_tnd: 40 })).toBe(false);
   });
 
   it('every built-in ingredient has a plausible unit price', () => {
-    expect(initialIngredients.filter(hasImplausibleUnitPrice).map((i) => i.id)).toEqual([]);
+    expect(
+      initialIngredients
+        .filter((i) => hasImplausibleUnitPrice({ unit: i.default_purchase_unit_id, price_max_tnd: i.price_max_tnd }))
+        .map((i) => i.id)
+    ).toEqual([]);
   });
 
   it('an ingredient priced for the wrong unit is left out of the cost', () => {
-    const butter = { ...initialIngredients.find((i) => i.id === 'ing_beurre')!, unit_default: 'g' };
+    const butter = { ...initialIngredients.find((i) => i.id === 'ing_beurre')!, default_purchase_unit_id: 'g' };
     const recipe = {
       estimated_cost_tnd: 12,
       ingredients: [{ ingredient_id: butter.id, quantity_base: 30, unit: 'g' }],

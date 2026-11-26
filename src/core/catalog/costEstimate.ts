@@ -32,8 +32,8 @@ export const MAX_PRICE_PER_KG = 500;
  * a 250 g pack (3 DT per gram = 3000 DT per kg). Such an ingredient is left out of computed costs
  * and refused by the ingredient form, and the backoffice lists it to be corrected.
  */
-export function hasImplausibleUnitPrice(ingredient: Pick<Ingredient, 'unit_default' | 'price_max_tnd'>): boolean {
-  const measure = parseMeasure(ingredient.unit_default);
+export function hasImplausibleUnitPrice(ingredient: { unit: string; price_max_tnd: number }): boolean {
+  const measure = parseMeasure(ingredient.unit);
   if (!measure || measure.kind === 'count' || measure.amount <= 0) return false;
   return (ingredient.price_max_tnd / measure.amount) * 1000 > MAX_PRICE_PER_KG;
 }
@@ -65,8 +65,13 @@ export function suggestRecipeCost(
   for (const item of recipe.ingredients) {
     if (item.is_optional) continue;
     const ingredient = ingredientsById.get(item.ingredient_id);
-    const units = ingredient ? purchaseUnits(item.quantity_base, item.unit, ingredient.unit_default) : null;
-    if (ingredient && units !== null && (units > MAX_PURCHASE_UNITS || hasImplausibleUnitPrice(ingredient))) {
+    const units = ingredient ? purchaseUnits(item.quantity_base, item.unit, ingredient.default_purchase_unit_id) : null;
+    if (
+      ingredient &&
+      units !== null &&
+      (units > MAX_PURCHASE_UNITS ||
+        hasImplausibleUnitPrice({ unit: ingredient.default_purchase_unit_id, price_max_tnd: ingredient.price_max_tnd }))
+    ) {
       unpriced.push(item.ingredient_id);
       suspicious.push(item.ingredient_id);
       continue;

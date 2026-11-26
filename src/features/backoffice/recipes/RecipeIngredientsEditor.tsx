@@ -59,7 +59,7 @@ export function RecipeIngredientsEditor({ items, catalog, onChange, invalid = fa
       {
         ingredient_id: ingredient.id,
         quantity_base: 1,
-        unit: ingredient.unit_default,
+        unit: ingredient.default_purchase_unit_id,
         role: getRole({ ingredient_id: ingredient.id, quantity_base: 1, unit: '' }, catalog),
       },
     ]);
@@ -69,11 +69,11 @@ export function RecipeIngredientsEditor({ items, catalog, onChange, invalid = fa
   const replace = (index: number, ingredient: Ingredient) => {
     const item = items[index];
     const previous = byId.get(item.ingredient_id);
-    const keepUnit = item.unit && previous && item.unit !== previous.unit_default;
+    const keepUnit = item.unit && previous && item.unit !== previous.default_purchase_unit_id;
     update(index, {
       ingredient_id: ingredient.id,
       role: undefined,
-      unit: keepUnit ? item.unit : ingredient.unit_default,
+      unit: keepUnit ? item.unit : ingredient.default_purchase_unit_id,
       substitutes: item.substitutes?.filter((s) => s !== ingredient.id),
     });
     setReplacing(null);

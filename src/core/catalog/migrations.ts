@@ -49,7 +49,9 @@ export function migrateRecipes(recipes: Recipe[], seed: Recipe[] = initialRecipe
   });
 }
 
-/** Shape of an ingredient as it may still be stored: before price ranges it had one fixed price. */
+/** Shape of an ingredient as it may still be stored: before price ranges it had one fixed price
+ *  (the purchase-unit rename M2 is applied to the RAW document by
+ *  `parseStoredIngredient`, see `migrateIngredientPurchaseUnit`). */
 type StoredIngredient = Omit<Ingredient, 'price_min_tnd' | 'price_max_tnd'> & {
   price_min_tnd?: number;
   price_max_tnd?: number;
@@ -60,6 +62,21 @@ const toPrice = (v: unknown): number | undefined => {
   const n = typeof v === 'string' ? parseFloat(v) : v;
   return typeof n === 'number' && Number.isFinite(n) && n >= 0 ? n : undefined;
 };
+
+/**
+ * Migration M2 (lot F2-L2-a2, chef-validated rename): moves the legacy `unit_default`
+ * label to the `default_purchase_unit_id` field on a raw stored record (rerunnable without
+ * damage (no-op when the new field is present), the legacy field is never re-emitted,
+ * and the value itself is kept verbatim — never converted, never guessed (the reference
+ * audit F2-L2-a1 maps labels to registry unit ids, after the chef's review). Applied by
+ * `parseStoredIngredient` (the single entry of the stored ingredient docs, database and
+ * backup alike).
+ */
+export function migrateIngredientPurchaseUnit<T extends Record<string, unknown>>(stored: T): T {
+  if (stored.default_purchase_unit_id !== undefined || stored.unit_default === undefined) return stored;
+  const { unit_default, ...rest } = stored;
+  return { ...rest, default_purchase_unit_id: unit_default } as unknown as T;
+}
 
 const seedIngredientsById = new Map(initialIngredients.map((i) => [i.id, i]));
 
@@ -74,7 +91,8 @@ export function migrateIngredient(
   stored: StoredIngredient,
   seedById: ReadonlyMap<string, Ingredient> = seedIngredientsById
 ): Ingredient {
-  const { default_price_tnd, price_min_tnd, price_max_tnd, image_url, ...rest } = stored;
+  const renamed = migrateIngredientPurchaseUnit(stored);
+  const { default_price_tnd, price_min_tnd, price_max_tnd, image_url, ...rest } = renamed;
   const legacy = toPrice(default_price_tnd);
   let min = toPrice(price_min_tnd) ?? toPrice(price_max_tnd) ?? legacy ?? 0;
   let max = toPrice(price_max_tnd) ?? toPrice(price_min_tnd) ?? legacy ?? 0;

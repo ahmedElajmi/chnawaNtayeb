@@ -144,9 +144,16 @@ const INGREDIENT_PARTS: readonly ReviewPart<Ingredient>[] = [
   {
     id: 'details',
     perLanguage: false,
-    read: (i) => ({ category: i.category, unit: text(i.unit_default), icon: text(i.icon) }),
+    read: (i) => ({ category: i.category, unit: text(i.default_purchase_unit_id), icon: text(i.icon) }),
     copy: (target, source) =>
-      source ? { ...target, category: source.category, unit_default: source.unit_default, icon: source.icon } : target,
+      source
+        ? {
+            ...target,
+            category: source.category,
+            default_purchase_unit_id: source.default_purchase_unit_id,
+            icon: source.icon,
+          }
+        : target,
   },
   {
     id: 'price',

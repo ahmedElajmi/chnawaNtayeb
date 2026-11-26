@@ -252,7 +252,7 @@ export const GroceryIngredientPicker: React.FC<GroceryIngredientPickerProps> = (
                               <span className="min-w-0 flex-1">
                                 <span className="block text-sm font-semibold text-ink truncate">{name}</span>
                                 <span className="block text-xs text-slate-500 truncate">
-                                  <UnitInfo unit={ing.unit_default} />
+                                  <UnitInfo unit={ing.default_purchase_unit_id} />
                                 </span>
                               </span>
                               {inList(ing) && (

@@ -82,7 +82,7 @@ function IngredientList({ ingredients, recipes, infoOf }: IngredientListProps) {
     'fixed-price': (i) => i.price_min_tnd === i.price_max_tnd,
     unused: (i) => !usage.get(i.id),
     // Price that cannot be for one such unit (e.g. "g" with a pack price): costs ignore it until fixed
-    'unit-check': (i) => hasImplausibleUnitPrice(i),
+    'unit-check': (i) => hasImplausibleUnitPrice({ unit: i.default_purchase_unit_id, price_max_tnd: i.price_max_tnd }),
   };
   const filtered = ingredients
     .filter((i) => !inCategory || inCategory.has(i.category))
@@ -127,7 +127,8 @@ function IngredientList({ ingredients, recipes, infoOf }: IngredientListProps) {
               <CompletenessMeter kind="ingredient" result={info.completeness} />
             </div>
             <p className="text-[11px] text-slate-400 truncate">
-              {categoryNames.path(ing.category) || ing.category} · {format(b.ingUnit, { unit: ing.unit_default })} ·{' '}
+              {categoryNames.path(ing.category) || ing.category} ·{' '}
+              {format(b.ingUnit, { unit: ing.default_purchase_unit_id })} ·{' '}
               {usage.get(ing.id) ? format(b.ingUsedIn, { count: usage.get(ing.id)! }) : b.ingNoRecipe}
             </p>
           </div>

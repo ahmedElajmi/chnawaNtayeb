@@ -33,7 +33,7 @@ export function GroceryPage() {
               ingredient_id: ingredient.id,
               name: getIngredientName(ingredient),
               quantity: 1,
-              unit: ingredient.unit_default,
+              unit: ingredient.default_purchase_unit_id,
               category: ingredient.category,
             },
           ])

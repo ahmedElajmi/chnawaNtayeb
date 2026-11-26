@@ -63,7 +63,7 @@ beforeAll(async () => {
       name_derja: '',
       name_ar: '',
       category: id.startsWith('perm') ? 'canned_pantry' : 'vegetables',
-      unit_default: 'pièce',
+      default_purchase_unit_id: 'pièce',
       price_min_tnd: 1,
       price_max_tnd: 2,
     });
@@ -403,7 +403,7 @@ describe('lot F1 step 1 — the stock section of /api/kitchen (server)', () => {
       name_derja: '',
       name_ar: '',
       category: 'vegetables',
-      unit_default: 'pièce',
+      default_purchase_unit_id: 'pièce',
       price_min_tnd: 1,
       price_max_tnd: 2,
     });

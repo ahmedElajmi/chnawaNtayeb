@@ -281,6 +281,42 @@ complète **54/54** (réchauffée, protocole documenté, `tmp-admin-cert-preload
 M2 (renommage `unit_default`), audit global des références (a1 — revue unique du chef
 🚩), changement protégé de référence (b), backoffice (c).
 
+### 11.5 Voie B — F2-L2-a2 : renommage `unit_default` → `default_purchase_unit_id` (26/11/2026)
+
+**Décision appliquée (validée)** : renommage complet du champ, ancien champ toujours lisible
+(compatibilité), migration M2 **séparée**, valeur transportée **verbatim** — jamais convertie,
+jamais devinée (la correspondance libellé → id de registre relève de l'audit a1, après revue
+unique du chef).
+
+**Implémentation** (code présent, tests exécutés, commit en cours) :
+
+- `src/core/catalog/types.ts` — `Ingredient.default_purchase_unit_id` (commentaire : origine
+  du renommage, valeur transitoire = libellé écrit, réécrit en id de registre par a1).
+- **Migration M2** — `migrateIngredientPurchaseUnit` (`migrations.ts`, fonction dédiée,
+  appliquée par `parseStoredIngredient` — entrée unique des documents stockés, base et
+  sauvegarde) : déplace `unit_default` → `default_purchase_unit_id`, **réexécutable** (no-op,
+  même référence quand le nouveau champ est présent), l'ancien champ **jamais réémis**,
+  test d'aller-retour de sauvegarde ajouté (`backup.test.ts` : fichier ancien relu, champ
+  déplacé, nom hérité disparu).
+- Usages migrés (mécanique complète, vérifiée par grep : **zéro occurrence hors migration**
+dans `src/` et `server/`) : `validation.ts` (`validateIngredient`, `parseStoredIngredient`),
+`costEstimate.ts` (signature de `hasImplausibleUnitPrice` en `{ unit, price_max_tnd }`),
+`health.ts`, `grocery/budget.ts`, `review/parts.ts` (copie d'atelier), `review/rules.ts`,
+`registrySeed.ts`, graines (`initialIngredients.ts`, 118 libellés), backoffice (éditeur,
+liste, cellule de revue, recherche, éditeur de recettes), frigo, courses, `server/seo.ts`,
+script suivi `seed-lot262.ts` (fichier commité au lot 2.6.2). **Exclusion délibérée** :
+`server/routes/lotF1LegacyFixture.test.ts` (fichier DT-01 gelé) conserve sa forme héritée
+`unit_default` — c'est exactement le chemin de compatibilité M2 que le parseur doit accepter.
+- Tests : M2 dédiés (déplacement verbatim, jamais réémis, réexécution no-op, ni-ni inchangé,
+  migration prix au-dessus) ; sauvegarde aller-retour ; suites serveur mises à jour.
+
+**Contrôles** : voie unitaire **1 208 passés / 8 skips préexistants** ; voie émulateur
+complète **54/54** (réchauffée) ; tsc = **8 erreurs DT-01 exactes** (aucune nouvelle ;
+lotF1LegacyFixture reste à 1, inchangé) ; oxlint 0 ; Prettier propre ; garde d'architecture
+15/15. Notes d'implémentation : fausse alerte d'architecture réglée (commentaire
+« document. » capté par la garde des API navigateur — reformulé) ; la sonde historique
+committée `seed-lot262.ts` est suivie par le dépôt (hors liste AR-4) et suit le renommage.
+
 ## 12. Provenance
 
 V12 § 11–12 (analyses de moteur-matching) · plan 17 § 11 (5c) · reorientation F2 · registre

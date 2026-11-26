@@ -1,5 +1,5 @@
 import { type Ingredient, type Recipe, type RecipeIngredient, type RecipeStep } from './types';
-import { migrateIngredient, migrateRecipes } from './migrations';
+import { migrateIngredient, migrateIngredientPurchaseUnit, migrateRecipes } from './migrations';
 import { initialIngredients } from './seed/initialIngredients';
 import { normalizeRecipe } from './course';
 import { hasAnyText, localizedField, trimLocalized, withLocalizedField, withoutUndefined } from '../shared';
@@ -74,19 +74,19 @@ export function parseImageUrl(raw: string | undefined): string | undefined | nul
 export function validateIngredient(ingredient: Ingredient): Checked<Ingredient> {
   const name_fr = trim(ingredient.name_fr);
   if (!name_fr) return { ok: false, field: 'name', error: "Le nom de l'ingrédient en français est obligatoire." };
-  const unit_default = trim(ingredient.unit_default);
-  if (!unit_default) return { ok: false, field: 'unit', error: "L'unité est obligatoire." };
+  const purchaseUnit = trim(ingredient.default_purchase_unit_id);
+  if (!purchaseUnit) return { ok: false, field: 'unit', error: "L'unité est obligatoire." };
   const min = Number(ingredient.price_min_tnd);
   if (!Number.isFinite(min) || min < 0)
     return { ok: false, field: 'price', error: 'Le prix minimum doit être un nombre positif.' };
   const max = Number(ingredient.price_max_tnd);
   if (!Number.isFinite(max) || max < min)
     return { ok: false, field: 'price', error: 'Le prix maximum doit être supérieur ou égal au prix minimum.' };
-  if (hasImplausibleUnitPrice({ unit_default, price_max_tnd: max }))
+  if (hasImplausibleUnitPrice({ unit: purchaseUnit, price_max_tnd: max }))
     return {
       ok: false,
       field: 'unit',
-      error: `Ce prix ne peut pas être celui d'un seul « ${unit_default} » : indiquez l'unité d'achat réelle (ex. 100 g, 250 g, kg, paquet (500 g)).`,
+      error: `Ce prix ne peut pas être celui d'un seul « ${purchaseUnit} » : indiquez l'unité d'achat réelle (ex. 100 g, 250 g, kg, paquet (500 g)).`,
     };
   const image_url = parseImageUrl(ingredient.image_url);
   if (image_url === null)
@@ -105,7 +105,7 @@ export function validateIngredient(ingredient: Ingredient): Checked<Ingredient> 
       name_ar: trim(ingredient.name_ar) || name_fr,
       // Optional variants stay empty (they fall back to their family, see LANGUAGES)
       ...(trim(ingredient.name_derja_ar) ? { name_derja_ar: trim(ingredient.name_derja_ar) } : {}),
-      unit_default,
+      default_purchase_unit_id: purchaseUnit,
       price_min_tnd: min,
       price_max_tnd: max,
       ...(image_url ? { image_url } : {}),
@@ -137,7 +137,7 @@ export function parseStoredRecipe(raw: unknown): Recipe | null {
   // device copy, old export), and an absent unit would later crash the unit display. The unit of
   // the built-in catalog is used when the ingredient is known there, '' otherwise (a missing unit
   // stays bare on screen — nothing is invented).
-  const builtInUnitById = new Map(initialIngredients.map((i) => [i.id, i.unit_default] as const));
+  const builtInUnitById = new Map(initialIngredients.map((i) => [i.id, i.default_purchase_unit_id] as const));
   const ingredients = raw.ingredients.map((i) => {
     const item = i as unknown as RecipeIngredient;
     if (typeof item.unit === 'string' && item.unit.trim() !== '') return item;
@@ -152,16 +152,21 @@ export function parseStoredRecipe(raw: unknown): Recipe | null {
  */
 export function parseStoredIngredient(raw: unknown): Ingredient | null {
   if (!isObject(raw)) return null;
-  const textsOk = ['id', 'name_fr', 'unit_default'].every(
-    (k) => typeof raw[k] === 'string' && (raw[k] as string).trim() !== ''
+  // Migration M2 (lot F2-L2-a2): the legacy `unit_default` moves to
+  // `default_purchase_unit_id` before the checks — old documents stay readable, the
+  // legacy field is never re-emitted.
+  const renamed = migrateIngredientPurchaseUnit(raw as Record<string, unknown>);
+  const textsOk = ['id', 'name_fr', 'default_purchase_unit_id'].every(
+    (k) => typeof renamed[k] === 'string' && (renamed[k] as string).trim() !== ''
   );
   if (!textsOk) return null;
   const withNames = {
-    ...raw,
+    ...renamed,
     // A category deleted or never known keeps the ingredient readable, in "Other"
-    category: typeof raw.category === 'string' && /^[a-z0-9_-]{1,64}$/.test(raw.category) ? raw.category : 'other',
-    name_derja: typeof raw.name_derja === 'string' ? raw.name_derja : '',
-    name_ar: typeof raw.name_ar === 'string' ? raw.name_ar : '',
+    category:
+      typeof renamed.category === 'string' && /^[a-z0-9_-]{1,64}$/.test(renamed.category) ? renamed.category : 'other',
+    name_derja: typeof renamed.name_derja === 'string' ? renamed.name_derja : '',
+    name_ar: typeof renamed.name_ar === 'string' ? renamed.name_ar : '',
   };
   return migrateIngredient(withNames as unknown as Parameters<typeof migrateIngredient>[0]);
 }
