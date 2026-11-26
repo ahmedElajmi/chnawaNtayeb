@@ -1,0 +1,138 @@
+/**
+ * The registry seed, DERIVED from what the code already knows (lot F2-L2-a, M1 — chef
+ * arbitrage: materialize the existing units, aliases and factors; never invent a business
+ * value). Single sources, re-read here, never redeclared:
+ * - the exact factor tables of `units.ts` (`MASS`/`VOLUME`) → standard units and aliases;
+ * - `BUILTIN_UNIT_OPTIONS` (`info.ts`) → the labels every app knows;
+ * - the built-in catalog (`initialIngredients`) → the purchase-unit labels actually in use.
+ *
+ * Classification (chef correction validated before GO — three classes, never merged):
+ * - mass (base g) and volume (base ml): exact factor to the base for every established
+ *   factor; **a spoon (c.à.s, c.à.c) is a volume unit whose standard factor is NOT
+ *   established in the code** — it is seeded in the volume dimension WITHOUT a factor
+ *   (the standard conversion stays unavailable until the super admin declares it, and the
+ *   mass conversion is always ingredient-specific, never derived from the volume nature);
+ * - counted / commercial units: no dimension, no standard factor;
+ * - the ambiguous label « c.à.s / L » is NOT a unit (presence only, until a manual
+ *   determination — chef arbitrage).
+ *
+ * Unit identity policy (deterministic derivation, no invention): within one family,
+ * factor keys sharing the same factor are ONE unit — the canonical id is the shortest key
+ * (ties broken lexicographically), the other spellings become aliases; every distinct
+ * label in use becomes its own unit (never merged by coincidence of factors —
+ * materialization, not consolidation). The whole seed passes `validateUnitRegistry` by
+ * construction (integrity C3 checked by tests, not by hope).
+ */
+
+import { initialIngredients } from '../catalog/seed/initialIngredients';
+import { BUILTIN_UNIT_OPTIONS, unitIdFromLabel, unitLookupKey } from './info';
+import { MASS, VOLUME, parseMeasure } from './units';
+import type { RegistryUnitAlias, UnitDimension, UnitRecord } from './registry';
+
+/** Volume units whose standard factor to ml is not established in the code (chef
+ *  correction: a spoon IS a volume unit). Seeded without a factor, never invented. */
+const VOLUME_WITHOUT_ESTABLISHED_FACTOR: readonly string[] = ['c.à.s', 'c.à.c'];
+
+/** One unit of the seed: the registry record plus its display label (the alias base). */
+export interface UnitSeedEntry {
+  record: UnitRecord;
+  label: string;
+}
+
+export interface UnitRegistrySeed {
+  dimensions: readonly { id: UnitDimension }[];
+  units: readonly UnitSeedEntry[];
+  aliases: readonly RegistryUnitAlias[];
+}
+
+/** Canonical id of a factor group: the shortest key, ties broken lexicographically. */
+const canonicalOf = (keys: readonly string[]): string =>
+  [...keys].sort((a, b) => a.length - b.length || a.localeCompare(b))[0] as string;
+
+/** Derives one family's units and aliases from its factor table. */
+const deriveFamily = (
+  factors: Record<string, number>,
+  dimension: UnitDimension
+): { units: UnitSeedEntry[]; aliases: RegistryUnitAlias[] } => {
+  const groups = new Map<number, string[]>();
+  for (const [key, factor] of Object.entries(factors)) {
+    const keys = groups.get(factor) ?? [];
+    keys.push(key);
+    groups.set(factor, keys);
+  }
+  const units: UnitSeedEntry[] = [];
+  const aliases: RegistryUnitAlias[] = [];
+  for (const [factor, keys] of groups) {
+    const canonical = canonicalOf(keys);
+    const label = canonical === 'l' ? 'L' : canonical; // the built-in label is written « L »
+    const id = unitIdFromLabel(label);
+    units.push({ record: { id, dimension, factorToBase: factor, active: true }, label });
+    for (const key of keys) {
+      if (key !== canonical && unitLookupKey(key) !== unitLookupKey(label)) {
+        aliases.push({ alias: key, unitId: id });
+      }
+    }
+  }
+  return { units, aliases };
+};
+
+/** A seed unit for a label the code already knows, or null when no unit may exist: the
+ *  ambiguous « c.à.s / L » (never a unit) or a label without a usable slug (never
+ *  invented). Mass/volume labels whose factors come from the tables resolve through the
+ *  existing units — the caller deduplicates them into aliases. */
+const deriveLabelUnit = (label: string): UnitSeedEntry | null => {
+  const id = unitIdFromLabel(label);
+  if (!id) return null;
+  // A spoon IS a volume unit (chef correction), but the text parser reads it as a counted
+  // thing (no established factor): the explicit classification comes first, no factor is
+  // ever invented.
+  if (VOLUME_WITHOUT_ESTABLISHED_FACTOR.includes(label)) {
+    return { record: { id, dimension: 'volume', active: true }, label };
+  }
+  const measure = parseMeasure(label);
+  if (!measure) return null; // « c.à.s / L »: presence only (chef arbitrage)
+  if (measure.kind === 'count') return { record: { id, active: true }, label };
+  return {
+    record: { id, dimension: measure.kind, factorToBase: measure.amount, active: true },
+    label,
+  };
+};
+
+/**
+ * The derived seed: deterministic (same code, same seed), integrity-checked by tests
+ * (`validateUnitRegistry` passes with zero problems).
+ */
+export function deriveUnitRegistrySeed(): UnitRegistrySeed {
+  const mass = deriveFamily(MASS, 'mass');
+  const volume = deriveFamily(VOLUME, 'volume');
+  const units = [...mass.units, ...volume.units];
+  const aliases = [...mass.aliases, ...volume.aliases];
+  const knownIds = new Set(units.map((unit) => unit.record.id));
+  const knownLabels = new Set(units.map((unit) => unitLookupKey(unit.label)));
+  const push = (entry: UnitSeedEntry | null) => {
+    if (!entry) return;
+    if (!knownIds.has(entry.record.id)) {
+      units.push(entry);
+      knownIds.add(entry.record.id);
+    }
+    // Every written form in use resolves through the alias map: the label is an alias of
+    // its unit unless the written form IS the id (the id lookup already covers it).
+    const labelKey = unitLookupKey(entry.label);
+    if (labelKey === unitLookupKey(entry.record.id) || knownLabels.has(labelKey)) return;
+    aliases.push({ alias: entry.label, unitId: entry.record.id });
+    knownLabels.add(labelKey);
+  };
+  for (const option of BUILTIN_UNIT_OPTIONS) push(deriveLabelUnit(option.label));
+  const seen = new Set<string>();
+  for (const ingredient of initialIngredients) {
+    const label = (ingredient as { unit_default?: string }).unit_default ?? '';
+    if (!label || seen.has(label)) continue;
+    seen.add(label);
+    push(deriveLabelUnit(label));
+  }
+  return {
+    dimensions: [{ id: 'mass' as UnitDimension }, { id: 'volume' as UnitDimension }],
+    units,
+    aliases,
+  };
+}

@@ -8,8 +8,11 @@ export interface Measure {
 
 export type UnitFamily = Measure['kind'];
 
-const MASS: Record<string, number> = { g: 1, gr: 1, kg: 1000 };
-const VOLUME: Record<string, number> = { ml: 1, cl: 10, dl: 100, l: 1000, litre: 1000, litres: 1000 };
+/** Exact factors to the base of each family (g, ml), written once — the single source of
+ *  the standard conversions (`parseAmount`) AND of the registry seed derivation
+ *  (lot F2-L2-a, M1: the seed materializes these tables, never redeclares them). */
+export const MASS: Record<string, number> = { g: 1, gr: 1, kg: 1000 };
+export const VOLUME: Record<string, number> = { ml: 1, cl: 10, dl: 100, l: 1000, litre: 1000, litres: 1000 };
 
 /** Readable aliases offered to the user for each comparable family. */
 const MASS_UNITS = ['g', 'kg', 'gr'];

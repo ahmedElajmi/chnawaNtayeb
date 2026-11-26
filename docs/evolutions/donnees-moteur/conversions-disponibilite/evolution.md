@@ -200,6 +200,42 @@ disparaissent (jamais réémises) — conforme au dossier de conception (§ 7 du
 précédent). Périmètre strict : aucune occurrence DLC/DDM ne subsiste dans le modèle stock,
 les sessions auth restent inchangées.
 
+### 11.3 Voie B — dérivation de la graine du registre (F2-L2-a, 26/11/2026)
+
+**Décision appliquée (validée, arbitrage graines)** : matérialisation des unités, alias et
+facteurs **déjà présents dans le code**, sans invention. Sources uniques relues, jamais
+redéclarées : `MASS`/`VOLUME` de `units.ts` (exportées à cet effet — commentaire actualisé,
+mécanique inchangée), `BUILTIN_UNIT_OPTIONS`, catalogue intégré (libellés d'achat réels).
+
+**Implémentation** (code présent, tests exécutés, commit en cours) :
+
+- `src/core/units/registrySeed.ts` — `deriveUnitRegistrySeed()` : dérivation **déterministe**
+  (même code = même graine, testé) ; règles documentées dans le fichier :
+  - **deux dimensions standard** (masse base g, volume base ml) ; un facteur = une unité —
+    l'id canonique est la clé la plus courte (égalité : ordre lexicographique), les autres
+    graphies deviennent des **alias** (`gr`→g, `litre`/`litres`→l) ;
+  - **les cuillères (c.à.s, c.à.c) sont des unités de volume SANS facteur établi**
+    (classification explicite placée **avant** la classification par parse — le parseur
+    texte les lit comme comptées ; aucun facteur inventé, `standardFactor` retourne null,
+    la conversion en masse reste spécifique à l'ingrédient) ;
+  - unités comptées/commerciales sans dimension ; libellés d'achat composés
+    (« 500 g », « boîte (400 ml) », « barquette (250 g) »…) = unités propres à facteur
+    exact (matérialisation, **jamais de fusion par coïncidence de facteurs**) ;
+  - **« c.à.s / L » n'est jamais une unité** (présence seule, arbitrage) ;
+  - tout libellé en usage résout (`byToken`) : chaque libellé ≠ id devient un alias.
+- Tests `registrySeed.test.ts` (11) : intégrité **C3 par construction**
+  (`validateUnitRegistry` = zéro problème), déterminisme, base unique par dimension,
+  tables matérialisées, cuillères volume-sans-facteur, comptées sans dimension, facteurs
+  composés exacts (500 g→0,5 kg ; boîte (400 ml)→0,4 l), « c.à.s / L » jamais unité,
+  **résolution de chaque libellé d'achat du catalogue intégré (seule exception : « c.à.s / L »)**,
+  alias de chaque libellé, règle d'identité sur toute la graine.
+
+**Contrôles** : module units **122/122** ; voie unitaire complète **1 199 passés / 8 skips
+préexistants** ; tsc = **8 erreurs DT-01 exactes** ; oxlint 0 ; Prettier propre ; garde
+d'architecture 15/15. Enseignement d'implémentation consigné : le parseur texte lit « c.à.s »
+comme chose comptée (singularisation « c.à. ») — la classification du registre prime
+explicitement (correction du chef), d'où la dérivation ordonnée en conséquence.
+
 ## 12. Provenance
 
 V12 § 11–12 (analyses de moteur-matching) · plan 17 § 11 (5c) · reorientation F2 · registre
