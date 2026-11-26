@@ -37,9 +37,24 @@ export interface Ingredient {
   icon?: string;
   /** Unit the market price refers to (one purchase unit: kg, 100 g, paquet (500 g)…).
    *  Renamed from the legacy `unit_default` (lot F2-L2-a2, migration M2: the old field is
-   *  always readable, moved once, never re-emitted). During the transition the value stays
-   *  the written label; the reference audit (F2-L2-a1) rewrites it to the registry unit id. */
+   *  always readable, moved once, never re-emitted). Pending the reference audit (F2-L2-a1,
+   *  chef review): the value stays the written LABEL, verbatim — never presented as a
+   *  registry id, never matched approximately; the audit application (after the chef's
+   *  review) writes the registry unit id here and parks the original label in
+   *  `default_purchase_unit_legacy_label`. Unresolved labels keep the raw value — nothing
+   *  is invented, the foreign-key validation applies from the audit application on. */
   default_purchase_unit_id: string;
+  /** Explicit transitional field (lot F2-L2-a1, chef-validated mechanism): the historical
+   *  label preserved when the audit application replaces the label with a registry unit id
+   *  (or when the label stays unresolved — presence only until a manual determination).
+   *  NEVER interpreted, NEVER converted, never invented; written only by the audit
+   *  application, never by M2 (which moves the value verbatim). */
+  default_purchase_unit_legacy_label?: string;
+  /** Unit every equivalence of this ingredient is relative to (central registry, lot
+   *  F2-L2-a1). Absent = no quantitative availability analysis for this ingredient
+   *  (presence only) until the chef validates the reference audit — NEVER deduced from
+   *  `default_purchase_unit_id`, never initialized with an invented value. */
+  conversion_reference_unit_id?: string;
   /** Market prices vary: lowest and highest price of one purchase unit, in DT (min <= max) */
   price_min_tnd: number;
   price_max_tnd: number;

@@ -21,7 +21,7 @@ describe('migrateIngredient', () => {
       category: 'vegetables' as const,
       unit_default: 'pièce',
     };
-    const migrated = migrateIngredientPurchaseUnit(legacy);
+    const migrated = migrateIngredientPurchaseUnit(legacy) as Record<string, unknown>;
     expect(migrated.default_purchase_unit_id).toBe('pièce'); // the value travels verbatim
     expect('unit_default' in migrated).toBe(false); // never re-emitted
   });
@@ -34,6 +34,30 @@ describe('migrateIngredient', () => {
   it('M2 keeps a document with neither field untouched (the parser refuses it)', () => {
     const doc = { id: 'ing_x', name_fr: 'X' };
     expect(migrateIngredientPurchaseUnit(doc)).toBe(doc);
+  });
+
+  it('M2 never writes the transitional fields and preserves them verbatim when present', () => {
+    // A document already carrying the transitional fields (written by the audit
+    // application, F2-L2-a1): M2 neither invents, nor deduces, nor drops them.
+    const doc = {
+      id: 'ing_x',
+      unit_default: 'pièce',
+      default_purchase_unit_legacy_label: 'pièce (ancien libellé)',
+      conversion_reference_unit_id: 'g',
+    };
+    const migrated = migrateIngredientPurchaseUnit(doc) as Record<string, unknown>;
+    expect(migrated.default_purchase_unit_id).toBe('pièce'); // label moved verbatim
+    expect(migrated.default_purchase_unit_legacy_label).toBe('pièce (ancien libellé)');
+    expect(migrated.conversion_reference_unit_id).toBe('g');
+    // And M2 alone never CREATES either field:
+    expect(
+      'default_purchase_unit_legacy_label' in
+        (migrateIngredientPurchaseUnit({ id: 'x', unit_default: 'kg' }) as Record<string, unknown>)
+    ).toBe(false);
+    expect(
+      'conversion_reference_unit_id' in
+        (migrateIngredientPurchaseUnit({ id: 'x', unit_default: 'kg' }) as Record<string, unknown>)
+    ).toBe(false);
   });
 
   it('the price migration runs on top of the renamed field (old docs stay readable end to end)', () => {

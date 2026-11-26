@@ -310,6 +310,19 @@ script suivi `seed-lot262.ts` (fichier commité au lot 2.6.2). **Exclusion déli
 - Tests : M2 dédiés (déplacement verbatim, jamais réémis, réexécution no-op, ni-ni inchangé,
   migration prix au-dessus) ; sauvegarde aller-retour ; suites serveur mises à jour.
 
+**Compléments M2 du 26/11 (questions du chef, sécurité avant audit a1)** : deux champs de
+transition ajoutés au modèle `Ingredient` (`types.ts`) —
+`default_purchase_unit_legacy_label` (libellé historique préservé par l'application d'audit
+a1, **jamais interprété, jamais converti, jamais inventé**, jamais écrit par M2) et
+`conversion_reference_unit_id` (référence de conversion, **absente tant que l'audit n'est pas
+validé** — jamais déduite de `default_purchase_unit_id`) ; M2 testé pour ne **jamais créer**
+ces champs et pour les **conserver verbatim** quand un document les porte (2 tests). État
+réel documenté : en attendant a1, `default_purchase_unit_id` contient le libellé écrit
+(transition, documenté dans le type) ; la validation FK s'applique à partir de
+l'application d'audit (aucune validation FK active avant — fait, pas une régression :
+le champ est nouveau) ; aucune correspondance approximative n'existe (aucun code de
+mapping libellé→id en dehors de la résolution de graine, grep vérifié).
+
 **Contrôles** : voie unitaire **1 208 passés / 8 skips préexistants** ; voie émulateur
 complète **54/54** (réchauffée) ; tsc = **8 erreurs DT-01 exactes** (aucune nouvelle ;
 lotF1LegacyFixture reste à 1, inchangé) ; oxlint 0 ; Prettier propre ; garde d'architecture

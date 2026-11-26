@@ -78,6 +78,15 @@ export function migrateIngredientPurchaseUnit<T extends Record<string, unknown>>
   return { ...rest, default_purchase_unit_id: unit_default } as unknown as T;
 }
 
+/**
+ * M2 integrity guarantees, checked explicitly (chef questions, 26/11):
+ * - the two transitional fields (`default_purchase_unit_legacy_label`,
+ *   `conversion_reference_unit_id`) are NEVER written by M2 — they travel verbatim when a
+ *   document already carries them, and are never deduced from the moved label;
+ * - no label→id mapping happens here: the moved value stays a label until the audit
+ *   application (F2-L2-a1) replaces it, after the chef's review.
+ */
+
 const seedIngredientsById = new Map(initialIngredients.map((i) => [i.id, i]));
 
 /**
