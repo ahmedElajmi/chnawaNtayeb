@@ -108,3 +108,31 @@ renuméroté à l'enregistrement) — la localisation relationnelle des étapes 
 stable par étape** (évolution du modèle `RecipeStep`, migration additive). Les régions
 n'ont que 2 langues (fr, ar) — le modèle par ligne (entité, langue) absorbe la différence
 naturellement.
+
+### 13.2 Fondation du cœur i18n global — premier incrément (26/11/2026)
+
+**Implémentation** (code présent, tests exécutés, commit `9600c71`) :
+
+- **Module** `src/core/i18n/model.ts` (TypeScript pur) :
+  - **Registre des langues** : `LanguageDoc` (code unique stable, direction rtl/ltr,
+    is_active, order) + `parseStoredLanguage` (relecture stricte, jamais réparée) +
+    `activeLanguages` (langues actives dans l'ordre du registre, langues du contenu
+    seulement) — le registre des langues en base de l'orientation validée.
+  - **Tables de traduction par entité** (`TRANSLATION_FIELDS`) : `recipe` (name,
+    description, tip), `recipeStep` (instruction), `ingredient` (name), `category`
+    (name), `unit` (name, description), `region` (name) — **une ligne par (entité,
+    langue), colonnes typées, jamais de table universelle, jamais de colonne JSON** ; la
+    forme est **stricte par entité** (un champ d'une autre table est refusé, une ligne
+    cassée est rejetée, jamais réparée).
+  - **Résolution** `resolveEntityTexts` : mêmes sémantiques de fallback que
+    `pickLocalized` (chaîne réelle : derja_ar → ar → derja → fr), vide = rien de stocké,
+    **jamais de valeur devinée**.
+- **Tests** : `model.test.ts` (7) — registre (relecture, activation, ordre), lignes par
+  entité (validation stricte), résolution et chaînes de fallback réelles (le test a été
+  corrigé, pas le code : la chaîne de derja_ar donne la priorité à ar, conforme à
+  `languageInfo`).
+- **Suite** (au fil des incréments) : ports + adapters de persistance (collections par
+  entité), sweep de migration des champs embarqués (sans perte, idempotent, traçable),
+  suppression des champs et mécanismes `<champ>_<langue>` après vérification exhaustive,
+  ids stables pour `RecipeStep`, branchement des consommateurs (recherche, SEO,
+  backoffice, éditeurs).
