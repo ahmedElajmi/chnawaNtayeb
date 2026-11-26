@@ -60,8 +60,12 @@ export interface AvailabilityItemAssessment {
     | 'quantitative-not-allowed';
   /** Need expressed in the units of the quantities it was compared against (when known). */
   convertedNeed?: number;
-  /** Total stock expressed in the same units (when known). */
-  convertedStock?: number;
+  /** Sum of the EXACT contributions only (confirmed_sum, chef rule § 7): the only sum
+   *  allowed to prove an insufficiency. */
+  exactSum?: number;
+  /** Sum of the ESTIMATED contributions (estimated_sum): INDICATIVE — never a guaranteed
+   *  bound, never used to prove an insufficiency (non-bornes rule). */
+  estimatedSum?: number;
 }
 
 /** Aggregation of every non-optional need of one recipe: the honest worst item wins. */
@@ -137,7 +141,8 @@ export function assessAvailabilityItem(
       conclusion: 'confirmed',
       reason: 'exact-sufficient',
       convertedNeed: needQuantity,
-      convertedStock: exactTotal,
+      exactSum: exactTotal,
+      estimatedSum: 0,
     };
   }
   if (exactTotal + estimatedTotal >= needQuantity) {
@@ -146,7 +151,8 @@ export function assessAvailabilityItem(
       conclusion: 'estimated',
       reason: 'estimated-sufficient',
       convertedNeed: needQuantity,
-      convertedStock: exactTotal + estimatedTotal,
+      exactSum: exactTotal,
+      estimatedSum: estimatedTotal,
     };
   }
   // Below the need: an estimate — and an unknown amount — NEVER demonstrates insufficiency
@@ -160,7 +166,8 @@ export function assessAvailabilityItem(
       conclusion: 'indeterminate',
       reason: 'estimated-insufficient',
       convertedNeed: needQuantity,
-      convertedStock: exactTotal + estimatedTotal,
+      exactSum: exactTotal,
+      estimatedSum: estimatedTotal,
     };
   }
   return {
@@ -168,7 +175,8 @@ export function assessAvailabilityItem(
     conclusion: 'insufficient-demonstrated',
     reason: 'exact-insufficient',
     convertedNeed: needQuantity,
-    convertedStock: exactTotal,
+    exactSum: exactTotal,
+    estimatedSum: 0,
   };
 }
 

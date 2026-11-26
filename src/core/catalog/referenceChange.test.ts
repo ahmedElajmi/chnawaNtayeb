@@ -81,7 +81,7 @@ describe('applyReferenceChange — protected', () => {
     });
   });
 
-  it('applies with explicit confirmation: equivalences dropped (never recomputed), audit produced', () => {
+  it('applies with explicit confirmation: unconvertible equivalences dropped (never recomputed), audit produced', () => {
     const equivalences = [equivalence('ml', 1.1), equivalence('piece', 80)];
     const result = applyReferenceChange(ingredient('g'), 'ml', equivalences, {
       lookup,
@@ -96,7 +96,8 @@ describe('applyReferenceChange — protected', () => {
       ingredient_id: 'ing_x',
       previous_reference: 'g',
       next_reference: 'ml',
-      invalidated_unit_ids: ['ml', 'piece'],
+      invalidated_unit_ids: ['ml', 'piece'], // no exact standard path g → ml: explicit loss
+      converted_unit_ids: [],
       changed_at: '2026-11-26T10:00:00Z',
     });
   });
@@ -108,5 +109,59 @@ describe('applyReferenceChange — protected', () => {
       expect(result.ingredient.conversion_reference_unit_id).toBe('ml');
       expect(result.audit.invalidated_unit_ids).toEqual([]);
     }
+  });
+});
+
+describe('applyReferenceChange — automatic conversion of equivalences (chef rule 6)', () => {
+  const massLookup: RegistryUnitLookup = createMemoryRegistry(
+    [
+      { id: 'g', dimension: 'mass', factorToBase: 1, active: true },
+      { id: 'kg', dimension: 'mass', factorToBase: 1000, active: true },
+    ],
+    []
+  );
+
+  it('converts an equivalence when an exact standard path links the references (meaning preserved)', () => {
+    // The equivalences were relative to g; the new reference is kg: a unit worth 50 g is
+    // worth 0.05 kg — the factor is recalculated, nothing is invented, no confirmation needed.
+    const result = applyReferenceChange(ingredient('g'), 'kg', [equivalence('piece', 50)], {
+      lookup: massLookup,
+      confirmLosses: false,
+      now: '2026-11-26T10:00:00Z',
+    });
+    expect(result).toMatchObject({ ok: true });
+    if (!result.ok) return;
+    expect(result.ingredient.conversion_reference_unit_id).toBe('kg');
+    expect(result.equivalences).toEqual([{ unitId: 'piece', referenceUnitsPerUnit: 0.05, accuracy: 'exact' }]);
+    expect(result.audit).toEqual({
+      ingredient_id: 'ing_x',
+      previous_reference: 'g',
+      next_reference: 'kg',
+      invalidated_unit_ids: [],
+      converted_unit_ids: ['piece'],
+      changed_at: '2026-11-26T10:00:00Z',
+    });
+  });
+
+  it('re-attaches the equivalences unchanged when no previous reference existed (nothing was relative)', () => {
+    const result = applyReferenceChange(ingredient(undefined), 'g', [equivalence('kg', 1000)], {
+      lookup: massLookup,
+      confirmLosses: false,
+      now: 'T',
+    });
+    expect(result).toMatchObject({ ok: true, equivalences: [equivalence('kg', 1000)] });
+    if (result.ok) expect(result.audit.converted_unit_ids).toEqual(['kg']);
+  });
+
+  it('never converts through an approximate or ambiguous path (no invention)', () => {
+    // g -> ml has no exact standard path in the lookup: the equivalence stays invalidated
+    // even when a confirmation was given — the conversion itself must not be invented.
+    const result = applyReferenceChange(ingredient('g'), 'ml', [equivalence('piece', 50)], {
+      lookup,
+      confirmLosses: true,
+      now: 'T',
+    });
+    expect(result).toMatchObject({ ok: true, equivalences: [] });
+    if (result.ok) expect(result.audit.converted_unit_ids).toEqual([]);
   });
 });

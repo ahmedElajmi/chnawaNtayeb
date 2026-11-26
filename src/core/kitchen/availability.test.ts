@@ -53,7 +53,7 @@ describe('assessAvailabilityItem — quantitative mode', () => {
   it('exact conversion proves sufficiency and insufficiency (the only missing case with a quantity)', () => {
     expect(
       assessAvailabilityItem(need(), [{ quantity: 0.5, unit: 'kg' }], { context, lookup, exhausted: false })
-    ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', convertedNeed: 500, convertedStock: 500 });
+    ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', convertedNeed: 500, exactSum: 500, estimatedSum: 0 });
     expect(
       assessAvailabilityItem(need({ quantity: 600 }), [{ quantity: 0.5, unit: 'kg' }], {
         context,
@@ -64,7 +64,8 @@ describe('assessAvailabilityItem — quantitative mode', () => {
       conclusion: 'insufficient-demonstrated',
       reason: 'exact-insufficient',
       convertedNeed: 600,
-      convertedStock: 500,
+      exactSum: 500,
+      estimatedSum: 0,
     });
   });
 
