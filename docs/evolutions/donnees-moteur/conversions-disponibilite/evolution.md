@@ -444,3 +444,28 @@ dérivation unique (source unique = code existant, aucune invention).**
 **Contrôles** : voie unitaire **1 225 passés / 8 skips préexistants** ; voie émulateur
 complète **54/54** (réchauffée) ; tsc = **8 erreurs DT-01 exactes** ; oxlint 0 ; Prettier
 propre.
+
+### 11.9 Voie B — F2-L2-b : changement protégé de l'unité de référence (26/11/2026)
+
+**Implémentation** (code présent, tests exécutés, commit en cours) :
+
+- **Module** `src/core/catalog/referenceChange.ts` — la référence est l'unité à laquelle
+  se rapportent toutes les équivalences configurées de l'ingrédient ; la changer change
+  leur **signification** : le changement est protégé (garanties validées par le chef).
+- **`previewReferenceChange`** : prévisualisation exacte — quelles équivalences deviennent
+  inutilisables (jamais recalculées, jamais inventées), référence suivante résolue
+  **exactement** contre le registre central (id ou libellé exact ; inconnu → refus, null).
+- **`applyReferenceChange`** : refus **avant toute écriture** — `unknown-reference`
+  (FK exacte), `no-change` (même référence : rien n'est écrit pour rien),
+  `unconfirmed-losses` (les équivalences invalidées ne sont abandonnées qu'avec une
+  confirmation explicite) ; application = nouvel état + **enregistrement d'audit**
+  produit atomiquement (ancienne/nouvelle référence, unités invalidées, instant
+  **injecté** — domaine pur) ; l'appelant persiste l'audit (une seule table, revue du
+  chef). Les équivalences sont abandonnées, **jamais recalculées**.
+- **Tests** : `referenceChange.test.ts` (7) — refus FK, prévisualisation, aucune perte
+  non confirmée, application confirmée + audit, application sans perte.
+
+**Limites documentées** : la concurrence d'écriture (`written_at`) et la persistance de la
+table d'audit sont du ressort de la frontière d'écriture (serveur/frontière de collection)
+et du lot F2-L2-c (backoffice) — le cœur produit l'état et l'audit, la frontière garantit
+l'atomicité de la paire (ingrédient + audit) et la détection d'écriture concurrente.
