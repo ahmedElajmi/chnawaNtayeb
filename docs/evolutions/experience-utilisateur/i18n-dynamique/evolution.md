@@ -81,3 +81,30 @@ Orientation validée, rien d'implémenté. Ouverts : id de lot (A.3), D-15.
 Orientation-multilingue validée (absorbée ici — source supprimée au nettoyage autorisé) · registre dissous dans
 `docs/roadmap.md` (D-15) · renvois depuis `cms-staged-online/evolution.md` (§ cohérence
 multilingue) et `docs/solution/comptes.md`.
+
+## 13. Activation du lot (26/11/2026) — décision structurante du chef : cible directement globale
+
+**Décision validée** : la solution globale de persistance des traductions en base est mise
+en place **directement** — la Phase 1 (champs embarqués) proposée pour les unités est
+remplacée ; les champs embarqués (`name_fr`, `description_fr`, `instruction_fr`…) seront
+**supprimés** après la migration et la vérification exhaustive de leurs usages ; aucun
+double système, aucun fallback silencieux. Les décisions, le modèle, la migration et les
+impacts sont consignés ici et dans le dossier F2 (§ 11.16) au fil des travaux.
+
+### 13.1 Inventaire factuel des propriétés localisées (26/11/2026, arbre réel)
+
+| Entité | Propriétés localisées | Langues |
+|---|---|---|
+| `Recipe` | `name`, `description`, `chef_tip` | fr, derja, ar + variante derja_ar (facultative) |
+| `RecipeStep` (imbriqué) | `instruction` | 4 |
+| `Ingredient` | `name` | 4 |
+| `ContentCategory` (les deux arbres) | `name` | 4 |
+| `UnitInfo` (units) | `description` (+ nom à venir : registre des unités F2) | 4 |
+| Région (comptes) | `name` | fr, ar (2 seulement) |
+| Hors périmètre | noms/notes des listes de courses (texte libre utilisateur), textes d'interface (catalogues du code) | — |
+
+**Constat structurant** : les `RecipeStep` n'ont **pas d'identifiant stable** (numéro
+renuméroté à l'enregistrement) — la localisation relationnelle des étapes exige un **id
+stable par étape** (évolution du modèle `RecipeStep`, migration additive). Les régions
+n'ont que 2 langues (fr, ar) — le modèle par ligne (entité, langue) absorbe la différence
+naturellement.

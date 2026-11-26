@@ -641,3 +641,50 @@ conversion appliquée** avant la revue et validation du tableau corrigé.
 **Décisions attendues** : (1) générateur ; (2) modèle cible A–F ; (3) codes fonctionnels
 et symboles ; (4) migration M4 ; (5) GO d'implémentation puis re-présentation du tableau
 final avant application. Les campagnes Q2 et leurs preuves sont préservées (non relancées).
+
+### 11.16 Cadre de référence consolidé validé par le chef (26/11/2026) — corrections et arbitrages
+
+Le message du chef du 26/11 fait foi pour la suite ; en cas de contradiction, ses décisions
+prévalent. Corrections et arbitrages par rapport aux propositions antérieures :
+
+1. **Générateur validé** : Nano ID, alphabet numérique, suffixe 20 chiffres, préfixes
+   `UNT_`/`DIM_`/`IUN_`, générateur centralisé injectable, unicité au stockage +
+   régénération bornée en cas de collision ; pas d'identifiants séquentiels ; `nanoid`
+   déclaré en dépendance directe, compatibilité vérifiée sur les environnements réels.
+   `ING_`/`REC_` hors périmètre F2.
+2. **i18n — décision structurante, remplace la Phase 1/Phase 2** : la solution globale est
+   mise en place **directement** (persistance en base, partagée par toutes les entités) ;
+   **plus jamais de champs embarqués** (`name_fr`…) — supprimés après migration et
+   vérification exhaustive ; pas de double système ni de fallback silencieux ; inventaire
+   global ; opérations centralisées ; migration sans perte, idempotente, traçable.
+3. **Registre des unités validé** : `unit_dimensions` (id, code, base_unit_id, is_active),
+   `units` (id, code, symbol **nullable**, dimension_id **nullable**, base_factor
+   **nullable**, is_active) ; symboles = véritables symboles seulement (`kg`, `g`, `L`,
+   `ml`) — les descriptions commerciales (« barquette (250 g) »…) sont des noms, pas des
+   symboles ; code `LITER` pour le litre (vérifié) ; pas de COUNT sans justification ;
+   facteurs et dimensions actuels non modifiés sans justification documentée.
+4. **Pas de `unit_aliases`** ni de mécanisme équivalent sous un autre nom ; correspondance
+   unique et certaine = résoluble automatiquement, ambiguë = non résolue ; pas de couche
+   de résolution de texte libre sans besoin réel.
+5. **Références de conversion : une seule par ingrédient** — `conversion_reference_unit_id`
+   appartient à `ingredients` ; **le `reference_unit_id` par ligne proposé antérieurement
+   n'est PAS validé** (retiré) ; une seule config par couple ; jamais de déduction depuis
+   l'unité d'achat ; présence seule si référence absente.
+6. **Changement de référence** : conversion automatique des équivalences quand
+   mathématiquement possible, validation explicite sinon, avertissement des pertes,
+   jamais d'écrasement silencieux, atomique autant que possible.
+7. **Agrégation précisée** : `confirmed_sum` = contributions exactes seulement ;
+   `estimated_sum` indicatif, jamais une borne garantie ; insuffisance démontrée seulement
+   quand besoin ET toutes les contributions pertinentes sont exacts (module F2-L2-d à
+   aligner).
+8. **M4 idempotence stricte** : correspondance durable `old_id → new_id` (artefact de
+   migration, jamais un alias fonctionnel), réutilisée à chaque réexécution (jamais de
+   nouvel id pour une unité déjà migrée), rollback et traçabilité, FK vérifiées avant/après,
+   jamais de réécriture partielle, tests Firestore et SQLite, sauvegardes historiques
+   testées, données persistées de test vérifiées, retour arrière documenté.
+9. **Audit** : aucune référence appliquée automatiquement ; tableau corrigé avant
+   application ; `c.à.s / L` non résolu tant que sa signification n'est pas établie.
+10. **Performance** : caches limités à l'exécution, aucune contamination entre
+    ingrédients, aucun cache mutable global ; preuves mesurables.
+11. **Anomalies maintenues ouvertes** : DT-01, DT-05, X-08, AR-4, B2-bis, SC-10, flake de
+    contrat Q2 — jamais clôturées sur une seule absence de reproduction.
