@@ -71,13 +71,96 @@ harnais de mesure (5a.3).
 
 ## 10. Preuves disponibles
 
-Aucune implémentation. Conception : `moteur-matching/analyses/v12-partie-4-moteur.md` (V12 § 11–12),
-`plan17-section-11-phase-5c.md`.
+Conception : `moteur-matching/analyses/v12-partie-4-moteur.md` (V12 § 11–12),
+`plan17-section-11-phase-5c.md`. **Lot F2-L1 (26/11/2026)** : `preuves/lot-F2-L1-campagne-2026-11-26.md`
+— suites du module 66/66, voie unitaire **1 139 / 8 / 0 — 116 fichiers** (zéro régression),
+tsc = 8 erreurs DT-01 exactes, garde d'architecture verte, Prettier propre ; arbre non commité.
 
 ## 11. État réel d'avancement, points ouverts, prochaines étapes
 
-Conception validée, non commencée. Démarre après F1 (fait) — F2 est la fondations suivante. Bornes
-finales à réévaluer avec le corpus 5a (D2).
+- **F2-L1 : implémenté et testé le 26/11/2026** (code présent + tests exécutés ; **non commité**
+  — commit sur autorisation distincte, jamais livré) : verdicts de conversion
+  (`src/core/units/verdicts.ts` — `exact` / `approximate` **réservé** / `impossible` avec raisons
+  typées) et table mémoïsée (`conversionTable.ts`, mécanique unique restée dans `units.ts` via
+  `relateUnits`/`convertQuantities`, enveloppes existantes inchangées). Tables de vérité
+  unités × familles ; deux choses comptées différentes jamais mélangées ; aucune conversion
+  approchée émise (densités 5c.3 — fourniture du chef 🚩 — hors lot, jamais supposée) ;
+  quantités non finies = `invalid-quantity`, zéro/négatifs convertis mécaniquement (aucune
+  règle nouvelle ; la validité du signe reste aux validateurs) ; clés de table stables et
+  sans collision ; quantité hors cache (jamais empoisonnée).
+- **F2-L2 : contrat finalisé, EN ATTENTE DE VALIDATION du chef** (implémentation non commencée) :
+  règles retranscrites de V12 § 11–12 (états du stock par ingrédient — disponible confirmé /
+  quantité inconnue / partiellement disponible / manquant / incertain ; présence seule
+  partagée jamais « vérifiée » ; épuisement : entrée `permanent` avec `exhausted_at` non
+  disponible tant que non réactivée ; aucune quantité inventée). **Constat documentaire** :
+  V12 § 11–12 ne définit **pas** la conséquence de disponibilité d'une DLC/DDM dépassée
+  (mentionnées comme réglage futur et comme priorité d'allocation F3) — **le comportement
+  DLC/DDM reste à arbitrer avant L2**, jamais supposé. `expiry_type` confirmé : `'DLC' | 'DDM'`
+  (validation F1). Agrégation : mêmes ingrédient/unité/famille compatibles seulement ;
+  `verifiedTotal` incapable de produire un total « fiable » si une condition manque.
+- Bornes finales à réévaluer avec le corpus 5a (D2, fourniture chef 🚩).
+
+### 11.1 GO global F2 et intégration ciblée des contrats d'interface (26/11/2026)
+
+**GO global F2 reçu du chef** (exécution selon le plan opérationnel consolidé corrigé ; push,
+PR, merge, release et nettoyages restent soumis à autorisations distinctes). Branche de travail
+`feature/f2-conversions-availability` créée depuis `develop` @ `0c8712b` (arbre identique à
+`fix/stock-sync-integrity` @ `dd7e245`, vérifié par `git diff HEAD origin/develop` vide).
+
+**Contrats d'interface figés avant le démarrage des trois voies parallèles** (code présent,
+tests exécutés, non commité à la clôture de cette section) :
+
+- **CT-A1** — `src/core/units/conversionContext.ts` : `IngredientConversionContext`
+  (référence `referenceUnitId` facultative, équivalences `IngredientEquivalence` — une seule
+  par couple (ingrédient, unité), `accuracy` `exact`/`estimated`, note facultative),
+  `allowedUnitIds` (unité autorisée sans équivalence = présence seule) ; relecture de toute
+  donnée externe par `parseIngredientConversionContext` ; **règle de cohérence appliquée** :
+  des équivalences sans référence sont refusées (`reference_units_per_unit` serait dépourvu de
+  sens) — décision technique dérivée des arbitrages validés, signalée ici.
+- **CT-A2** — `src/core/units/registry.ts` : `UnitRecord`/`RegistryUnitLookup` (contrat),
+  `createMemoryRegistry` (implémentation mémoire de la voie B) et `validateUnitRegistry`
+  (intégrité C3/C4 : une base par dimension, facteur de base = 1, facteurs positifs finis,
+  alias uniques après normalisation via `unitLookupKey`, ids valides et uniques) ;
+  classification appliquée (correction du chef) : **deux dimensions standard** (masse base g,
+  volume base ml) ; les cuillères sont des unités de **volume sans facteur établi** (aucun
+  facteur inventé — `standardFactor` retourne null, la conversion en masse reste spécifique à
+  l'ingrédient) ; unités comptées **sans dimension** ; « c.à.s / L » **ne devient pas d'unité** ;
+  **règle d'identité** : toute unité connue — dimensionnée, comptée, désactivée — est
+  convertible vers elle-même avec le facteur exact **1** ; désactivation (C4) = garde de
+  configuration, jamais de garde de conversion (les ids historiques restent résolvables).
+- **CT-A3** — `src/core/units/conversionService.ts` : `convertWithIngredient` (fonction pure,
+  signature du plan) + `createIngredientConversionService` (mémoïsation par exécution,
+  **deux espaces de noms** : standard par paire d'unités partagé, spécifique par
+  (ingrédient, paire) jamais partagé) ; priorité **identité → standard (registre) → standard
+  (mécanique F2-L1, source unique `relateUnits`/`convertQuantities`) → spécifique via la
+  référence (résolution par côté : identité → jambe standard → équivalence) → impossible** ;
+  propagation de l'estimation (composé `estimated` dès qu'une jambe l'est, jamais présenté
+  exact) ; raisons impossibles typées (`IngredientImpossibleReason` = raisons F2-L1 +
+  `no-equivalence` — **règle appliquée** : quand les deux unités sont connues du registre sans
+  chemin utilisable, la raison est `no-equivalence` (configuration manquante), les raisons
+  textuelles restant pour les unités inconnues — décision technique dérivée, signalée) ;
+  **contrat F2-L1 inchangé** : le verdict F2-L1 (`verdicts.ts`) n'est pas modifié ; le service
+  expose son propre type `IngredientConversionResult` (`exact` au format F2-L1
+  `{ verdict: 'exact', value }`, `estimated`, `impossible`), `approximate` reste réservé.
+- **CT-C1** — cloisonnement stock (règle documentée, sans code) : la voie C est seule
+  propriétaire de `src/core/kitchen/entries.ts` (+ tests) ; les voies A/B n'y touchent jamais.
+- **Garde-fou disponibilité** (clarification du chef) : `quantitativeAnalysisAllowed`
+  (CT-A1) est la décision de mode unique ; le service ne conclut jamais sur la disponibilité —
+  une conversion identité réussie n'autorise aucune conclusion quantitative ; tests
+  d'anti-contournement inclus (garde vérifié avec le même contexte qu'une identité réussie,
+  y compris pour un besoin écrit dans l'unité même du stock).
+
+**Campagne ciblée d'intégration** (26/11/2026) : suites du module units **111/111** (45 tests
+nouveaux : `conversionContext.test.ts` 12, `registry.test.ts` 12, `conversionService.test.ts`
+21) ; voie unitaire complète **1 184 passés / 8 sautés (skips préexistants) — 121 fichiers** ;
+tsc = **8 erreurs DT-01 exactes** (aucune nouvelle) ; oxlint propre ; Prettier propre ; garde
+d'architecture 15/15. Preuves : sortie Vitest de cette session (logs de la campagne ciblée).
+
+**Décisions nouvelles enregistrées** (techniques, dérivées des arbitrages validés — aucune
+décision métier nouvelle) : équivalences exigent une référence (CT-A1) ; raison
+`no-equivalence` pour les couples connus sans chemin (CT-A3) ; type distinct
+`IngredientConversionResult` côté service (le contrat F2-L1 reste intact) ; cuillères enregistrées
+volume-sans-facteur (dérivation du code existant, aucune valeur inventée).
 
 ## 12. Provenance
 
