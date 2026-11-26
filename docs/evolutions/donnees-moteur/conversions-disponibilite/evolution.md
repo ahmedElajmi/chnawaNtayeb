@@ -30,11 +30,11 @@ La conception de remplacement est écrite (V12 § 11–12, transférée verbatim
 
 ## 4. Décisions et arbitrages
 
-| Id | Décision | Statut |
-|----|----------|--------|
-| B-F1-2 (recoupe) | `permanent` réservé aux ingrédients de base et épices, liste contrôlée par le core | ACQUISE (stock-entrees-sync) |
-| D2 | Bornes des niveaux : constantes configurables, bornes actuelles maintenues ; réévaluation seulement avec le corpus 5a | ACQUISE |
-| Non-décision | « quantités jamais obligatoires » — font foi | confirmée |
+| Id               | Décision                                                                                                              | Statut                       |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------- | ---------------------------- |
+| B-F1-2 (recoupe) | `permanent` réservé aux ingrédients de base et épices, liste contrôlée par le core                                    | ACQUISE (stock-entrees-sync) |
+| D2               | Bornes des niveaux : constantes configurables, bornes actuelles maintenues ; réévaluation seulement avec le corpus 5a | ACQUISE                      |
+| Non-décision     | « quantités jamais obligatoires » — font foi                                                                          | confirmée                    |
 
 ## 5. Architecture, contrats, modèles
 
@@ -61,8 +61,8 @@ dérive vers un moteur SQL spécifique (règles portables Firestore/SQL).
 
 1. Règles core de conversion/disponibilité, testées (tables de vérité).
 2. Intégration 6b.2 (étapes 0–2 : filtres, exact, précision, mémoïsation).
-Critères : conversion impossible jamais silencieuse ; « sous réserve » jamais appuyé sur une
-quantité inconnue ; p95 dans les budgets.
+   Critères : conversion impossible jamais silencieuse ; « sous réserve » jamais appuyé sur une
+   quantité inconnue ; p95 dans les budgets.
 
 ## 9. Stratégie de tests
 
@@ -151,8 +151,7 @@ tests exécutés, non commité à la clôture de cette section) :
   y compris pour un besoin écrit dans l'unité même du stock).
 
 **Campagne ciblée d'intégration** (26/11/2026) : suites du module units **111/111** (45 tests
-nouveaux : `conversionContext.test.ts` 12, `registry.test.ts` 12, `conversionService.test.ts`
-21) ; voie unitaire complète **1 184 passés / 8 sautés (skips préexistants) — 121 fichiers** ;
+nouveaux : `conversionContext.test.ts` 12, `registry.test.ts` 12, `conversionService.test.ts` 21) ; voie unitaire complète **1 184 passés / 8 sautés (skips préexistants) — 121 fichiers** ;
 tsc = **8 erreurs DT-01 exactes** (aucune nouvelle) ; oxlint propre ; Prettier propre ; garde
 d'architecture 15/15. Preuves : sortie Vitest de cette session (logs de la campagne ciblée).
 
@@ -263,7 +262,7 @@ explicitement (correction du chef), d'où la dérivation ordonnée en conséquen
   `container.unitRegistry` ; `src/infrastructure/indexeddb/indexedDbCollectionCache.ts` —
   trois noms ajoutés (stores créés à l'upgrade, existants conservés).
 - `firestore.rules` — trois matchs (lecture publique, écriture `canPublish()` + id valide
-  + écriture versionnée) ; l'amorçage serveur M1 passe par l'SDK admin (hors règles).
+  - écriture versionnée) ; l'amorçage serveur M1 passe par l'SDK admin (hors règles).
 - **Migration M1** — `server/storage/unitRegistrySeed.ts` (`seedUnitRegistry`, branché dans
   `createDataStore` pour Firestore **et** SQL) : dimensions créées une fois (fr :
   « Masse »/« Volume », derja/ar laissées au backoffice) ; `units` existants **conservés
@@ -299,14 +298,14 @@ unique du chef).
   test d'aller-retour de sauvegarde ajouté (`backup.test.ts` : fichier ancien relu, champ
   déplacé, nom hérité disparu).
 - Usages migrés (mécanique complète, vérifiée par grep : **zéro occurrence hors migration**
-dans `src/` et `server/`) : `validation.ts` (`validateIngredient`, `parseStoredIngredient`),
-`costEstimate.ts` (signature de `hasImplausibleUnitPrice` en `{ unit, price_max_tnd }`),
-`health.ts`, `grocery/budget.ts`, `review/parts.ts` (copie d'atelier), `review/rules.ts`,
-`registrySeed.ts`, graines (`initialIngredients.ts`, 118 libellés), backoffice (éditeur,
-liste, cellule de revue, recherche, éditeur de recettes), frigo, courses, `server/seo.ts`,
-script suivi `seed-lot262.ts` (fichier commité au lot 2.6.2). **Exclusion délibérée** :
-`server/routes/lotF1LegacyFixture.test.ts` (fichier DT-01 gelé) conserve sa forme héritée
-`unit_default` — c'est exactement le chemin de compatibilité M2 que le parseur doit accepter.
+  dans `src/` et `server/`) : `validation.ts` (`validateIngredient`, `parseStoredIngredient`),
+  `costEstimate.ts` (signature de `hasImplausibleUnitPrice` en `{ unit, price_max_tnd }`),
+  `health.ts`, `grocery/budget.ts`, `review/parts.ts` (copie d'atelier), `review/rules.ts`,
+  `registrySeed.ts`, graines (`initialIngredients.ts`, 118 libellés), backoffice (éditeur,
+  liste, cellule de revue, recherche, éditeur de recettes), frigo, courses, `server/seo.ts`,
+  script suivi `seed-lot262.ts` (fichier commité au lot 2.6.2). **Exclusion délibérée** :
+  `server/routes/lotF1LegacyFixture.test.ts` (fichier DT-01 gelé) conserve sa forme héritée
+  `unit_default` — c'est exactement le chemin de compatibilité M2 que le parseur doit accepter.
 - Tests : M2 dédiés (déplacement verbatim, jamais réémis, réexécution no-op, ni-ni inchangé,
   migration prix au-dessus) ; sauvegarde aller-retour ; suites serveur mises à jour.
 
