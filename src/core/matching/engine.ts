@@ -1,4 +1,5 @@
 import type { Ingredient, Recipe } from '../catalog/types';
+import { seedUnitLookup, type RegistryUnitLookup } from '../units';
 import { DEFAULT_MATCHING_CONFIG, type MatchingConfig } from './config';
 import { analyzeAvailability, createAvailability, type RecipeFacts } from './analysis';
 import { scoreRecipe } from './scoring';
@@ -6,6 +7,13 @@ import { classifyRecipe } from './tiers';
 import { rankTier } from './ranking';
 import { createRecipeFilter, type FilterOptions } from './filters';
 import type { MatchingResult } from './types';
+import {
+  assessRecipeAvailability,
+  buildConversionContexts,
+  type EngineStockEntry,
+  type EngineUnitDoc,
+} from './quantitative';
+import type { AvailabilityAssessment } from '../kitchen/availability';
 import { sortBySearchScore } from '../search/documents';
 
 /**
@@ -29,10 +37,23 @@ export interface MatchContext {
   config?: MatchingConfig;
   /** Current day (YYYY-MM-DD) for dated highlights; today when absent */
   today?: string;
+  /** Active stock entries (F1 envelopes): when provided, every analysis carries the
+   *  honest quantitative assessment (F2-L3) — no tier change, precision only. */
+  stock?: readonly EngineStockEntry[];
+  /** Ingredients explicitly exhausted right now (F1 `exhausted_at`). */
+  exhaustedIds?: ReadonlySet<string>;
+  /** Per-ingredient unit configuration (collection `ingredient_units`). */
+  unitDocs?: readonly EngineUnitDoc[];
+  /** Registry lookup override; the seed derivation when absent (the live lookup is
+   *  wired by the caller, F2-L2-c). */
+  lookup?: RegistryUnitLookup;
 }
 
 export interface RecipeAnalysis extends RecipeFacts {
   score: number;
+  /** Honest quantitative assessment (lot F2-L3): present only when the caller provides
+   *  the stock — the tier decision stays presence-based (F3 owns the allocation). */
+  availability?: AvailabilityAssessment;
 }
 
 export interface MatchResults {
@@ -53,7 +74,13 @@ export function analyzeRecipe(recipe: Recipe, fridgeIds: Iterable<string>, ctx: 
     indexCatalog(ctx.catalog),
     config
   );
-  return { ...facts, score: scoreRecipe(facts, config) };
+  const analysis: RecipeAnalysis = { ...facts, score: scoreRecipe(facts, config) };
+  if (ctx.stock) {
+    const lookup = ctx.lookup ?? seedUnitLookup();
+    const contexts = buildConversionContexts(ctx.catalog ?? [], ctx.unitDocs ?? []);
+    analysis.availability = assessRecipeAvailability(recipe, ctx.stock, contexts, lookup, ctx.exhaustedIds);
+  }
+  return analysis;
 }
 
 interface Analyzed {

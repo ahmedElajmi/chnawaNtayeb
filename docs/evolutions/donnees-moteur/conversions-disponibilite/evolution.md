@@ -493,3 +493,35 @@ et de l'unité de référence dans le backoffice (consomme le cœur F2-L2-b : pr
 confirmation, audit) — utile après l'application de l'audit a1 (les références sont
 actuellement `null`) ; branchement du résolveur vivant aux frontières serveur
 (`server/storage/collections.ts`) pour les documents portant des ids personnalisés.
+
+### 11.11 Voie A — F2-L3 : le verdict quantitatif honnête franchit la frontière du moteur (26/11/2026)
+
+**Implémentation** (code présent, tests exécutés, commit en cours) :
+
+- **Pont** `src/core/matching/quantitative.ts` (TypeScript pur) :
+  `ingredientConversionContextOf` / `buildConversionContexts` (contextes CT-A1 construits
+  depuis `conversion_reference_unit_id` + `ingredient_units`, les deux graphies de champs
+  acceptées, équivalence invalide **jamais convertie en facteur** — présence seule),
+  `stockNeedsOf` (besoins quantifiés, facultatifs exclus), `indexStockEntries` (entrées
+  actives indexées ; un ingrédient épuisé compte comme explicitement vide, avec entrée ou
+  sans), `assessRecipeAvailability` (agrégation F2-L2-d).
+- **Moteur** (`engine.ts`) : `MatchContext` accepte `stock`, `exhaustedIds`, `unitDocs` et
+  `lookup` (graine par défaut, registre vivant injectable) ; `analyzeRecipe` attache
+  l'**évaluation honnête** (`RecipeAnalysis.availability`) quand le stock est fourni.
+  **Aucune décision ne change** : les tiers restent présence-seule (l'allocation est F3,
+  6b) — le verdict circule comme précision exploitable par l'interface et F3.
+- **Honnêteté vérifiée** : ingrédient sans référence → `indeterminate`
+  (`quantitative-not-allowed`), jamais « manquant » (C2) ; rien n'est prétendu quand le
+  stock n'est pas fourni (`availability` absent).
+- **Tests** : `quantitative.test.ts` (9) + intégration moteur (2, `engine.test.ts`) —
+  présence seule, contextes, FK des équivalences, couverture exacte, insuffisance exacte,
+  C2, épuisement, index du stock, chaîne moteur.
+
+**Observation flake contractuel** (consignée, anomalie maintenue ouverte) : pendant la
+qualification de ce lot, une exécution de la voie émulateur a rapporté **1 échec non
+reproduit** ; l'exécution complète immédiatement relancée passe **54/54**. Le flake
+documenté (2 échecs historiques) reste ouvert — jamais déclaré résolu.
+
+**Contrôles** : voie unitaire **1 243 passés / 8 skips préexistants** ; voie émulateur
+complète **54/54** (réchauffée, après observation flake) ; tsc = **8 erreurs DT-01
+exactes** ; oxlint 0 ; Prettier propre.
