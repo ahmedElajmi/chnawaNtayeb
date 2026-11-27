@@ -41,6 +41,7 @@ import {
   type IngredientUnitDoc,
   type TargetDimension,
 } from '@/core/units';
+import type { Versioned } from '@/core/sync';
 import { initialCountries, parseStoredCountries, type CountryRecord } from '@/core/accounts';
 import { localMatchingSettingsCache } from '@/infrastructure/local/localMatchingSettingsCache';
 import { localPreferences } from '@/infrastructure/local/localPreferences';
@@ -178,8 +179,12 @@ export function createContainer() {
     unit: 'unit_translations',
     region: 'region_translations',
   };
+  const unitTranslationsCloud = createHttpSharedCollection<Versioned>('unit_translations');
   const translationCollection = <E extends LocalizableEntity>(entity: E): SyncedCollectionStore<TranslationDoc<E>> => {
-    const cloud = createHttpSharedCollection<TranslationDoc<E>>(TRANSLATION_COLLECTION_NAMES[entity]);
+    const cloud =
+      entity === 'unit'
+        ? unitTranslationsCloud
+        : createHttpSharedCollection<TranslationDoc<E>>(TRANSLATION_COLLECTION_NAMES[entity]);
     return new SyncedCollectionStore<TranslationDoc<E>>({
       source: cloud.source,
       cache: createIndexedDbCollectionCache<TranslationDoc<E>>(TRANSLATION_COLLECTION_NAMES[entity]),
@@ -322,6 +327,7 @@ export function createContainer() {
     recipesCloud.writer,
     ingredientsCloud.writer,
     unitsCloud.writer,
+    unitTranslationsCloud.writer,
     kitchen,
     {
       cloudName: 'Serveur',

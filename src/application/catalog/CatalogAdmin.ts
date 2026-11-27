@@ -1,8 +1,9 @@
 import { backupImportWithinBound, createBackup, parseBackup } from '@/core/backup';
 import { initialIngredients, initialRecipes, type Ingredient, type Recipe } from '@/core/catalog';
-import { unitIdFromLabel, type TargetUnit, type UnitInfo } from '@/core/units';
+import { targetUnitFromInput, type DimensionCodes, type TargetUnit, type TargetUnitEditorInput } from '@/core/units';
 import { DEFAULT_WEEKLY_PLAN, migrateDayPlan, type DayPlan } from '@/core/planning';
 import type { IdFactory } from '@/core/shared';
+import type { Versioned } from '@/core/sync';
 import type { BackupImportResult, CatalogInitStats, SharedCollectionWriter, WriteResult } from '../ports';
 import type { KitchenStore } from '../kitchen/KitchenStore';
 import type { CatalogStore } from './CatalogStore';
@@ -27,6 +28,7 @@ export class CatalogAdmin {
     private readonly recipesCloud: SharedCollectionWriter<Recipe>,
     private readonly ingredientsCloud: SharedCollectionWriter<Ingredient>,
     private readonly unitsCloud: SharedCollectionWriter<TargetUnit>,
+    private readonly unitTranslationsCloud: SharedCollectionWriter<Versioned>,
     private readonly kitchen: KitchenStore,
     private readonly deps: CatalogAdminDeps
   ) {
@@ -48,22 +50,32 @@ export class CatalogAdmin {
     return this.ingredientsCloud.put(ingredient);
   }
 
-  // The unit editor still writes the legacy form (its backoffice switch is a DISTINCT
-  // increment): such a document is invisible to the strict target-form reading until its
-  // space is migrated — the known, documented consequence of the space-by-space switch.
-  saveUnit(unit: UnitInfo): Promise<WriteResult> {
-    this.catalog.units.putLocal(unit as unknown as TargetUnit);
-    return this.unitsCloud.put(unit as unknown as TargetUnit);
+  // The unit editor writes the TARGET form (its own switch, chef-validated): the
+  // document is directly consumable by the strict target-form reading.
+  saveUnit(unit: TargetUnit): Promise<WriteResult> {
+    this.catalog.units.putLocal(unit);
+    return this.unitsCloud.put(unit);
+  }
+
+  /** Builds the target document of an editor submission (the id comes from the id
+   *  factory — `UNT_…` by convention, never invented by the core). */
+  buildTargetUnit(input: TargetUnitEditorInput, dimensions: DimensionCodes, editingId?: string): TargetUnit {
+    return {
+      ...(editingId ? { id: editingId } : { id: this.deps.newId('UNT') }),
+      ...targetUnitFromInput(input, dimensions),
+    };
+  }
+
+  /** Writes the French display name of one unit to the global i18n engine (one
+   *  `unit_translations` row, never a duplicate). */
+  async saveUnitName(unitId: string, nameFr: string): Promise<WriteResult> {
+    const id = `TRA_${unitId}-fr`;
+    return this.unitTranslationsCloud.put({ id, entity_id: unitId, language: 'fr', name: nameFr } as Versioned);
   }
 
   deleteUnit(unitId: string): Promise<WriteResult> {
     this.catalog.units.removeLocal(unitId);
     return this.unitsCloud.remove(unitId);
-  }
-
-  /** Gives a new unit description its id (then `saveUnit` publishes it). */
-  createUnit(data: Omit<UnitInfo, 'id'>): UnitInfo {
-    return { ...data, id: unitIdFromLabel(data.label) || this.deps.newId('unit') };
   }
 
   /** Gives a new ingredient its id (then `saveIngredient` publishes it). */

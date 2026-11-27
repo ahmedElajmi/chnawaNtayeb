@@ -206,14 +206,6 @@ export class UnitRegistryStore extends Store<UnitRegistryState> {
   }
 
   /** The per-ingredient unit configurations of ONE ingredient (CT-A1 reading). */
-  /** The runtime reading view of ONE target unit (editor interim view until the unit
-   *  editor's own switch — a DISTINCT increment): kind and factor from the target form,
-   *  the label resolved from the global i18n engine (never a legacy field). */
-  runtimeViewOf(unit: TargetUnit): UnitInfo {
-    const view = targetUnitRuntime(unit, this.dimensionOf(unit.dimension_id ?? ''));
-    return { ...view, label: this.deps.i18n.textsOf('unit', unit.id, 'fr').name || unit.code };
-  }
-
   ingredientUnitsOf(ingredientId: string): IngredientUnitDoc[] {
     return this.getState().ingredientUnits.filter((row) => row.ingredient_id === ingredientId && row.deleted !== true);
   }
