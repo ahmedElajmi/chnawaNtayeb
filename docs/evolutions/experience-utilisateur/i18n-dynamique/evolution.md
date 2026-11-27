@@ -123,12 +123,9 @@ projet). Le mécanisme artisanal `createId` reste utilisé par ses consommateurs
 hors registre (courses, planning, `custom_ing_…`) — leur migration vers le nouveau format
 est une décision distincte (comme `ING_`/`REC_`, hors périmètre F2) ; les entités du
 registre (unités, dimensions, configurations, traductions, langues) utilisent le nouveau
-générateur dès leur création.
-
-**Préfixes `TRA_`/`LNG_` non validés** : ils anticipent l'architecture i18n globale
-(§ 13.2) qui n'est **pas encore implémentée ni validée** (clé de traduction, identité de
-langue : décisions ouvertes). Si le modèle retenu diffère, le générateur sera **ajusté au
-modèle validé**, jamais l'inverse — le générateur n'impose rien.
+générateur dès leur création. **Préfixes `TRA_`/`LNG_` non validés** : ils anticipent
+l'architecture i18n globale (§ 13.2) qui n'est **pas encore implémentée ni validée** ; si
+le modèle retenu diffère, le générateur est ajusté au modèle validé, jamais l'inverse.
 
 ### 13.2 Fondation du cœur i18n global — premier incrément (26/11/2026)
 
@@ -157,3 +154,67 @@ modèle validé**, jamais l'inverse — le générateur n'impose rien.
   suppression des champs et mécanismes `<champ>_<langue>` après vérification exhaustive,
   ids stables pour `RecipeStep`, branchement des consommateurs (recherche, SEO,
   backoffice, éditeurs).
+
+### 13.4 Persistance en base et sweep de migration (26/11/2026)
+
+**Collections enregistrées** (code présent, tests exécutés ; non commité en attente
+d'autorisation) : 7 entrées dans le registre du stockage (`server/storage/collections.ts`)
+— `recipe_translations`, `recipe_step_translations`, `ingredient_translations`,
+`category_translations`, `unit_translations`, `region_translations` (une ligne par
+entité+langue, colonnes typées, lecture publique / écriture éditeur, relecture stricte
+par le core à chaque service) + `languages` (id = code) ; règles Firestore ajoutées (même
+garantie que les autres collections du registre : `canPublish()` + `isValidId` + écriture
+versionnée). Les routes génériques `/api/data/:name` les servent sans endpoint dédié.
+
+**Forme persistée** (`src/core/i18n/persistence.ts`) : `TranslationDoc` (enveloppe
+versionnée, clé logique (entity_id, language), id physique déterministe
+`TRA_<entityId>-<lang>` reconstruit par la même migration qui réécrira les références
+d'entités), relecture stricte (marqueurs `revision`/`deleted` transportés, ligne cassée
+rejetée), `LanguageRegistryDoc` (id = code, identité inamovible), résolution
+`resolveTranslationDocTexts` via la chaîne partagée. **Clé de décision ouverte** : l'id
+physique déterministe (naturel pour SQL, clé primaire composée (entity_id, language))
+est proposé — à valider avec le modèle final (les ids techniques générés restent réservés
+aux entités du registre) ; le sweep réécrit les ids physiques si le modèle final diffère.
+
+**Sweep de migration** (`src/core/i18n/sweep.ts`) : extraction pure des champs embarqués
+vers les lignes de traduction — `extractEntityTranslations` (une ligne par langue portant
+au moins un texte, valeurs tronquées aux espaces, `derja_ar` optionnel, idempotent) et
+`checkEntityTranslations` (vérification **sans perte** champ par champ et langue par
+langue : `missing` / `different` / `invented`, deux lignes de même langue jamais
+tolérées) — la phase de suppression des anciens champs n'est autorisée que lorsque la
+vérification est verte pour **chaque** élément (exigence du chef, § 13.1). Périmètre :
+Recipe (name, description, chef_tip → tip), Ingredient (name), ContentCategory (name),
+UnitInfo (label = nom fr, descriptions par langue), Region (name fr/ar). **Reporté** : les
+`RecipeStep` restent sans sweep tant que les étapes n'ont pas d'identifiant stable
+(évolution additive du modèle `RecipeStep`, § 13.1).
+
+**Tests** : persistence 13, sweep 9 (extraction par entité, idempotence, vérification
+missing/different/invented, doublons), collections serveur 4 ; suite unitaire complète
+**1 279 passés / 8 skips préexistants** ; tsc = **8 erreurs DT-01 exactes** ; oxlint 0 ;
+Prettier propre. **Décision ouverte signalée** : pour les régions, la chaîne de fallback
+partagée donne le nom français avant le nom arabe pour la derja — le commentaire historique
+`Region` annonçait un repli vers l'arabe ; à trancher (sémantique commune vs repli
+historique) avant le branchement des consommateurs.
+
+### 13.5 Identifiants stables des étapes de recette (26/11/2026)
+
+**Évolution additive** (code présent, tests exécutés ; non commité) : `RecipeStep.id?: string`
+— **optionnel** : les étapes historiques sans identifiant restent valides et lisibles ;
+`normalizeSteps` **conserve** l'identifiant d'une étape qui survit au filtrage (la
+renumérotation ne le touche pas) ; `assignStepIds(steps, newId)` (générateur **injecté**,
+cœur pur) n'attribue un identifiant qu'aux étapes qui en manquent — une étape éditée garde
+son identité et les traductions déjà stockées ne deviennent jamais orphelines. Préfixe
+**`STP_`** pour les étapes (correction du chef, 26/11 : distinction stricte des types
+d'entités — `REC_` reste réservé aux recettes ; `recipeStep: 'STP'` ajouté au registre
+des préfixes du générateur centralisé).
+
+**Sweep des étapes** (`extractRecipeStepTranslations` / `checkRecipeStepTranslations`) :
+extraction et vérification sans perte des instructions, **clé = identifiant stable de
+l'étape** ; les étapes sans identifiant sont **comptées et sautées, jamais devinées** —
+la phase de migration attribue d'abord les identifiants (`assignStepIds`), puis
+ré-extrait. Reporté jusqu'ici, ce sweep devient possible.
+
+**Tests** : validation 3 nouveaux (identifiants conservés, attribution ciblée), sweep 2
+nouveaux (étapes étiquetées/comptées, vérification sans perte) ; suite unitaire
+**1 283 passés / 8 skips préexistants** ; tsc = **8 erreurs DT-01 exactes** ; Prettier
+propre ; `git diff --check` propre.

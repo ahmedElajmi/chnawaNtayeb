@@ -79,7 +79,7 @@ export const TRANSLATION_FIELDS = {
 
 export type LocalizableEntity = keyof typeof TRANSLATION_FIELDS;
 
-type RowFields<E extends LocalizableEntity> = Record<(typeof TRANSLATION_FIELDS)[E][number], string>;
+export type RowFields<E extends LocalizableEntity> = Record<(typeof TRANSLATION_FIELDS)[E][number], string>;
 
 const isText = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '';
 

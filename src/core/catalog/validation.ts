@@ -13,12 +13,27 @@ export type Checked<T> = { ok: true; value: T } | { ok: false; error: string; fi
 
 const trim = (s: string | undefined) => (s ?? '').trim();
 
-/** Steps without any text are dropped, the others are trimmed and numbered 1..n. */
+/** Steps without any text are dropped, the others are trimmed and numbered 1..n; a stable
+ *  id already present survives (the global i18n lot keys the step translations on it). */
 export function normalizeSteps(steps: RecipeStep[]): RecipeStep[] {
   return steps
-    .map((s) => localizedField(s, 'instruction'))
-    .filter(hasAnyText)
-    .map((text, i) => withLocalizedField({ step_number: i + 1 } as RecipeStep, 'instruction', text, true));
+    .filter((s) => hasAnyText(localizedField(s, 'instruction')))
+    .map((s, i) =>
+      withLocalizedField(
+        { ...s, step_number: i + 1 } as RecipeStep,
+        'instruction',
+        localizedField(s, 'instruction'),
+        true
+      )
+    );
+}
+
+/** Gives a stable id to every step that lacks one (legacy data, newly added rows); the
+ *  generator is INJECTED (pure core). Existing ids are kept verbatim — an edited step
+ *  keeps its identity, the translations already stored never orphan. Steps use their OWN
+ *  prefix `STP_` (chef decision 26/11): strictly distinct from the recipes' `REC_`. */
+export function assignStepIds(steps: RecipeStep[], newId: (prefix: string) => string): RecipeStep[] {
+  return steps.map((s) => (s.id && s.id.trim() !== '' ? s : { ...s, id: newId('STP') }));
 }
 
 /**

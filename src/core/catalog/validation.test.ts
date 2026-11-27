@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { initialIngredients, initialRecipes } from './index';
 import {
+  assignStepIds,
   normalizeSteps,
   parseImageUrl,
   parseStoredIngredient,
@@ -24,6 +25,18 @@ describe('normalizeSteps', () => {
       { step_number: 1, instruction_fr: 'Couper', instruction_derja: '', instruction_ar: '' },
       { step_number: 2, instruction_fr: 'Cuire', instruction_derja: 'Tayyeb', instruction_ar: '' },
     ]);
+  });
+
+  it('keeps the stable id of a surviving step (global i18n: translations keyed on it)', () => {
+    const steps = normalizeSteps([{ ...step(' Couper '), id: 'STP_58154512285117887245' }, { ...step(' Cuire ') }]);
+    expect(steps.map((s) => s.id)).toEqual(['STP_58154512285117887245', undefined]);
+    expect(steps.map((s) => s.step_number)).toEqual([1, 2]);
+  });
+
+  it('assigns ids only where missing (injected generator, existing ids verbatim)', () => {
+    const steps = assignStepIds([{ ...step('Couper'), id: 'STP_1' }, step('Cuire')], (prefix) => `${prefix}_NEW`);
+    expect(steps[0].id).toBe('STP_1');
+    expect(steps[1].id).toBe('STP_NEW');
   });
 });
 

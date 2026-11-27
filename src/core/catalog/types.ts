@@ -85,6 +85,9 @@ export interface RecipeIngredient {
 }
 
 export interface RecipeStep {
+  /** Stable technical id, OPTIONAL for the legacy steps (the global i18n sweep assigns it
+   *  before migrating the instructions — additive evolution, old data stays readable). */
+  id?: string;
   step_number: number;
   instruction_fr: string;
   instruction_derja: string;
