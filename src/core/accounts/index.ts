@@ -18,6 +18,8 @@ export {
   parseStoredCountry,
   regionName,
 } from './countries';
+export { applyRegionIdPlan, planForCountry, planRegionIds, remapAddressRegion } from './regionIds';
+export type { RegionIdPlan, RegionIdPlanEntry } from './regionIds';
 export {
   isValidEmail,
   normalizePhone,

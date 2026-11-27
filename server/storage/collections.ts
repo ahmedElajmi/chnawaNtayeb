@@ -211,6 +211,19 @@ export const COLLECTIONS: Readonly<Record<string, CollectionSpec>> = {
     pageLimit: 300,
     parse: (r) => parseStoredTranslationDoc('region', r) as unknown as Record<string, unknown> | null,
   },
+  // Migration bookkeeping of the region ids' GLOBAL uniqueness (chef Option 2): the
+  // explicit old_id → new_id correspondence, persisted once, reused on resumption.
+  // Admin read, publisher write — never exposed publicly.
+  migration_region_ids: {
+    name: 'migration_region_ids',
+    read: 'admin',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) =>
+      r && typeof r === 'object' && typeof (r as Record<string, unknown>).id === 'string'
+        ? (r as Record<string, unknown>)
+        : null,
+  },
   // Languages registry: one row per interface/content language (code = physical id),
   // driving the active language list and the writing direction. Public read,
   // publisher write.
