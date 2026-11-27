@@ -71,7 +71,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
   const scaledList = scaleIngredients(recipe, servings);
   const name = getRecipeName(recipe);
   const desc = getRecipeDesc(recipe);
-  const tip = getChefTip(recipe.chef_tip);
+  const tip = getChefTip(recipe);
   // Names in the other languages, shown once under the title (never the title again)
   const otherNames = [language !== 'derja' && recipe.name_derja, language !== 'ar' && recipe.name_ar]
     .filter((n): n is string => !!n && !!n.trim() && n.trim() !== name)

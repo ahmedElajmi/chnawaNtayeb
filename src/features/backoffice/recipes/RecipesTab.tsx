@@ -112,7 +112,7 @@ export function RecipesTab({
   const [sort, setSort] = useState<Sort>('status');
   const filtered = useMemo(() => {
     const list = searched.filter(current.match);
-    const byName = (x: RecipeRow, y: RecipeRow) => compareNames(x.recipe, y.recipe);
+    const byName = (x: RecipeRow, y: RecipeRow) => compareNames(x.recipe, y.recipe, 'recipe');
     if (sort === 'name') return [...list].sort(byName);
     if (sort === 'completeness')
       return [...list].sort((x, y) => x.completeness.percent - y.completeness.percent || byName(x, y));
@@ -146,8 +146,8 @@ export function RecipesTab({
             >
               {getRecipeName(r)}
             </Link>
-            {getSecondaryName(r) && (
-              <span className="text-xs text-accent-text font-semibold">({getSecondaryName(r)})</span>
+            {getSecondaryName(r, 'recipe') && (
+              <span className="text-xs text-accent-text font-semibold">({getSecondaryName(r, 'recipe')})</span>
             )}
           </div>
           <div className="flex flex-wrap items-center gap-1 mt-1">
