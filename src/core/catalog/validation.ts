@@ -88,8 +88,10 @@ export function parseImageUrl(raw: string | undefined): string | undefined | nul
  * Arabic names take the French name.
  */
 /** Validates an ingredient edited by the chef. The registry lookup is injectable: the
- *  backoffice passes the LIVE registry (shared `units` + `unit_aliases` collections, lot
- *  F2-L2-c) so custom units resolve; the default is the seed (the code's own tables). */
+ *  backoffice passes the LIVE registry (the central `units` registry + the global i18n
+ *  names, lot F2-L2-c) so custom units resolve; the default is the seed (the code's own
+ *  tables). The legacy `unit_aliases` structure was REMOVED (27/11): written forms
+ *  resolve by id, code, symbol, localized names and the runtime tokens of the seed. */
 export function validateIngredient(
   ingredient: Ingredient,
   lookup: RegistryUnitLookup = seedUnitLookup()

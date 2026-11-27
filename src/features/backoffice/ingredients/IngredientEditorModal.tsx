@@ -73,7 +73,8 @@ function errorMessage(field: CheckedField | undefined, checked: Ingredient, b: B
 export function IngredientEditorModal({ ingredient, catalog, onSave, onClose }: IngredientEditorModalProps) {
   const { getIngredientName } = useLanguage();
   const b = useBackofficeText();
-  // The live central registry (shared `units` + `unit_aliases`): custom units resolve (F2-L2-c).
+  // The live central registry (the target-form `units` + the global i18n names): custom
+  // units resolve (F2-L2-c). The legacy `unit_aliases` structure was removed (27/11).
   const unitLookup = useUnitRegistryLookup();
   const categories = useIngredientCategories();
   const isNew = !ingredient.id;

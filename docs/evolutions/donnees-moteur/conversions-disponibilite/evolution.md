@@ -247,13 +247,16 @@ explicitement (correction du chef), d'où la dérivation ordonnée en conséquen
   par défaut) — l'écriture backoffice reste exigeante (`validateUnitInfo`, nouveaux
   problèmes `factor-without-dimension` / `factor-not-positive-finite` /
   `dimension-invalid`) ; `registryRecordOf` (mapping explicite UnitInfo → CT-A2).
-- `src/core/units/persistence.ts` — documents `UnitAliasDoc` (`unit_aliases`, C3 : une clé
-  d'alias normalisée par unité), `UnitDimensionDoc` (`unit_dimensions`),
+- `src/core/units/persistence.ts` — documents `UnitDimensionDoc` (`unit_dimensions`),
   `IngredientUnitDoc` (`ingredient_units`, id déterministe `ingredientUnitId` =
   `iu_<ingrédient>_<unité>`, équivalence facultative — présence seule quand absente,
-  jamais une quantité) ; parsers (`parseStoredUnitAlias`/`parseStoredUnitDimension`/
-  `parseStoredIngredientUnit` + pluriels) et validations (`validateUnitAlias`,
-  `validateIngredientUnit` — l'existence croisée des collections reste à l'appelant).
+  jamais une quantité) ; parsers (`parseStoredUnitDimension`/
+  `parseStoredIngredientUnit` + pluriels) et validations (`validateIngredientUnit` —
+  l'existence croisée des collections reste à l'appelant). **`UnitAliasDoc` et la
+  collection `unit_aliases` ont été SUPPRIMÉS** (décision du chef 26-27/11 : plus aucun
+  mécanisme d'alias persisté — résolution runtime par id, code, symbole, noms localisés
+  i18n et jetons du seed ; voir les preuves `unit-aliases-*`) — les parsers et
+  validations de l'alias ont disparu avec eux.
 - `server/storage/collections.ts` — trois nouvelles collections (lecture publique,
   écriture publisher, parse du domaine) ; le parse d'`units` évolué reste
   `parseStoredUnitInfo`.
@@ -473,8 +476,8 @@ l'atomicité de la paire (ingrédient + audit) et la détection d'écriture conc
 
 **Implémentation** (code présent, tests exécutés, commit en cours) :
 
-- **`useUnitRegistryLookup`** (ContainerContext) : les collections partagées `units` et
-  `unit_aliases` composées en un `RegistryUnitLookup` vivant, avec la **graine toujours
+- **`useUnitRegistryLookup`** (ContainerContext) : le registre central (forme cible
+  `units`) composé en un `RegistryUnitLookup` vivant, avec la **graine toujours
   fusionnée** (les unités intégrées restent résolubles pendant le chargement du registre
   ou si une unité personnalisée est retirée) ; une définition vivante gagne sur la graine
   (facteur affiné par le super admin). Suivi réactif (reconstruit quand les collections
@@ -567,6 +570,7 @@ aucune invention) et **certitude** (exacte pour les 28 libellés résolus ; non 
 « c.à.s / L » — présence seule, id `null`, détermination manuelle attendue).
 
 **Vérifications jointes à la présentation** :
+
 - **0 ingrédient supplémentaire** dans les environnements de développement, test et
   stabilisation (émulateur v1.19.8 interrogé en direct sur les 4 projets accessibles :
   collection `ingredients` vide partout ; aucun export persistant sur la machine) ;
