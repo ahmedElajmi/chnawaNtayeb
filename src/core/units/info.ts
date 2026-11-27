@@ -56,8 +56,10 @@ export interface UnitInfo extends Versioned {
   active?: boolean;
 }
 
-/** Allowed characters of a unit id (also checked by the database rules). */
-export const UNIT_ID_PATTERN = /^[a-z0-9_-]{1,64}$/;
+/** Allowed characters of a unit id (also checked by the database rules). Upper AND lower
+ *  case: the historical ids are slugs (`kg`), the target-registry ids are prefixed
+ *  generated identities (`UNT_…`, `DIM_…` — chef framework 26/11). */
+export const UNIT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Lookup key of a unit label or id: case, spacing and trim are ignored ("KG" = "kg"). */
 export const unitLookupKey = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');

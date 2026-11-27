@@ -7,3 +7,5 @@ export * from './registry';
 export * from './conversionService';
 export * from './registrySeed';
 export * from './persistence';
+export * from './targetModel';
+export * from './unitCorrespondence';

@@ -1,0 +1,176 @@
+/**
+ * Target registry model (chef review 26/11, § A–B of `lot-F2-registre-cible-revue-2026-11-26.html`,
+ * corrected by the consolidated framework § 11.16) — PURE TypeScript:
+ *
+ * - `unit_dimensions`: id (`DIM_…`, generated at application, never pre-written), `code`
+ *   (`MASS`/`VOLUME`), `base_unit_id` → units.id (two-pass init: created absent, completed
+ *   once the base units exist — the circular dependency units ↔ dimensions is broken by
+ *   PASSES, never by a loop), `is_active`; NO count dimension (counted units carry none).
+ * - `units`: id (`UNT_…`, generated at application), `code` (English, stable), `symbol`
+ *   (nullable — TRUE symbols only, never a commercial description), `dimension_id`
+ *   (nullable — counted units carry none), `base_factor` (nullable — spoons until
+ *   declared, never invented), `is_active`.
+ * - NO `unit_aliases` (table and seed removed): runtime resolution of the written forms
+ *   covers id, code (case/spacing-insensitive `unitLookupKey`), symbol and the localized
+ *   NAMES read from the global i18n engine — an index derived at runtime, nothing persisted.
+ *
+ * Integrity (C3, re-checked here): unique ids, unique codes, positive finite factors, the
+ * base unit of a dimension carries factor 1 and the dimension's `base_unit_id` references
+ * an EXISTING unit (checked once both passes are applied). Malformed data is REJECTED,
+ * never repaired.
+ */
+
+import { UNIT_ID_PATTERN, unitLookupKey } from './info';
+import { TARGET_DIMENSION_CODES, type TargetDimensionCode } from './unitCorrespondence';
+
+/** Functional code of a unit or dimension: uppercase English, digits and underscores. */
+export const TARGET_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
+
+/** One dimension of the target registry. */
+export interface TargetDimension {
+  id: string;
+  code: TargetDimensionCode;
+  /** Id of the dimension's base unit — ABSENT during pass 1 (two-pass init), set in pass 2. */
+  base_unit_id?: string;
+  is_active: boolean;
+}
+
+/** One unit of the target registry. */
+export interface TargetUnit {
+  id: string;
+  code: string;
+  /** True symbol only (kg, g, L, ml, cl, dl) — null when none (names carry the rest). */
+  symbol?: string | null;
+  /** Absent/null for counted/commercial units (no COUNT dimension). */
+  dimension_id?: string | null;
+  /** Exact factor to the dimension base; null when not established (never invented). */
+  base_factor?: number | null;
+  is_active: boolean;
+}
+
+export interface TargetRegistry {
+  dimensions: readonly TargetDimension[];
+  units: readonly TargetUnit[];
+}
+
+const isBlank = (v: unknown) => typeof v !== 'string' || v.trim() === '';
+
+/** Parses one stored dimension; null = rejected (malformed is never repaired). */
+export function parseStoredTargetDimension(raw: unknown): TargetDimension | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (isBlank(r.id) || !UNIT_ID_PATTERN.test(String(r.id))) return null;
+  const code = r.code;
+  if (code !== 'MASS' && code !== 'VOLUME') return null;
+  const base = r.base_unit_id;
+  if (base !== undefined && base !== null) {
+    if (typeof base !== 'string' || !UNIT_ID_PATTERN.test(base)) return null;
+  }
+  return {
+    id: String(r.id),
+    code,
+    ...(base ? { base_unit_id: String(base) } : {}),
+    is_active: r.is_active !== false,
+  };
+}
+
+/** Parses one stored unit; null = rejected (malformed is never repaired). */
+export function parseStoredTargetUnit(raw: unknown): TargetUnit | null {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const r = raw as Record<string, unknown>;
+  if (isBlank(r.id) || !UNIT_ID_PATTERN.test(String(r.id))) return null;
+  if (typeof r.code !== 'string' || !TARGET_CODE_PATTERN.test(r.code)) return null;
+  const symbol = r.symbol;
+  if (symbol !== undefined && symbol !== null) {
+    if (typeof symbol !== 'string' || symbol.trim() === '' || symbol.trim() !== symbol) return null;
+  }
+  const dimension = r.dimension_id;
+  if (dimension !== undefined && dimension !== null) {
+    if (typeof dimension !== 'string' || !UNIT_ID_PATTERN.test(dimension)) return null;
+  }
+  const factor = r.base_factor;
+  if (factor !== undefined && factor !== null) {
+    if (typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) return null;
+  }
+  return {
+    id: String(r.id),
+    code: r.code,
+    ...(symbol ? { symbol: String(symbol) } : {}),
+    ...(dimension ? { dimension_id: String(dimension) } : {}),
+    ...(typeof factor === 'number' ? { base_factor: factor } : {}),
+    is_active: r.is_active !== false,
+  };
+}
+
+export type TargetRegistryProblem =
+  | 'duplicate-id'
+  | 'duplicate-code'
+  | 'code-invalid'
+  | 'dimension-code-invalid'
+  | 'unknown-dimension'
+  | 'base-factor-missing-on-base-unit'
+  | 'base-unit-factor-not-1'
+  | 'base-unit-missing-dimension'
+  | 'base-unit-missing-dimension-link'
+  | 'dimension-without-base-factor';
+
+/**
+ * Integrity of the WHOLE registry (C3, over the two passes applied): unique ids and codes,
+ * every referenced dimension exists, the dimension's base unit exists, carries the
+ * dimension, factor exactly 1 and the dimension declares it; a dimensioned unit carries a
+ * factor unless it is explicitly pending (a factorless DIMENSIONED unit is allowed only
+ * as the documented pending case — spoons — which the caller identifies by code). The
+ * base-unit chain (dimension.base_unit_id) must be complete and coherent.
+ */
+export function validateTargetRegistry(
+  units: readonly TargetUnit[],
+  dimensions: readonly TargetDimension[]
+): TargetRegistryProblem[] {
+  const problems: TargetRegistryProblem[] = [];
+  const unitIds = new Map<string, TargetUnit>();
+  const codes = new Set<string>();
+  for (const u of units) {
+    if (unitIds.has(u.id)) problems.push('duplicate-id');
+    unitIds.set(u.id, u);
+    if (codes.has(u.code)) problems.push('duplicate-code');
+    codes.add(u.code);
+    if (!TARGET_CODE_PATTERN.test(u.code)) problems.push('code-invalid');
+  }
+  const dimensionIds = new Set(dimensions.map((d) => d.id));
+  const dimensionCodes = new Set(dimensions.map((d) => d.code));
+  if (dimensionCodes.size !== dimensions.length) problems.push('duplicate-code');
+  for (const d of dimensions) {
+    if (!TARGET_DIMENSION_CODES.includes(d.code)) problems.push('dimension-code-invalid');
+    if (d.base_unit_id === undefined) continue; // pass 1: base not linked yet
+    const base = unitIds.get(d.base_unit_id);
+    if (!base) {
+      problems.push('base-unit-missing-dimension-link');
+      continue;
+    }
+    if (base.dimension_id !== d.id) problems.push('base-unit-missing-dimension');
+    if (base.base_factor !== 1) problems.push('base-unit-factor-not-1');
+  }
+  for (const u of units) {
+    if (!u.dimension_id) {
+      // A counted unit carries NO dimension and NO factor — never a count dimension.
+      if (u.base_factor !== undefined && u.base_factor !== null) problems.push('dimension-without-base-factor');
+      continue;
+    }
+    if (!dimensionIds.has(u.dimension_id)) problems.push('unknown-dimension');
+    if (u.base_factor === undefined || u.base_factor === null) continue; // documented pending case
+    if (!(u.base_factor > 0)) problems.push('dimension-without-base-factor');
+  }
+  return [...new Set(problems)];
+}
+
+/**
+ * Runtime resolution tokens of one target unit — DERIVED at runtime, nothing persisted
+ * (no alias mechanism): the normalized id, the code (case-insensitive: `PIECE` resolves
+ * `piece`), and the symbol when present. The localized NAMES come from the global i18n
+ * engine and are injected by the caller (translation rows keyed by the unit id).
+ */
+export function baseTokensOf(unit: TargetUnit): string[] {
+  const tokens = [unit.id, unitLookupKey(unit.id), unit.code, unitLookupKey(unit.code)];
+  if (unit.symbol) tokens.push(unit.symbol, unitLookupKey(unit.symbol));
+  return [...new Set(tokens)];
+}

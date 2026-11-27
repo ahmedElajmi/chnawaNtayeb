@@ -97,6 +97,12 @@ describe('unitIdFromLabel', () => {
   it('stays within the id pattern', () => {
     expect(unitIdFromLabel('a'.repeat(80))).toHaveLength(64);
     expect(UNIT_ID_PATTERN.test(unitIdFromLabel('a'.repeat(80)))).toBe(true);
+    // The widened pattern still accepts the historical slugs and now the generated
+    // target-registry identities (chef framework 26/11):
+    expect(UNIT_ID_PATTERN.test('kg')).toBe(true);
+    expect(UNIT_ID_PATTERN.test('UNT_01234567890123456789')).toBe(true);
+    expect(UNIT_ID_PATTERN.test('DIM_01234567890123456789')).toBe(true);
+    expect(UNIT_ID_PATTERN.test('bad id!')).toBe(false);
   });
 });
 
@@ -117,7 +123,7 @@ describe('validateUnitInfo', () => {
   });
 
   it('asks for an id, a label and a French description', () => {
-    const errors = validateUnitInfo({ ...makeUnit(), id: 'BAD', label: ' ', description_fr: '' }, stored);
+    const errors = validateUnitInfo({ ...makeUnit(), id: 'bad id!', label: ' ', description_fr: '' }, stored);
     expect(errors).toEqual([
       { field: 'id', problem: 'id-invalid' },
       { field: 'label', problem: 'label-required' },
