@@ -126,22 +126,21 @@ des 164 anciens ids (les champs `entity_id` légitimes de `region_translations` 
 
 | Collection | Documents scannés | Références trouvées |
 |---|---|---|
-| `countries` | 35 | **10** — `IT.regions[13].id=88`, `IT.regions[14].id=82`, `ML.regions[1..8]` = `7,1,8,2,5,4,3,6` |
+| `countries` | 35 | **10 hits initiaux — INVALIDÉS** : le script de scan a utilisé les **indices** du tableau d'inventaire (`'0'…'163'`) au lieu des vrais anciens ids ; aucun des 10 ids (« 88 », « 82 », « 7 », « 1 »… « 6 ») n'est une clé du mapping (vérifié contre `arbitration-table.json`). Ce sont des **ids légitimes mono-pays jamais partagés** (IT : Sardegna, Sicilia ; ML : les 8 régions), jamais renommés, hors du périmètre des 164 |
 | `recipes` / `ingredients` / toutes traductions / catégories / kitchen / planner | 119 / 118 / 2 206 / 357 / 354 / 36 / 9 | **0** |
 | `migration_region_ids` | 453 | 10 (champs `old_id` légitimes de l'artefact de migration) |
 
 **Corrections apportées au diagnostic** :
-1. l'affirmation initiale « 0/164 référencées » était **fausse** : le champ
+1. l'affirmation initiale « 0/164 référencées » est **confirmée** : les « 10 hits » étaient un faux positif du script (indices au lieu d'ids — voir ci-dessus) ; le champ
    `Country.regions` (forme faisant foi : `regions: Region[]` avec `{id, name_fr,
    name_ar}` intégré — `src/core/accounts/types.ts`) porte encore **10 références
    nues** dans **IT et ML** ; chaque région de ces références existe avec ses
    traductions fr/ar dans `region_translations` ;
-2. chacun de ces 10 ids n'est référencé que par **un seul** pays — au regard de la
-   règle Option 2 (qualifier uniquement les ids partagés par ≥ 2 pays), ils peuvent
-   être des ids **légitimes mono-pays** : leur statut (héritage partagé devenu unique,
-   ou reste à qualifier) est **à établir avant toute suppression** ;
-3. pour **IT et ML, la couverture par les ids qualifiés n'est pas démontrée** :
-   leurs documents vivants pointent les ids nus.
+2. les 10 ids IT/ML ne sont **pas** des anciens ids partagés : jamais dans le mapping,
+   jamais qualifiés — **identifiants mono-pays légitimes**, hors périmètre (`itml-ten-cases.json`) ;
+3. la couverture par les ids qualifiés est démontrée pour les 164 anciens ids : le
+   scan corrigé ne trouve **aucune référence** hors `region_translations` (entités
+   elles-mêmes) et `migration_region_ids` (artefact légitime).
 
 **Conséquence pour la proposition de nettoyage** : le périmètre sûr ne peut inclure
 que les entités historiques **non référencées** (154 sur 164, à re-établir
