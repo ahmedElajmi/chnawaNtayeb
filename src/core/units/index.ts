@@ -10,3 +10,4 @@ export * from './persistence';
 export * from './targetModel';
 export * from './unitCorrespondence';
 export * from './targetMigration';
+export * from './targetUnitEditor';
