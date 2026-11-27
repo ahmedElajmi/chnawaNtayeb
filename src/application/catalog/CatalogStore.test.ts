@@ -9,16 +9,6 @@ import { CatalogStore } from './CatalogStore';
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-const unit = (patch: Partial<UnitInfo>): UnitInfo => ({
-  id: 'c-a-s',
-  label: 'c.à.s',
-  kind: 'count',
-  description_fr: 'Cuillère à soupe (environ 15 ml)',
-  description_derja: 'Ma3l9a kbira',
-  description_ar: '',
-  ...patch,
-});
-
 function setup() {
   const sharedRecipes = createMemorySharedCollection<Recipe>();
   const sharedIngredients = createMemorySharedCollection<Ingredient>();
@@ -44,70 +34,19 @@ function setup() {
   return { store, sharedUnits };
 }
 
-describe('CatalogStore unit descriptions', () => {
-  it('gives the description configured in the backoffice, with its language fallbacks', async () => {
+describe('CatalogStore', () => {
+  it('exposes the live unit list for the backoffice registry editor', async () => {
     const { store, sharedUnits } = setup();
-    expect(store.unitDescriptionOf('c.à.s', 'fr')).toBeUndefined();
-    await sharedUnits.writer.put(unit({}));
+    expect(store.getState().units).toEqual([]);
+    await sharedUnits.writer.put({
+      id: 'c-a-s',
+      label: 'c.à.s',
+      kind: 'count',
+      description_fr: '',
+      description_derja: '',
+      description_ar: '',
+    });
     await settle();
-    expect(store.unitDescriptionOf('c.à.s', 'fr')).toBe('Cuillère à soupe (environ 15 ml)');
-    expect(store.unitDescriptionOf('c.à.s', 'derja')).toBe('Ma3l9a kbira');
-    // Empty Arabic text falls back to French (derja is the last resort of the ar family)
-    expect(store.unitDescriptionOf('c.à.s', 'ar')).toBe('Cuillère à soupe (environ 15 ml)');
-  });
-
-  it('matches the unit ignoring case, spacing and the id of the document', async () => {
-    const { store, sharedUnits } = setup();
-    await sharedUnits.writer.put(unit({}));
-    await settle();
-    expect(store.unitDescriptionOf(' C.À.S ', 'fr')).toBe('Cuillère à soupe (environ 15 ml)');
-    expect(store.unitDescriptionOf('c-a-s', 'fr')).toBe('Cuillère à soupe (environ 15 ml)');
-    expect(store.unitDescriptionOf('kg', 'fr')).toBeUndefined();
-  });
-
-  it('follows the shared collection live and forgets a deleted description', async () => {
-    const { store, sharedUnits } = setup();
-    await sharedUnits.writer.put(unit({ id: 'kg', label: 'kg', description_fr: 'Kilogramme' }));
-    await settle();
-    expect(store.unitDescriptionOf('kg', 'fr')).toBe('Kilogramme');
-    await sharedUnits.writer.remove('kg');
-    await settle();
-    expect(store.unitDescriptionOf('kg', 'fr')).toBeUndefined();
-  });
-});
-
-describe('CatalogStore unit options', () => {
-  it('offers the common built-in units while the registry is empty', () => {
-    const { store } = setup();
-    expect(store.unitOptions()).toEqual([
-      { label: 'g', kind: 'mass' },
-      { label: 'kg', kind: 'mass' },
-      { label: 'cl', kind: 'volume' },
-      { label: 'L', kind: 'volume' },
-      { label: 'ml', kind: 'volume' },
-      { label: 'boîte', kind: 'count' },
-      { label: 'botte', kind: 'count' },
-      { label: 'c.à.c', kind: 'count' },
-      { label: 'c.à.s', kind: 'count' },
-      { label: 'feuilles', kind: 'count' },
-      { label: 'gousses', kind: 'count' },
-      { label: 'paquet', kind: 'count' },
-      { label: 'pièce', kind: 'count' },
-      { label: 'pincée', kind: 'count' },
-      { label: 'sachet', kind: 'count' },
-      { label: 'tranche', kind: 'count' },
-      { label: 'verre', kind: 'count' },
-    ]);
-  });
-
-  it('offers the registry instead once the backoffice described units, sorted by kind', async () => {
-    const { store, sharedUnits } = setup();
-    await sharedUnits.writer.put(unit({}));
-    await sharedUnits.writer.put(unit({ id: 'kg', label: 'kg', kind: 'mass', description_fr: 'Kilogramme' }));
-    await settle();
-    expect(store.unitOptions()).toEqual([
-      { label: 'kg', kind: 'mass' },
-      { label: 'c.à.s', kind: 'count' },
-    ]);
+    expect(store.getState().units).toHaveLength(1);
   });
 });

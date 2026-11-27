@@ -16,6 +16,9 @@ export default function App() {
     const stopRecipeCategories = container.categories.recipe.start();
     const stopIngredientCategories = container.categories.ingredient.start();
     const stopI18n = container.i18n.start();
+    // Dedicated unit-registry store (chef Option A): follows the registry collections and
+    // the i18n engine (an already-started source is a no-op guard, never a double follow).
+    const stopUnitRegistry = container.unitRegistry.start();
     container.backofficeSession.restoreSession();
     return () => {
       stopCatalog();
@@ -23,6 +26,7 @@ export default function App() {
       stopRecipeCategories();
       stopIngredientCategories();
       stopI18n();
+      stopUnitRegistry();
     };
   }, [container]);
 

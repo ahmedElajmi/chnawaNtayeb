@@ -33,6 +33,7 @@ import {
   type TranslationDoc,
 } from '@/core/i18n';
 import { I18nStore, type TranslationCollections } from '@/application/i18n/I18nStore';
+import { UnitRegistryStore } from '@/application/units/UnitRegistryStore';
 import {
   parseStoredIngredientUnits,
   parseStoredUnitDimensions,
@@ -193,6 +194,11 @@ export function createContainer() {
   };
   const i18n = new I18nStore({ languages, translations });
 
+  // Dedicated unit-registry store (chef arbitrage 26/11, Option A): the ONE place that
+  // composes the registry collections and the global i18n engine — the screens never
+  // resolve the unit names themselves.
+  const unitRegistry = new UnitRegistryStore({ units, dimensions: unitDimensions, ingredientUnits, i18n });
+
   // Validation workflow: private workspaces (admin only, started from the backoffice)
   const recipesWorkspace = createHttpReviewWorkspace<'recipe'>('recipes');
   const ingredientsWorkspace = createHttpReviewWorkspace<'ingredient'>('ingredients');
@@ -323,10 +329,10 @@ export function createContainer() {
     // Stores (state shared by the screens)
     catalog,
     categories,
-    // Central unit registry (lot F2-L2-a): dimensions and per-ingredient unit
+    // Dedicated unit-registry store (lot F2-L2-a): dimensions and per-ingredient unit
     // configurations, followed like the catalog; consumed by the conversion service (CT-A3)
     // and the availability analysis (F2-L2-d), edited in the backoffice (F2-L2-c).
-    unitRegistry: { units, unitDimensions, ingredientUnits },
+    unitRegistry,
     // Global i18n: the languages registry + the per-entity translation rows, resolved by
     // the screens through the shared fallback chain (embedded fields leave after the sweep).
     i18n,
