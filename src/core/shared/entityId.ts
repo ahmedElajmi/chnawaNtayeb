@@ -17,11 +17,14 @@ export const ENTITY_ID_ALPHABET = '0123456789';
 export const ENTITY_ID_SUFFIX_LENGTH = 20;
 
 /** English prefixes, one per entity kind. `ING_`/`REC_` are RESERVED: the migration of
- *  the ingredient/recipe identifiers is a separate decision (F2 keeps them untouched). */
+ *  the ingredient/recipe identifiers is a separate decision (F2 keeps them untouched).
+ *  `STP_` (recipe STEPS) is distinct from `REC_` (the recipes themselves): a strict
+ *  entity-kind distinction, decided by the chef (26/11, prefix correction). */
 export const ENTITY_ID_PREFIXES = {
   unit: 'UNT',
   dimension: 'DIM',
   ingredientUnit: 'IUN',
+  recipeStep: 'STP',
   translation: 'TRA',
   language: 'LNG',
 } as const;
