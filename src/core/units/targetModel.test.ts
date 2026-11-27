@@ -56,6 +56,16 @@ describe('validated unit correspondence (chef review 26/11, framework § 11.16)'
     expect(baseUnitCorrespondenceOf('VOLUME')).toMatchObject({ code: 'MILLILITER', baseFactor: 1 });
   });
 
+  it('carries the validated French display names (35 of 35, never empty)', () => {
+    expect(UNIT_CORRESPONDENCE.every((line) => line.nameFr.trim() !== '')).toBe(true);
+    expect(correspondenceOfLabel('kg')?.nameFr).toBe('Kilogramme');
+    expect(correspondenceOfLabel('c.à.s')?.nameFr).toBe('Cuillère à soupe');
+    expect(correspondenceOfLabel('L')?.nameFr).toBe('Litre');
+    // The names are distinct from the written forms where it matters (the label stays
+    // the historical written form, verbatim):
+    expect(correspondenceOfLabel('100 g')).toMatchObject({ label: '100 g', nameFr: 'Paquet de 100 g' });
+  });
+
   it('the ambiguous « c.à.s / L » never appears; spoons are volume WITHOUT a factor', () => {
     expect(UNIT_CORRESPONDENCE.some((line) => line.label.includes('/'))).toBe(false);
     expect(correspondenceOfLabel('c.à.s')).toMatchObject({

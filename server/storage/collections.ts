@@ -215,6 +215,20 @@ export const COLLECTIONS: Readonly<Record<string, CollectionSpec>> = {
         ? (r as Record<string, unknown>)
         : null,
   },
+  // Migration bookkeeping of the unit registry (M4 — chef order 26/11): the durable
+  // old_id → new_id correspondence (legacy slug → UNT_/DIM_ id), persisted once, reused
+  // on every re-run — a migrated unit is NEVER given a new id. Admin read, publisher
+  // write — never exposed publicly.
+  migration_unit_ids: {
+    name: 'migration_unit_ids',
+    read: 'admin',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) =>
+      r && typeof r === 'object' && typeof (r as Record<string, unknown>).id === 'string'
+        ? (r as Record<string, unknown>)
+        : null,
+  },
   // Languages registry: one row per interface/content language (code = physical id),
   // driving the active language list and the writing direction. Public read,
   // publisher write.

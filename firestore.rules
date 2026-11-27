@@ -167,6 +167,14 @@ service cloud.firestore {
       allow delete: if canPublish() && isValidId(docId);
     }
 
+    // Migration bookkeeping of the unit registry (M4 — chef order 26/11): the durable
+    // old_id → new_id correspondence, reused on every re-run. Admin read, publisher write.
+    match /migration_unit_ids/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if canPublish() && isValidId(docId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(docId);
+    }
+
     // ------------------------------------------------------------------
     // Validation workflow (docs/encyclopedie/14-refonte-backoffice.md): every kind of content has a
     // private workspace (work copies, validated cell by cell) and a history of published versions.
