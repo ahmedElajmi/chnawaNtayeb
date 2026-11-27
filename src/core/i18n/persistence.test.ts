@@ -14,15 +14,20 @@ describe('translation row documents (persisted i18n)', () => {
     expect(translationDocId('UNT_58154512285117887245', 'derja_ar')).toBe('TRA_UNT_58154512285117887245-derja_ar');
   });
 
-  it('builds a row document with the entity\u2019s typed columns only, trimmed', () => {
+  it('builds a row document with the entity\u2019s typed columns only, trimmed (flat relational shape)', () => {
     expect(translationRowDoc('unit', 'UNT_1', 'fr', { name: '  Kilogramme ', description: 'Un kilo' })).toEqual({
       id: 'TRA_UNT_1-fr',
       entity_id: 'UNT_1',
       language: 'fr',
-      fields: { name: 'Kilogramme', description: 'Un kilo' },
+      name: 'Kilogramme',
+      description: 'Un kilo',
     });
     // A field of another entity's table is never written:
-    expect(translationRowDoc('ingredient', 'ING_1', 'fr', { tip: 'nope' } as never).fields).toEqual({});
+    expect(translationRowDoc('ingredient', 'ING_1', 'fr', { tip: 'nope' } as never)).toEqual({
+      id: 'TRA_ING_1-fr',
+      entity_id: 'ING_1',
+      language: 'fr',
+    });
   });
 
   it('reads a stored row strictly: shape, language, typed columns', () => {
@@ -39,7 +44,8 @@ describe('translation row documents (persisted i18n)', () => {
       id: 'TRA_UNT_1-fr',
       entity_id: 'UNT_1',
       language: 'fr',
-      fields: { name: 'Kilogramme', description: 'Un kilo' },
+      name: 'Kilogramme',
+      description: 'Un kilo',
       revision: 7,
     });
     // A row that holds ONLY foreign fields has no text at all: it is invalid (dropped):
@@ -57,7 +63,6 @@ describe('translation row documents (persisted i18n)', () => {
       id: 'x',
       entity_id: 'U',
       language: 'fr',
-      fields: {},
       deleted: true,
     });
   });

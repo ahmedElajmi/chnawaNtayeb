@@ -1,6 +1,7 @@
 export * from './store';
 export * from './ports';
 export * from './sync/SyncedCollectionStore';
+export * from './i18n/I18nStore';
 export * from './catalog/CatalogStore';
 export * from './catalog/CatalogAdmin';
 export * from './catalog/RecipeDrafts';

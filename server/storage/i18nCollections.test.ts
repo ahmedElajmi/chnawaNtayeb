@@ -40,12 +40,12 @@ describe('i18n collections registry', () => {
     expect(languages.write).toBe('publisher');
   });
 
-  it('parses valid rows through the core (typed columns of the entity only)', () => {
+  it('parses valid rows through the core (typed columns of the entity only, flat relational shape)', () => {
     expect(spec('ingredient_translations').parse(VALID_ROW)).toEqual({
       id: 'TRA_ING_1-fr',
       entity_id: 'ING_1',
       language: 'fr',
-      fields: { name: 'Tomate' },
+      name: 'Tomate',
       revision: 3,
     });
     expect(
@@ -54,11 +54,12 @@ describe('i18n collections registry', () => {
       id: 'TRA_R-fr',
       entity_id: 'R',
       language: 'fr',
-      fields: { name: 'T', tip: 'Astuce' },
+      name: 'T',
+      tip: 'Astuce',
     });
     expect(
       spec('unit_translations').parse({ id: 'TRA_U-fr', entity_id: 'U', language: 'fr', description: 'Un kilo' })
-    ).toEqual({ id: 'TRA_U-fr', entity_id: 'U', language: 'fr', fields: { description: 'Un kilo' } });
+    ).toEqual({ id: 'TRA_U-fr', entity_id: 'U', language: 'fr', description: 'Un kilo' });
   });
 
   it('drops broken rows (wrong language, no text, wrong shape) — never repaired', () => {

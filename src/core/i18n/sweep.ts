@@ -109,7 +109,8 @@ export function checkEntityTranslations<E extends LocalizableEntity>(
     for (const field of TRANSLATION_FIELDS[entity] as readonly string[]) {
       const where = `${entityId}/${field}/${language}`;
       const embedded = text(readers[field]?.(shape, language));
-      const stored = row && row.deleted !== true ? text((row.fields as Record<string, string | undefined>)[field]) : '';
+      const stored =
+        row && row.deleted !== true ? text((row as unknown as Record<string, string | undefined>)[field]) : '';
       if (embedded && !stored) diffs.push({ where, reason: 'missing' });
       else if (embedded && stored && embedded !== stored) diffs.push({ where, reason: 'different' });
       else if (!embedded && stored) diffs.push({ where, reason: 'invented' });

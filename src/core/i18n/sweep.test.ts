@@ -51,26 +51,29 @@ describe('extraction of the embedded localized fields (migration sweep)', () => 
       id: 'TRA_REC_1-fr',
       entity_id: 'REC_1',
       language: 'fr',
-      fields: { name: 'Osban', description: 'Plat du vendredi', tip: 'Bien fermer' },
+      name: 'Osban',
+      description: 'Plat du vendredi',
+      tip: 'Bien fermer',
     });
     expect(rows[1]).toEqual({
       id: 'TRA_REC_1-derja',
       entity_id: 'REC_1',
       language: 'derja',
-      fields: { name: 'وسبان' }, // description and tip empty: nothing stored
+      name: 'وسبان', // description and tip empty: nothing stored
     });
     expect(rows[2]).toEqual({
       id: 'TRA_REC_1-ar',
       entity_id: 'REC_1',
       language: 'ar',
-      fields: { name: 'عصبان', description: 'طبق يوم الجمعة' },
+      name: 'عصبان',
+      description: 'طبق يوم الجمعة',
     });
   });
 
   it('an ingredient: the optional derja_ar variant is taken when present', () => {
     const rows = extractEntityTranslations('ingredient', 'ING_1', ingredient);
     expect(rows.map((r) => r.language)).toEqual(['fr', 'derja', 'ar']);
-    expect(rows[0].fields).toEqual({ name: 'Tomate' });
+    expect(rows[0]).toEqual({ id: 'TRA_ING_1-fr', entity_id: 'ING_1', language: 'fr', name: 'Tomate' });
     const withVariant = { ...ingredient, name_derja_ar: 'طماطم' };
     expect(extractEntityTranslations('ingredient', 'ING_1', withVariant).map((r) => r.language)).toEqual([
       'fr',
@@ -83,16 +86,32 @@ describe('extraction of the embedded localized fields (migration sweep)', () => 
   it('a unit: the label is the French name; the descriptions carry the variants', () => {
     const rows = extractEntityTranslations('unit', 'UNT_1', unit);
     expect(rows.map((r) => r.language)).toEqual(['fr', 'derja', 'ar']);
-    expect(rows[0].fields).toEqual({ name: 'Kilogramme', description: 'Un kilo' });
+    expect(rows[0]).toEqual({
+      id: 'TRA_UNT_1-fr',
+      entity_id: 'UNT_1',
+      language: 'fr',
+      name: 'Kilogramme',
+      description: 'Un kilo',
+    });
     // No label invented for the other languages:
-    expect(rows[1].fields).toEqual({ description: 'كيلو' });
-    expect(rows[2].fields).toEqual({ description: 'كيلوغرام' });
+    expect(rows[1]).toEqual({
+      id: 'TRA_UNT_1-derja',
+      entity_id: 'UNT_1',
+      language: 'derja',
+      description: 'كيلو',
+    });
+    expect(rows[2]).toEqual({
+      id: 'TRA_UNT_1-ar',
+      entity_id: 'UNT_1',
+      language: 'ar',
+      description: 'كيلوغرام',
+    });
   });
 
   it('a region: the two stored languages only (fr, ar)', () => {
     expect(extractEntityTranslations('region', 'reg_tunis', region)).toEqual([
-      { id: 'TRA_reg_tunis-fr', entity_id: 'reg_tunis', language: 'fr', fields: { name: 'Tunis' } },
-      { id: 'TRA_reg_tunis-ar', entity_id: 'reg_tunis', language: 'ar', fields: { name: 'تونس' } },
+      { id: 'TRA_reg_tunis-fr', entity_id: 'reg_tunis', language: 'fr', name: 'Tunis' },
+      { id: 'TRA_reg_tunis-ar', entity_id: 'reg_tunis', language: 'ar', name: 'تونس' },
     ]);
   });
 
@@ -134,7 +153,7 @@ describe('lossless verification (exhaustive, before any old-field removal)', () 
 
   it('flags an ALTERED text and an INVENTED text', () => {
     const rows = extractEntityTranslations('recipe', 'REC_1', recipe).map((r) =>
-      r.language === 'fr' ? { ...r, fields: { ...r.fields, name: 'Osban!' } } : r
+      r.language === 'fr' ? { ...r, name: 'Osban!' } : r
     );
     expect(checkEntityTranslations('recipe', 'REC_1', recipe, rows).diffs).toContainEqual({
       where: 'REC_1/name/fr',
@@ -143,7 +162,7 @@ describe('lossless verification (exhaustive, before any old-field removal)', () 
     const invented = [
       ...extractEntityTranslations('recipe', 'REC_1', recipe),
       // the derja description is empty in the item: a stored value would be an invention
-      { id: 'TRA_REC_1-derja-bis', entity_id: 'REC_1', language: 'derja', fields: { description: 'inventé' } } as never,
+      { id: 'TRA_REC_1-derja-bis', entity_id: 'REC_1', language: 'derja', description: 'inventé' } as never,
     ];
     expect(checkEntityTranslations('recipe', 'REC_1', recipe, invented).diffs).toContainEqual({
       where: 'REC_1/description/derja',
@@ -163,27 +182,27 @@ describe('step sweep (stable ids — additive model evolution)', () => {
 
   it('extracts only the steps WITH a stable id, counts the others (never guessed)', () => {
     const sweep = extractRecipeStepTranslations({ id: 'REC_1', steps: [tagged, untagged] });
-    const expected: { id: string; entity_id: string; language: string; fields: Record<string, string> }[] = [
+    const expected: Record<string, unknown>[] = [
       {
         id: 'TRA_STP_58154512285117887245-fr',
         entity_id: 'STP_58154512285117887245',
         language: 'fr',
-        fields: { instruction: recipe.steps[0].instruction_fr },
+        instruction: recipe.steps[0].instruction_fr,
       },
       {
         id: 'TRA_STP_58154512285117887245-derja',
         entity_id: 'STP_58154512285117887245',
         language: 'derja',
-        fields: { instruction: recipe.steps[0].instruction_derja },
+        instruction: recipe.steps[0].instruction_derja,
       },
       {
         id: 'TRA_STP_58154512285117887245-ar',
         entity_id: 'STP_58154512285117887245',
         language: 'ar',
-        fields: { instruction: recipe.steps[0].instruction_ar },
+        instruction: recipe.steps[0].instruction_ar,
       },
     ];
-    expect(sweep.rows).toEqual(expected.filter((r) => Object.keys(r.fields).length > 0));
+    expect(sweep.rows).toEqual(expected.filter((r) => Object.keys(r).length > 3));
     expect(sweep.untaggedSteps).toBe(1);
   });
 
@@ -192,7 +211,7 @@ describe('step sweep (stable ids — additive model evolution)', () => {
     const check = checkRecipeStepTranslations({ id: 'REC_1', steps: [tagged, untagged] }, sweep.rows);
     expect(check.ok).toBe(true);
     expect(check.untaggedSteps).toBe(1);
-    const altered = sweep.rows.map((r) => ({ ...r, fields: { ...r.fields, instruction: 'autre' } }));
+    const altered = sweep.rows.map((r) => ({ ...r, instruction: 'autre' }));
     expect(checkRecipeStepTranslations({ id: 'REC_1', steps: [tagged] }, altered).diffs).toContainEqual({
       where: 'STP_58154512285117887245/instruction/fr',
       reason: 'different',

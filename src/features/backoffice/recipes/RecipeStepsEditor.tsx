@@ -1,4 +1,4 @@
-import { localizedField, withLocalizedField } from '@/core/shared';
+import { createEntityId, localizedField, withLocalizedField } from '@/core/shared';
 import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react';
 import type { RecipeStep } from '@/core/catalog';
 import { LocalizedField } from '@/features/backoffice/ui/LocalizedField';
@@ -12,7 +12,10 @@ interface RecipeStepsEditorProps {
   invalid?: boolean;
 }
 
+/** A new step is born with its STABLE technical id (chef-validated frame: the step
+ *  translations are keyed on it). Existing ids are never touched. */
 const emptyStep = (n: number): RecipeStep => ({
+  id: createEntityId('STP'),
   step_number: n,
   instruction_fr: '',
   instruction_derja: '',

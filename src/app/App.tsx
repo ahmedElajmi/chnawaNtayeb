@@ -15,12 +15,14 @@ export default function App() {
     const stopSettings = container.matchingSettings.start();
     const stopRecipeCategories = container.categories.recipe.start();
     const stopIngredientCategories = container.categories.ingredient.start();
+    const stopI18n = container.i18n.start();
     container.backofficeSession.restoreSession();
     return () => {
       stopCatalog();
       stopSettings();
       stopRecipeCategories();
       stopIngredientCategories();
+      stopI18n();
     };
   }, [container]);
 

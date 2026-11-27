@@ -21,14 +21,24 @@ export const COLLECTIONS = [
   'unit_aliases',
   'unit_dimensions',
   'ingredient_units',
+  // Global i18n (lot i18n-dynamique): the languages registry + one translation collection
+  // per localizable entity (physical names of the server registry / future SQL tables).
+  'languages',
+  'recipe_translations',
+  'recipe_step_translations',
+  'ingredient_translations',
+  'category_translations',
+  'unit_translations',
+  'region_translations',
 ] as const;
 export type CollectionName = (typeof COLLECTIONS)[number];
 
 const DB_NAME = 'chnowa';
 // 2: workspaces of the validation workflow; 3: categories; 4: countries; 5: unit descriptions;
 // 6: central unit registry collections (lot F2-L2-a: unit_aliases, unit_dimensions,
-// ingredient_units — stores created on upgrade, existing ones kept)
-const DB_VERSION = 6;
+// ingredient_units — stores created on upgrade, existing ones kept); 7: global i18n
+// collections (lot i18n-dynamique: languages + the per-entity translation collections).
+const DB_VERSION = 7;
 const META = 'meta';
 
 interface Meta {

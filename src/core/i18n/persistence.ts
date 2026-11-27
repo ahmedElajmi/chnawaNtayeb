@@ -51,12 +51,12 @@ export function parseStoredTranslationDoc<E extends LocalizableEntity>(
   if (typeof shape.language !== 'string' || !(LANGUAGE_CODES as readonly string[]).includes(shape.language))
     return null;
   const allowed = new Set<string>(TRANSLATION_FIELDS[entity]);
-  const fields: Record<string, string> = {};
+  const clean: Record<string, string> = {};
   let any = false;
   for (const [field, value] of Object.entries(shape)) {
     if (!allowed.has(field)) continue;
     if (isText(value)) {
-      fields[field] = value.trim();
+      clean[field] = value.trim();
       any = true;
     } else if (value !== undefined) {
       return null; // a known column present but not a text: the row is broken, drop it
@@ -67,8 +67,8 @@ export function parseStoredTranslationDoc<E extends LocalizableEntity>(
     id: shape.id,
     entity_id: shape.entity_id,
     language: shape.language as Language,
-    fields: fields as RowFields<E>,
-  };
+    ...clean,
+  } as TranslationDoc<E>;
   if (shape.deleted === true) doc.deleted = true;
   if (typeof shape.revision === 'number') doc.revision = shape.revision;
   return doc;
@@ -85,12 +85,23 @@ export function resolveTranslationDocTexts<E extends LocalizableEntity>(
 ): Record<(typeof TRANSLATION_FIELDS)[E][number], string> {
   const rows = docs
     .filter((d) => d.deleted !== true)
-    .map((d) => ({ ...d.fields, entityId: d.entity_id, language: d.language }));
+    .map((d) => ({ ...fieldValues(d, entity), entityId: d.entity_id, language: d.language }));
   return resolveEntityTexts(
     rows,
     (TRANSLATION_FIELDS as Record<LocalizableEntity, readonly string[]>)[entity],
     language
   ) as Record<(typeof TRANSLATION_FIELDS)[E][number], string>;
+}
+
+/** The text columns of one row (typed, read from the flat shape). */
+function fieldValues<E extends LocalizableEntity>(doc: TranslationDoc<E>, entity: E): Record<string, string> {
+  const row = doc as unknown as Record<string, unknown>;
+  const out: Record<string, string> = {};
+  for (const field of TRANSLATION_FIELDS[entity] as readonly string[]) {
+    const value = row[field];
+    if (isText(value)) out[field] = value;
+  }
+  return out;
 }
 
 /** Physical id of one language registry document: the code itself (SQL PRIMARY KEY). */
@@ -135,6 +146,22 @@ export function parseStoredLanguageRegistryDoc(raw: unknown): LanguageRegistryDo
 const isValidLanguageCode = (code: unknown): code is string =>
   typeof code === 'string' && /^[a-z0-9_-]{1,16}$/.test(code);
 
+/** Language registry rows from outside, invalid ones left out. */
+export const parseStoredLanguageRegistryDocs = (list: readonly unknown[]): LanguageRegistryDoc[] =>
+  list.flatMap((raw) => {
+    const doc = parseStoredLanguageRegistryDoc(raw);
+    return doc ? [doc] : [];
+  });
+
+/** Translation rows of ONE entity from outside, invalid ones left out. */
+export const parseStoredTranslationDocs =
+  <E extends LocalizableEntity>(entity: E) =>
+  (list: readonly unknown[]): TranslationDoc<E>[] =>
+    list.flatMap((raw) => {
+      const doc = parseStoredTranslationDoc(entity, raw);
+      return doc ? [doc] : [];
+    });
+
 /** Builds the persisted document of a language registry row. */
 export function languageRegistryDoc(
   code: string,
@@ -162,6 +189,6 @@ export function translationRowDoc<E extends LocalizableEntity>(
     id: translationDocId(entityId, language),
     entity_id: entityId,
     language,
-    fields: clean as RowFields<E>,
-  };
+    ...clean,
+  } as TranslationDoc<E>;
 }
