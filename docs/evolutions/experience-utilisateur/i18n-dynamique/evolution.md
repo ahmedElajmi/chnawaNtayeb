@@ -29,11 +29,11 @@ suit la langue courante ; **aucun texte affiché en dur** (renvoi `docs/solution
 
 ## 4. Décisions et arbitrages
 
-| Id | Décision | Statut |
-|----|----------|--------|
+| Id                              | Décision                                                                                                                        | Statut                                    |
+| ------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------- |
 | Orientation multilingue validée | registre en base + tables relationnelles = cible ; champs `<champ>_<langue>` + `LANGUAGES` = convention en vigueur en attendant | VALIDÉE (orientation) — rien d'implémenté |
-| D-15 | Relecture native des traductions (`assets/cn/i18n.js` des maquettes, 4 langues) avant implémentation | OUVERTE 🚩 |
-| A.3 (ouvert) | id de lot de cette évolution | **à arbitrer** (ou statut sans id assumé) |
+| D-15                            | Relecture native des traductions (`assets/cn/i18n.js` des maquettes, 4 langues) avant implémentation                            | OUVERTE 🚩                                |
+| A.3 (ouvert)                    | id de lot de cette évolution                                                                                                    | **à arbitrer** (ou statut sans id assumé) |
 
 ## 5. Architecture, contrats, modèles
 
@@ -59,7 +59,7 @@ langue) ; compatible avec les deux fournisseurs.
 1. Arbitrage du lot (A.3) + D-15.
 2. Registre en base + backoffice de gestion.
 3. Migration des champs `<champ>_<langue>` vers les tables (additive, réversible, sans perte).
-Critères : aucune régression d'affichage (4 langues + RTL), backoffice suit la langue courante.
+   Critères : aucune régression d'affichage (4 langues + RTL), backoffice suit la langue courante.
 
 ## 9. Stratégie de tests
 
@@ -93,15 +93,15 @@ impacts sont consignés ici et dans le dossier F2 (§ 11.16) au fil des travaux.
 
 ### 13.1 Inventaire factuel des propriétés localisées (26/11/2026, arbre réel)
 
-| Entité | Propriétés localisées | Langues |
-|---|---|---|
-| `Recipe` | `name`, `description`, `chef_tip` | fr, derja, ar + variante derja_ar (facultative) |
-| `RecipeStep` (imbriqué) | `instruction` | 4 |
-| `Ingredient` | `name` | 4 |
-| `ContentCategory` (les deux arbres) | `name` | 4 |
-| `UnitInfo` (units) | `description` (+ nom à venir : registre des unités F2) | 4 |
-| Région (comptes) | `name` | fr, ar (2 seulement) |
-| Hors périmètre | noms/notes des listes de courses (texte libre utilisateur), textes d'interface (catalogues du code) | — |
+| Entité                              | Propriétés localisées                                                                               | Langues                                         |
+| ----------------------------------- | --------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
+| `Recipe`                            | `name`, `description`, `chef_tip`                                                                   | fr, derja, ar + variante derja_ar (facultative) |
+| `RecipeStep` (imbriqué)             | `instruction`                                                                                       | 4                                               |
+| `Ingredient`                        | `name`                                                                                              | 4                                               |
+| `ContentCategory` (les deux arbres) | `name`                                                                                              | 4                                               |
+| `UnitInfo` (units)                  | `description` (+ nom à venir : registre des unités F2)                                              | 4                                               |
+| Région (comptes)                    | `name`                                                                                              | fr, ar (2 seulement)                            |
+| Hors périmètre                      | noms/notes des listes de courses (texte libre utilisateur), textes d'interface (catalogues du code) | —                                               |
 
 **Constat structurant** : les `RecipeStep` n'ont **pas d'identifiant stable** (numéro
 renuméroté à l'enregistrement) — la localisation relationnelle des étapes exige un **id
@@ -218,3 +218,45 @@ ré-extrait. Reporté jusqu'ici, ce sweep devient possible.
 nouveaux (étapes étiquetées/comptées, vérification sans perte) ; suite unitaire
 **1 283 passés / 8 skips préexistants** ; tsc = **8 erreurs DT-01 exactes** ; Prettier
 propre ; `git diff --check` propre.
+
+### 13.6 Unicité globale des ids de régions — Option 2 (26/11/2026)
+
+**Décision du chef (26/11)** : corriger le **modèle** plutôt qu'accepter un identifiant
+composite propre au sweep — l'id d'une `Region` est **globalement unique** entre tous les
+pays (une identité partout : modèle, tables i18n, adaptateurs, cible SQL) ; la relation
+région-pays reste **explicite** (une région appartient à exactement un pays ;
+`region_translations` référencera aussi ce pays).
+
+**Livrés** (commit `8bbf4ef`) :
+
+- **Cœur** (`src/core/accounts/regionIds.ts`, nouveau, pur) : plan déterministe et
+  **symétrique** — un id porté par ≥ 2 pays est qualifié `<pays>_<regionId>` (minuscules)
+  dans **tous** les porteurs ; ids uniques inchangés ; correspondance explicite
+  `old_id → new_id` par pays ; **aucune résolution arbitraire** : un id qualifié en
+  collision ou hors forme (`^[a-z0-9_-]{1,40}$`) est signalé `unresolvable` (raison
+  `collision`/`shape`), le pays reste intact pour décision du chef. 6 tests.
+- **Parser de liste** (`countries.ts`) : les pays portant un id de région ambigu sont
+  **rejetés en liste** (deux passes, indépendant de l'ordre ; règle C3 — jamais réparé,
+  la migration attribue les nouveaux ids).
+- **Contrat** (`types.ts`) : unicité globale documentée sur `Region`.
+- **Migration serveur** (`server/migrations/regionIdMigration.ts`, nouveau) : plan
+  **persisté** (collection `migration_region_ids`, lecture admin / écriture éditeur —
+  déclaration + règles Firestore) puis **réutilisé en reprise** ; réécritures
+  **atomiques par pays** (`transact`) ; **adresses utilisateur remappées** ; noms jamais
+  touchés ; **vérification finale** d'intégrité (aucun id encore porté par 2 pays).
+  4 tests (collisions, exécutions répétées, reprise après interruption, cas non
+  résoluble préservé, sweep i18n post-migration sans divergence).
+
+**Campagne émulateur réelle** (espace isolé `demo-chnawa-i18n-sweep`, adaptateur
+Firestore réel — rapport `preuves/lot-i18n-region-ids-campagne-2026-11-26.md`) :
+453 régions renommées dans 32 pays, 0 non résoluble, 0 collision restante ; re-sweep :
+906 lignes écrites (les 578 refusées de la campagne 2 incluses, chacune avec le nom de
+son propre pays), RUN 2 = 0 écriture ; **vérification exhaustive 939/939 régions,
+1 878 lignes, 0 manquante, 0 fausse**. **Anomalie documentée** : 328 lignes orphelines
+(164 anciens ids, contenu du « premier rédacteur » de la campagne 2) restent en base —
+le sweep ne détruit pas par conception ; nettoyage soumis à décision du chef.
+
+**Qualification** : code présent et **commité** (`8bbf4ef`) ; tests exécutés (1 302
+unitaires passés / 8 skips ; campagne réelle) ; **non livré** (espace de campagne
+uniquement ; données réelles du chef non migrées — décision distincte) ; aucun push /
+PR / merge / release / déploiement.
