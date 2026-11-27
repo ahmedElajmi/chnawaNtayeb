@@ -92,11 +92,59 @@ certains anciens ids, une région vivante porte encore l'identifiant nu (ex. `10
 plus de l'id qualifié — l'appartenance exacte de ces lignes à une région encore vivante
 est à clarifier avant toute suppression (jamais interprétée).
 
-## 8. Limitation explicite (chef, 27/11)
+## 8. Limitation explicite (chef, 27/11) et inventaire des identifiants nus
 
 **Aucune conclusion de suppression des 328 lignes n'est portée tant que l'anomalie des
-anciens identifiants nus n'est pas résolue** : tant qu'une région vivante peut encore
-porter un ancien identifiant, certaines lignes classées « orphelines » pourraient être
-les traductions vivantes d'une région réelle. Un inventaire exhaustif des anciens
-identifiants encore présents dans le registre vivant (par pays, traductions fr/ar,
-statut réellement orphelin / encore utilisé / ambigu) est préparé séparément.
+anciens identifiants nus n'est pas résolue.** Inventaire exécuté (lecture seule,
+`bare-ids-inventory.json`) :
+
+| Constat | Résultat |
+|---|---|
+| Anciens ids (clés du mapping) encore **vivants** dans `region_translations` | **164 / 164** — tous portent leurs traductions fr **et** ar (les « 328 orphelines » sont en réalité les traductions de ces 164 entités vivantes) |
+| Référencés par un document de pays | **10 / 164** (audit d'impact approfondi du 27/11 — voir § 9) : `IT.regions[13].id=88`, `IT.regions[14].id=82`, `ML.regions[1..8].id=7,1,8,2,5,4,3,6` — les 154 autres ne sont référencées par **aucun** document de pays |
+| Statut | **164 « ambigus »** : entités vivantes non référencées, doublons désignés de leurs voisins qualifiés (mêmes noms, vérifiés dans `country-correspondence.json`) |
+| Réellement orphelin | **0** |
+
+**Diagnostic de travail validé par le chef (27/11)** : **164 entités historiques non
+référencées, potentiellement redondantes avec leurs équivalents qualifiés par pays** —
+- les 164 identifiants (clés du mapping) : intacts dans `bare-ids-inventory.json` ;
+- les 328 traductions fr/ar qui les portent : intactes ;
+- **0 référence** depuis les documents des pays (chaque pays référence l'id qualifié) ;
+- la correspondance par pays des noms est démontrée (`country-correspondence.json`,
+  164/164, fr et ar verbatim) ;
+- les entités historiques **restent présentes** dans le registre vivant ;
+- leur devenir **reste soumis à l'arbitrage du chef** (audit d'impact en cours avant
+  toute proposition de suppression). Aucune suppression, réaffectation ou
+  modification n'a été effectuée.
+
+## 9. Audit d'impact transversal (27/11, lecture seule — `impact-audit.json`)
+
+**Méthode** : scan récursif de **toutes** les collections persistées de l'espace
+(countries, addresses, users, recipes, ingredients, planner, kitchen, grocery,
+traductions, catégories, migrations…) à la recherche de toute valeur chaîne égale à un
+des 164 anciens ids (les champs `entity_id` légitimes de `region_translations` exclus).
+
+| Collection | Documents scannés | Références trouvées |
+|---|---|---|
+| `countries` | 35 | **10** — `IT.regions[13].id=88`, `IT.regions[14].id=82`, `ML.regions[1..8]` = `7,1,8,2,5,4,3,6` |
+| `recipes` / `ingredients` / toutes traductions / catégories / kitchen / planner | 119 / 118 / 2 206 / 357 / 354 / 36 / 9 | **0** |
+| `migration_region_ids` | 453 | 10 (champs `old_id` légitimes de l'artefact de migration) |
+
+**Corrections apportées au diagnostic** :
+1. l'affirmation initiale « 0/164 référencées » était **fausse** : le champ
+   `Country.regions` (forme faisant foi : `regions: Region[]` avec `{id, name_fr,
+   name_ar}` intégré — `src/core/accounts/types.ts`) porte encore **10 références
+   nues** dans **IT et ML** ; chaque région de ces références existe avec ses
+   traductions fr/ar dans `region_translations` ;
+2. chacun de ces 10 ids n'est référencé que par **un seul** pays — au regard de la
+   règle Option 2 (qualifier uniquement les ids partagés par ≥ 2 pays), ils peuvent
+   être des ids **légitimes mono-pays** : leur statut (héritage partagé devenu unique,
+   ou reste à qualifier) est **à établir avant toute suppression** ;
+3. pour **IT et ML, la couverture par les ids qualifiés n'est pas démontrée** :
+   leurs documents vivants pointent les ids nus.
+
+**Conséquence pour la proposition de nettoyage** : le périmètre sûr ne peut inclure
+que les entités historiques **non référencées** (154 sur 164, à re-établir
+exactement), **jamais** les 10 référencées par IT/ML ni leurs 20 traductions. Le
+devenir des 10 références nues (qualification ou reconnaissance légitime) est un
+**arbitrage du chef**. Aucune suppression ni modification n'a été effectuée.
