@@ -103,14 +103,6 @@ service cloud.firestore {
       allow delete: if canPublish() && isValidId(unitId);
     }
 
-    // Unit registry aliases (lot F2-L2-a): written forms resolving to one unit; the alias
-    // key is owned by exactly one unit after normalization (C3, re-checked by the domain).
-    match /unit_aliases/{aliasId} {
-      allow read: if true;
-      allow create, update: if canPublish() && isValidId(aliasId) && isVersionedWrite(request.resource.data);
-      allow delete: if canPublish() && isValidId(aliasId);
-    }
-
     // The registry's physical dimensions (mass, volume): seeded by the server (M1),
     // localizable in the backoffice; never a "count" dimension (chef correction).
     match /unit_dimensions/{dimensionId} {

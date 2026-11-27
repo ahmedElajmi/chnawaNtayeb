@@ -14,12 +14,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMemoryDataStore } from './memoryDataStore';
 import { seedUnitRegistry } from './unitRegistrySeed';
 import type { DataStore } from './types';
-import {
-  deriveUnitRegistrySeed,
-  parseStoredUnitAlias,
-  parseStoredUnitDimension,
-  parseStoredUnitInfo,
-} from '../../src/core/units';
+import { deriveUnitRegistrySeed, parseStoredUnitDimension, parseStoredUnitInfo } from '../../src/core/units';
 
 let store: DataStore;
 
@@ -41,12 +36,11 @@ const docsOf = async (name: string): Promise<Record<string, unknown>[]> => {
 };
 
 describe('seedUnitRegistry — migration M1', () => {
-  it('seeds the dimensions, the units and the aliases from the derived core seed', async () => {
+  it('seeds the dimensions and the units from the derived core seed (no alias — chef framework 26/11)', async () => {
     const result = await seedUnitRegistry(store);
     const seed = deriveUnitRegistrySeed();
     expect(result.dimensionsCreated).toBe(2);
     expect(result.unitsCreated).toBe(seed.units.length);
-    expect(result.aliasesCreated).toBe(seed.aliases.length);
     // Dimensions: readable by the domain parser
     const dimensions = (await docsOf('unit_dimensions')).map((d) => parseStoredUnitDimension(d));
     expect(dimensions.map((d) => d?.id).sort()).toEqual(['mass', 'volume']);
@@ -60,13 +54,8 @@ describe('seedUnitRegistry — migration M1', () => {
       expect(unit?.dimension).toEqual(entry.record.dimension);
       expect(unit?.factor_to_base).toEqual(entry.record.factorToBase);
     }
-    // Aliases: every seed alias resolves and points at an existing unit
-    const aliases = (await docsOf('unit_aliases')).map((d) => parseStoredUnitAlias(d));
-    for (const alias of seed.aliases) {
-      const doc = aliases.find((a) => a?.alias === alias.alias);
-      expect(doc, `alias ${alias.alias}`).toBeTruthy();
-      expect(doc?.unit_id).toBe(alias.unitId);
-    }
+    // No alias document is written (chef framework 26/11 — no alias mechanism):
+    expect(await docsOf('unit_aliases')).toEqual([]);
   });
 
   it('enriches an existing unit document WITHOUT touching its id or its editorial content', async () => {
@@ -96,11 +85,9 @@ describe('seedUnitRegistry — migration M1', () => {
 
   it('is re-runnable without damage: the second run is a no-op', async () => {
     const beforeUnits = await docsOf('units');
-    const beforeAliases = await docsOf('unit_aliases');
     const result = await seedUnitRegistry(store);
-    expect(result).toEqual({ dimensionsCreated: 0, unitsCreated: 0, unitsEnriched: 0, aliasesCreated: 0 });
+    expect(result).toEqual({ dimensionsCreated: 0, unitsCreated: 0, unitsEnriched: 0 });
     expect(await docsOf('units')).toEqual(beforeUnits);
-    expect(await docsOf('unit_aliases')).toEqual(beforeAliases);
   });
 
   it('touches only the registry collections (M2 and M3 are other migrations)', async () => {

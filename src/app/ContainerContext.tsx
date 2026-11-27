@@ -91,15 +91,16 @@ export const useUnitOptions = (): Array<{ label: string; kind: UnitKind }> => {
   return catalog.unitOptions();
 };
 
-/** The live central-registry lookup (lot F2-L2-c): the shared `units` and `unit_aliases`
- *  collections composed into a `RegistryUnitLookup`, with the seed (the code's own tables)
- *  always merged in — the built-in units stay resolvable while the registry loads or when
- *  a custom unit is removed. Rebuilt live when the collections change; the seed part is
- *  memoized once. */
+/** The live central-registry lookup (lot F2-L2-c): the shared `units` collection
+ *  composed into a `RegistryUnitLookup`, with the seed (the code's own tables) always
+ *  merged in — the built-in units stay resolvable while the registry loads or when a
+ *  custom unit is removed. Rebuilt live when the collection changes; the seed part is
+ *  memoized once. The persisted alias collection is REMOVED (chef framework 26/11): the
+ *  written forms resolve through the seed's derived tokens (runtime, nothing stored)
+ *  and, after the target model lands, id/code/symbol + localized names. */
 export function useUnitRegistryLookup(): RegistryUnitLookup {
   const { unitRegistry } = useContainer();
   const units = useStore(unitRegistry.units).items;
-  const aliases = useStore(unitRegistry.unitAliases).items;
   return useMemo(() => {
     const seed = deriveUnitRegistrySeed();
     const records = new Map<string, UnitRecord>();
@@ -115,9 +116,8 @@ export function useUnitRegistryLookup(): RegistryUnitLookup {
     ]) {
       records.set(unit.id, unit);
     }
-    const aliasList = [...seed.aliases, ...aliases.map((a) => ({ alias: a.alias, unitId: a.unit_id }))];
-    return createMemoryRegistry([...records.values()], aliasList);
-  }, [units, aliases]);
+    return createMemoryRegistry([...records.values()], seed.aliases);
+  }, [units]);
 }
 
 export const useMatchingSettings = () => {

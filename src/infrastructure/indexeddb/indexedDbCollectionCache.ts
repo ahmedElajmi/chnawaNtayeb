@@ -18,7 +18,6 @@ export const COLLECTIONS = [
   'countries',
   'units',
   // Central unit registry (lot F2-L2-a): three synced collections, followed like the catalog
-  'unit_aliases',
   'unit_dimensions',
   'ingredient_units',
   // Global i18n (lot i18n-dynamique): the languages registry + one translation collection
@@ -35,10 +34,12 @@ export type CollectionName = (typeof COLLECTIONS)[number];
 
 const DB_NAME = 'chnowa';
 // 2: workspaces of the validation workflow; 3: categories; 4: countries; 5: unit descriptions;
-// 6: central unit registry collections (lot F2-L2-a: unit_aliases, unit_dimensions,
-// ingredient_units — stores created on upgrade, existing ones kept); 7: global i18n
-// collections (lot i18n-dynamique: languages + the per-entity translation collections).
-const DB_VERSION = 7;
+// 6: central unit registry collections (lot F2-L2-a: unit_dimensions, ingredient_units —
+// stores created on upgrade, existing ones kept); 7: global i18n collections (lot
+// i18n-dynamique: languages + the per-entity translation collections); 8: the persisted
+// `unit_aliases` cache store is DROPPED (chef framework 26/11 — no alias mechanism; the
+// stale offline copy is deleted on upgrade, the database stays the source of truth).
+const DB_VERSION = 8;
 const META = 'meta';
 
 interface Meta {
@@ -54,6 +55,9 @@ function openDb(factory: IDBFactory): Promise<IDBDatabase> {
       const db = request.result;
       for (const name of COLLECTIONS)
         if (!db.objectStoreNames.contains(name)) db.createObjectStore(name, { keyPath: 'id' });
+      // The persisted alias cache is removed (chef framework 26/11 — no alias mechanism);
+      // the offline copy is deleted, the shared collections stay the source of truth.
+      if (db.objectStoreNames.contains('unit_aliases')) db.deleteObjectStore('unit_aliases');
       if (!db.objectStoreNames.contains(META)) db.createObjectStore(META, { keyPath: 'collection' });
     };
     request.onsuccess = () => resolve(request.result);

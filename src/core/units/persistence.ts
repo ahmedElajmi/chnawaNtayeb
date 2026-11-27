@@ -1,7 +1,10 @@
 /**
- * Persistence documents of the central unit registry (lot F2-L2-a): the `unit_aliases`,
- * `unit_dimensions` and `ingredient_units` collections, written by the publisher accounts,
- * read publicly (the matching engine resolves the ingredient contexts client-side).
+ * Persistence documents of the central unit registry (lot F2-L2-a): the `unit_dimensions`
+ * and `ingredient_units` collections, written by the publisher accounts, read publicly
+ * (the matching engine resolves the ingredient contexts client-side). The persisted
+ * `unit_aliases` collection is REMOVED (chef framework 26/11: no alias mechanism — the
+ * written forms resolve at runtime through id, code, symbol and the localized names of
+ * the global i18n engine, an index derived at execution, nothing stored).
  *
  * The three classes of units live in the evolved `units` collection (`info.ts`):
  * dimensioned standard units, counted/commercial units — and the ambiguous label
@@ -9,79 +12,15 @@
  *
  * Document naming follows the model validated by the chef: snake_case persisted fields,
  * the CT-A1/CT-A2 contract types stay separate (mapping functions below). Integrity:
- * C3 (aliases unique after normalization via `unitLookupKey`), C4 (a unit is never
- * deleted — deactivation travels on the unit document, an alias of a deactivated unit is
- * rejected at validation), one equivalence per (ingredient, unit) couple (the document id
- * is deterministic, `ingredientUnitId`).
+ * C4 (a unit is never deleted — deactivation travels on the unit document), one
+ * equivalence per (ingredient, unit) couple (the document id is deterministic,
+ * `ingredientUnitId`).
  *
  * Pure TypeScript: external data is re-read by the parsers, nothing trusted raw.
  */
 
 import type { Versioned } from '../sync';
-import { UNIT_ID_PATTERN, unitLookupKey, type UnitDimension } from './info';
-
-/* ------------------------------------------------------------------ */
-/* unit_aliases                                                        */
-/* ------------------------------------------------------------------ */
-
-/** One written form of a unit: several aliases may point at one unit, one alias key
- *  (normalized) is owned by exactly one unit (C3). */
-export interface UnitAliasDoc extends Versioned {
-  /** The written form, verbatim (the normalization happens at lookup time). */
-  alias: string;
-  /** Reference to the `units` collection (validated id pattern). */
-  unit_id: string;
-}
-
-export type UnitAliasProblem = 'id-invalid' | 'alias-required' | 'unit-required' | 'unit-invalid';
-
-/**
- * Re-reads an alias document from outside; null when invalid (deleted markers left out).
- */
-export function parseStoredUnitAlias(raw: unknown): UnitAliasDoc | null {
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const shape = raw as Record<string, unknown>;
-  if (shape.deleted === true) return null;
-  if (typeof shape.id !== 'string' || !UNIT_ID_PATTERN.test(shape.id)) return null;
-  const alias = typeof shape.alias === 'string' ? shape.alias.trim() : '';
-  if (!alias) return null;
-  const unitId = typeof shape.unit_id === 'string' ? shape.unit_id : '';
-  if (!UNIT_ID_PATTERN.test(unitId)) return null;
-  const doc: UnitAliasDoc = { id: shape.id, alias, unit_id: unitId };
-  if (typeof shape.revision === 'number') doc.revision = shape.revision;
-  return doc;
-}
-
-/** Alias list from outside, invalid ones left out. */
-export const parseStoredUnitAliases = (list: readonly unknown[]): UnitAliasDoc[] =>
-  list.flatMap((raw) => {
-    const doc = parseStoredUnitAlias(raw);
-    return doc ? [doc] : [];
-  });
-
-/**
- * Checks an alias before it is saved, against the others: alias key not taken by another
- * unit (C3 — "KG " and "KG" are the same alias), unit id pattern valid. The EXISTENCE of
- * the unit in the `units` collection is checked by the caller (cross-collection context).
- */
-export function validateUnitAlias(
-  candidate: UnitAliasDoc,
-  all: readonly UnitAliasDoc[]
-): { field: 'alias' | 'unit'; problem: 'alias-taken' | 'id-invalid' | 'alias-required' | 'unit-invalid' }[] {
-  const errors: {
-    field: 'alias' | 'unit';
-    problem: 'alias-taken' | 'id-invalid' | 'alias-required' | 'unit-invalid';
-  }[] = [];
-  if (!UNIT_ID_PATTERN.test(candidate.id)) errors.push({ field: 'unit', problem: 'id-invalid' });
-  if (!candidate.alias.trim()) errors.push({ field: 'alias', problem: 'alias-required' });
-  if (!UNIT_ID_PATTERN.test(candidate.unit_id)) errors.push({ field: 'unit', problem: 'unit-invalid' });
-  const key = unitLookupKey(candidate.alias);
-  const others = all.filter((a) => a.id !== candidate.id && !a.deleted);
-  if (key && others.some((other) => unitLookupKey(other.alias) === key || other.id === candidate.id)) {
-    errors.push({ field: 'alias', problem: 'alias-taken' });
-  }
-  return errors;
-}
+import { UNIT_ID_PATTERN, type UnitDimension } from './info';
 
 /* ------------------------------------------------------------------ */
 /* unit_dimensions                                                     */

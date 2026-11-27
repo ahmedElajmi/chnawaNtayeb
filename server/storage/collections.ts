@@ -3,7 +3,7 @@ import { parseStoredCountry, resolveUserProfile } from '../../src/core/accounts'
 import { parseScenario } from '../../src/core/matching';
 import { parseStoredIngredient, parseStoredRecipe } from '../../src/core/catalog';
 import { parseStoredUnitInfo } from '../../src/core/units';
-import { parseStoredIngredientUnit, parseStoredUnitAlias, parseStoredUnitDimension } from '../../src/core/units';
+import { parseStoredIngredientUnit, parseStoredUnitDimension } from '../../src/core/units';
 import { parseStoredLanguageRegistryDoc, parseStoredTranslationDoc } from '../../src/core/i18n';
 import { parseTeamMember, parseWorkCopy, type ReviewKind } from '../../src/core/review';
 import type { ParseDoc } from './types';
@@ -133,15 +133,6 @@ export const COLLECTIONS: Readonly<Record<string, CollectionSpec>> = {
     write: 'publisher',
     pageLimit: 300,
     parse: (r) => parseStoredUnitInfo(r) as Record<string, unknown> | null,
-  },
-  // Unit registry aliases (lot F2-L2-a): several written forms → one unit (C3: one alias
-  // key per unit after normalization). Public read (the engine resolves tokens), publisher write.
-  unit_aliases: {
-    name: 'unit_aliases',
-    read: 'public',
-    write: 'publisher',
-    pageLimit: 300,
-    parse: (r) => parseStoredUnitAlias(r) as Record<string, unknown> | null,
   },
   // The registry's physical dimensions (mass, volume): tiny seeded taxonomy, never a
   // "count" dimension (chef correction). Public read, publisher write.

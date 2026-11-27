@@ -1,8 +1,10 @@
 /**
  * Migration M1 (lot F2-L2-a, chef arbitrage): creation and seeding of the central unit
- * registry. Responsibility EXCLUSIVE of this module: the `unit_dimensions`,
- * `unit_aliases` documents and the registry FIELDS of the `units` documents — nothing
- * else (M2 handles the ingredient references, M3 the stock DLC/DDM removal).
+ * registry. Responsibility EXCLUSIVE of this module: the `unit_dimensions` documents
+ * and the registry FIELDS of the `units` documents — nothing else (M2 handles the
+ * ingredient references, M3 the stock DLC/DDM removal). The persisted `unit_aliases`
+ * collection is REMOVED (chef framework 26/11): M1 no longer creates alias documents —
+ * the legacy alias rows left by the previous M1 runs await the M4 cleanup decision.
  *
  * Seed source: `deriveUnitRegistrySeed()` (core) — a derivation of the code the app
  * already knows (factor tables, built-in options, catalog purchase labels), never
@@ -19,13 +21,7 @@
  */
 
 import type { DataStore } from './types';
-import {
-  deriveUnitRegistrySeed,
-  registryRecordOf,
-  unitIdFromLabel,
-  unitLookupKey,
-  type UnitInfo,
-} from '../../src/core/units';
+import { deriveUnitRegistrySeed, registryRecordOf, unitLookupKey, type UnitInfo } from '../../src/core/units';
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 
@@ -41,7 +37,6 @@ export interface UnitRegistrySeedResult {
   dimensionsCreated: number;
   unitsCreated: number;
   unitsEnriched: number;
-  aliasesCreated: number;
 }
 
 /**
@@ -54,7 +49,6 @@ export async function seedUnitRegistry(store: DataStore): Promise<UnitRegistrySe
     dimensionsCreated: 0,
     unitsCreated: 0,
     unitsEnriched: 0,
-    aliasesCreated: 0,
   };
 
   // 1. Dimensions: created once, never rewritten (the labels may be localized afterwards).
@@ -118,35 +112,6 @@ export async function seedUnitRegistry(store: DataStore): Promise<UnitRegistrySe
       revision: 1,
     });
     result.unitsCreated += 1;
-  }
-
-  // 3. Aliases: created once; an alias id is the slug of the written form, so an existing
-  //    alias (same id or same normalized key) is never duplicated (C3).
-  const existingAliases: Record<string, unknown>[] = [];
-  for (const id of await store.ids('unit_aliases')) {
-    const doc = await store.get('unit_aliases', id);
-    if (doc && doc.deleted !== true) existingAliases.push(doc);
-  }
-  const aliasKeys = new Set<string>();
-  for (const doc of existingAliases) {
-    const shape = doc as Record<string, unknown>;
-    const id = typeof shape.id === 'string' ? shape.id : '';
-    const alias = typeof shape.alias === 'string' ? shape.alias : '';
-    if (id) aliasKeys.add(id);
-    if (alias) aliasKeys.add(unitLookupKey(alias));
-  }
-  for (const alias of seed.aliases) {
-    const id = unitIdFromLabel(alias.alias);
-    if (!id || aliasKeys.has(id) || aliasKeys.has(unitLookupKey(alias.alias))) continue;
-    await store.put('unit_aliases', id, {
-      id,
-      alias: alias.alias,
-      unit_id: alias.unitId,
-      revision: 1,
-    });
-    aliasKeys.add(id);
-    aliasKeys.add(unitLookupKey(alias.alias));
-    result.aliasesCreated += 1;
   }
 
   return result;
