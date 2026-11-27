@@ -103,7 +103,9 @@ const writeRows = async (
   }
 };
 
-/** Sweep of one entity: extraction + convergence + lossless verification. */
+/** Sweep of one entity: extraction + convergence + lossless verification. The collection
+ *  is read ONCE (a per-item full re-read would be quadratic over the real adapter); the
+ *  rows written are tracked in memory — correct in the controlled sweep window. */
 async function sweepEntity<E extends LocalizableEntity>(
   store: DataStore,
   collection: string,
@@ -111,11 +113,27 @@ async function sweepEntity<E extends LocalizableEntity>(
   items: { id: string; source: object }[],
   report: SweepReport
 ): Promise<void> {
+  const storedRows = new Map<string, Record<string, unknown>>();
+  for (const id of await store.ids(collection)) {
+    const doc = await store.get(collection, id);
+    if (doc) storedRows.set(id, doc);
+  }
   for (const { id, source } of items) {
     const rows = extractEntityTranslations(entity, id, source) as unknown as Record<string, unknown>[];
-    await writeRows(store, collection, rows, report);
-    const stored = await readAll(store, collection);
-    const mine = stored.filter((d) => d.entity_id === id);
+    // Convergence (no destroy): identical → skip, diverging → listed for review, missing → write.
+    for (const row of rows) {
+      const rowId = String(row.id);
+      const before = storedRows.get(rowId);
+      if (before) {
+        if (canonical(before) === canonical(row)) report.rowsSkipped++;
+        else report.divergences.push(`${collection}/${rowId}`);
+        continue;
+      }
+      await store.put(collection, rowId, row);
+      storedRows.set(rowId, { ...row });
+      report.rowsWritten++;
+    }
+    const mine = [...storedRows.values()].filter((d) => d.entity_id === id);
     const check = checkEntityTranslations(entity, id, source, mine as never);
     if (!check.ok) {
       report.itemsWithDiffs++;
@@ -165,10 +183,10 @@ export async function sweepTranslations(store: DataStore): Promise<SweepReport> 
       }));
   }
 
-  // 2. Step translations (key = the step's stable id).
+  // 2. Step translations (key = the step's stable id); verified per recipe once the rows
+  //    of ALL recipes are collected (a per-step re-verification would be quadratic).
   const freshRecipes = await readAll(store, 'recipes');
   const stepRows: Record<string, unknown>[] = [];
-  let stepDiffs: string[] = [];
   let untagged = 0;
   for (const raw of freshRecipes) {
     const recipe = raw as unknown as Recipe;
@@ -176,17 +194,22 @@ export async function sweepTranslations(store: DataStore): Promise<SweepReport> 
     const sweep = extractRecipeStepTranslations({ id: recipe.id, steps: recipe.steps });
     stepRows.push(...(sweep.rows as unknown as Record<string, unknown>[]));
     untagged += sweep.untaggedSteps;
-    for (const step of recipe.steps) {
-      const stepId = (step as unknown as Record<string, unknown>).id;
-      if (typeof stepId !== 'string' || stepId.trim() === '') continue;
-      const check = checkRecipeStepTranslations({ id: recipe.id, steps: [step] }, stepRows as never);
-      stepDiffs.push(...check.diffs.map((d) => `${d.where}: ${d.reason}`));
-    }
   }
   report.untaggedSteps = untagged;
   await writeRows(store, 'recipe_step_translations', stepRows, report);
-  report.diffs.push(...stepDiffs);
-  if (stepDiffs.length > 0) report.itemsWithDiffs++;
+  for (const raw of freshRecipes) {
+    const recipe = raw as unknown as Recipe;
+    if (!Array.isArray(recipe.steps)) continue;
+    // The check receives ONLY the rows of the recipe's own steps (one entity instance per
+    // call — the duplicate guard inside is per-instance, not global):
+    const stepIds = recipe.steps.map((s) => (s as unknown as Record<string, unknown>).id);
+    const mine = stepRows.filter((r) => typeof r.entity_id === 'string' && stepIds.includes(r.entity_id));
+    const check = checkRecipeStepTranslations({ id: recipe.id, steps: recipe.steps }, mine as never);
+    if (!check.ok) {
+      report.itemsWithDiffs++;
+      report.diffs.push(...check.diffs.map((d) => `${d.where}: ${d.reason}`));
+    }
+  }
 
   // 3. Recipes themselves (name, description, tip).
   await sweepEntity(

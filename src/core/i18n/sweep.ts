@@ -162,7 +162,10 @@ export function checkRecipeStepTranslations(
   for (const step of recipe.steps) {
     const stepId = (step as Record<string, unknown>).id;
     if (typeof stepId !== 'string' || stepId.trim() === '') continue;
-    diffs.push(...checkEntityTranslations('recipeStep', stepId, step, rows).diffs);
+    // One entity instance per check: ONLY this step's rows (the caller may pass the rows
+    // of several steps — the duplicate guard and the language maps are per-instance).
+    const mine = rows.filter((r) => r.entity_id === stepId);
+    diffs.push(...checkEntityTranslations('recipeStep', stepId, step, mine).diffs);
   }
   return { ok: diffs.length === 0, diffs, untaggedSteps };
 }
