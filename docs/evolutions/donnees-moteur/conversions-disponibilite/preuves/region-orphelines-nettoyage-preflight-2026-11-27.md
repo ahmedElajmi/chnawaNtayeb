@@ -44,11 +44,7 @@ ingrédients, adresses, planning, courses, matching) ne dépend des 164 entités
 - **Round-trip EN MÉMOIRE (fidélité du dump uniquement)** : relecture du dump écrit +
   comparaison JSON des 328 documents et des 164 ids → `roundTripOk: true`. Ce test
   valide que le dump contient bien, à l'identique, les documents d'origine.
-- **Restauration RÉELLE dans l'émulateur : PAS ENCORE TESTÉE** — la réécriture des
-  documents depuis le dump (avec la seule différence attendue : la révision de
-  stockage) reste à exécuter et à vérifier, soit pendant la campagne (à son GO, comme
-  pour `unit_aliases`), soit dans un essai séparé avant exécution si le chef le
-  demande.
+- **Restauration RÉELLE dans l'émulateur : TESTÉE (27/11, essai isolé)** — voir § 4 bis.
 
 ## 5. Protections hors périmètre (garanties prévues — campagne NON lancée)
 
@@ -94,3 +90,39 @@ restauration. Ce contrôle n'a **pas** encore été exécuté (rien n'a été su
 - Préflight exécuté (lecture seule + écriture du dump/du rapport dans `.vitest/`).
 - **Exécution : NON lancée** — GO du chef requis.
 - Scripts temporaires de préflight supprimés après campagne ; artefacts conservés.
+
+## 4 bis. Essai réel de restauration (27/11, GO du chef — `restore-trial.json`)
+
+**Espace** : projet d'émulation **isolé** `demo-chnawa-region-restore-trial` (créé
+vide, garde « non vide = arrêt ») ; l'espace `demo-chnawa-i18n-sweep` n'est **pas
+touché**. Protocole : les autres collections sont copiées de l'espace de référence
+(countries, recipes, ingredients, traductions, catégories, `migration_region_ids`),
+les 328 documents du dump sont écrits **comme marqueurs de suppression** (simulation
+de l'état post-campagne), puis la restauration réécrit chaque document du dump
+verbatim. Vérifications :
+
+| Contrôle | Résultat |
+|---|---|
+| Documents restaurés et relus | **328 / 328** |
+| Identifiants couverts | **164 / 164** |
+| Fidélité du contenu | **328 différences de `revision` UNIQUEMENT** (révision technique attendue, exclus), **0 divergence réelle** |
+| Autres collections | byte-stable : countries, recipes, ingredients, recipe/ingredient_translations, migration_region_ids, catégories — **8/8 `true`** |
+| Espace de référence | intact (aucune écriture) |
+
+Le script d'essai (temporaire) a été supprimé après campagne ; la preuve reste dans
+`restore-trial.json`.
+
+## 8 bis. Périmètre technique exact (clarification pour arbitrage)
+
+- **Les 164 « entités » ne sont pas des documents** : il n'existe aucune collection de
+  régions. Une entité = un identifiant `entity_id` porté par des lignes de
+  traduction de `region_translations` (les noms structurés vivent intégrés dans
+  `countries.{regions}` — intacts et hors périmètre) et une entrée dans l'artefact
+  `migration_region_ids` (**conservé**, jamais supprimé).
+- **Marqueurs de suppression** : les **328 documents** `region_translations` de
+  `TRA_<id>-fr` / `TRA_<id>-ar` pour les 164 identifiants — eux seuls.
+- **Purge physique** : ces mêmes **328 documents**, en étape adaptateur séparée après
+  les marqueurs. Aucun autre document n'est marqué ni purgé ; les 10 ids IT/ML et
+  leurs lignes restent intacts.
+- `migration_region_ids` : artefact de correspondance **non modifié** (conservé pour
+  la traçabilité).
