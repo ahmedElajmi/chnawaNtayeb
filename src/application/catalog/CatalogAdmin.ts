@@ -1,6 +1,6 @@
 import { backupImportWithinBound, createBackup, parseBackup } from '@/core/backup';
 import { initialIngredients, initialRecipes, type Ingredient, type Recipe } from '@/core/catalog';
-import { unitIdFromLabel, type UnitInfo } from '@/core/units';
+import { unitIdFromLabel, type TargetUnit, type UnitInfo } from '@/core/units';
 import { DEFAULT_WEEKLY_PLAN, migrateDayPlan, type DayPlan } from '@/core/planning';
 import type { IdFactory } from '@/core/shared';
 import type { BackupImportResult, CatalogInitStats, SharedCollectionWriter, WriteResult } from '../ports';
@@ -26,7 +26,7 @@ export class CatalogAdmin {
     private readonly catalog: CatalogStore,
     private readonly recipesCloud: SharedCollectionWriter<Recipe>,
     private readonly ingredientsCloud: SharedCollectionWriter<Ingredient>,
-    private readonly unitsCloud: SharedCollectionWriter<UnitInfo>,
+    private readonly unitsCloud: SharedCollectionWriter<TargetUnit>,
     private readonly kitchen: KitchenStore,
     private readonly deps: CatalogAdminDeps
   ) {
@@ -48,9 +48,12 @@ export class CatalogAdmin {
     return this.ingredientsCloud.put(ingredient);
   }
 
+  // The unit editor still writes the legacy form (its backoffice switch is a DISTINCT
+  // increment): such a document is invisible to the strict target-form reading until its
+  // space is migrated — the known, documented consequence of the space-by-space switch.
   saveUnit(unit: UnitInfo): Promise<WriteResult> {
-    this.catalog.units.putLocal(unit);
-    return this.unitsCloud.put(unit);
+    this.catalog.units.putLocal(unit as unknown as TargetUnit);
+    return this.unitsCloud.put(unit as unknown as TargetUnit);
   }
 
   deleteUnit(unitId: string): Promise<WriteResult> {

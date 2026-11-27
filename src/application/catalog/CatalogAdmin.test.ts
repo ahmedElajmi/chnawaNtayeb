@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseStoredIngredients, parseStoredRecipes, type Ingredient, type Recipe } from '@/core/catalog';
-import { parseStoredUnitInfos, type UnitInfo } from '@/core/units';
+import { parseStoredTargetUnits, type TargetUnit } from '@/core/units';
 import { createBackup, BACKUP_IMPORT_MAX_CHARS } from '@/core/backup';
 import type { Versioned } from '@/core/sync';
 import { initialRecipes } from '@/core/catalog';
@@ -37,7 +37,7 @@ function makeKitchen() {
 function setup() {
   const sharedRecipes = createMemorySharedCollection<Recipe>();
   const sharedIngredients = createMemorySharedCollection<Ingredient>();
-  const sharedUnits = createMemorySharedCollection<UnitInfo>();
+  const sharedUnits = createMemorySharedCollection<TargetUnit>();
   const synced = <T extends Versioned>(
     shared: ReturnType<typeof createMemorySharedCollection<T>>,
     read: (raw: readonly unknown[]) => T[]
@@ -53,7 +53,7 @@ function setup() {
   const catalog = new CatalogStore(
     synced(sharedRecipes, parseStoredRecipes),
     synced(sharedIngredients, parseStoredIngredients),
-    synced(sharedUnits, parseStoredUnitInfos)
+    synced(sharedUnits, parseStoredTargetUnits)
   );
   catalog.start();
   const kitchen = makeKitchen();

@@ -20,7 +20,7 @@
  * never repaired.
  */
 
-import { UNIT_ID_PATTERN, unitLookupKey } from './info';
+import { UNIT_ID_PATTERN, unitLookupKey, type UnitInfo, type UnitKind } from './info';
 import { TARGET_DIMENSION_CODES, type TargetDimensionCode } from './unitCorrespondence';
 
 /** Functional code of a unit or dimension: uppercase English, digits and underscores. */
@@ -55,10 +55,12 @@ export interface TargetRegistry {
 
 const isBlank = (v: unknown) => typeof v !== 'string' || v.trim() === '';
 
-/** Parses one stored dimension; null = rejected (malformed is never repaired). */
+/** Parses one stored dimension; null = rejected (malformed is never repaired).
+ *  Deletion markers are left out (like every shared-collection reader). */
 export function parseStoredTargetDimension(raw: unknown): TargetDimension | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
+  if (r.deleted === true) return null;
   if (isBlank(r.id) || !UNIT_ID_PATTERN.test(String(r.id))) return null;
   const code = r.code;
   if (code !== 'MASS' && code !== 'VOLUME') return null;
@@ -75,9 +77,12 @@ export function parseStoredTargetDimension(raw: unknown): TargetDimension | null
 }
 
 /** Parses one stored unit; null = rejected (malformed is never repaired). */
+/** Parses one stored unit; null = rejected (malformed is never repaired). Deletion
+ *  markers are left out (like every shared-collection reader). */
 export function parseStoredTargetUnit(raw: unknown): TargetUnit | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as Record<string, unknown>;
+  if (r.deleted === true) return null;
   if (isBlank(r.id) || !UNIT_ID_PATTERN.test(String(r.id))) return null;
   if (typeof r.code !== 'string' || !TARGET_CODE_PATTERN.test(r.code)) return null;
   const symbol = r.symbol;
@@ -173,4 +178,40 @@ export function baseTokensOf(unit: TargetUnit): string[] {
   const tokens = [unit.id, unitLookupKey(unit.id), unit.code, unitLookupKey(unit.code)];
   if (unit.symbol) tokens.push(unit.symbol, unitLookupKey(unit.symbol));
   return [...new Set(tokens)];
+}
+
+/** Array readers for the shared collections: malformed documents are left out
+ *  (validation, never repair). */
+export const parseStoredTargetUnits = (list: readonly unknown[]): TargetUnit[] =>
+  list.flatMap((raw) => {
+    const parsed = parseStoredTargetUnit(raw);
+    return parsed ? [parsed] : [];
+  });
+
+export const parseStoredTargetDimensions = (list: readonly unknown[]): TargetDimension[] =>
+  list.flatMap((raw) => {
+    const parsed = parseStoredTargetDimension(raw);
+    return parsed ? [parsed] : [];
+  });
+
+/**
+ * Runtime reading view of one target unit (the application store composes it with the
+ * global i18n engine): kind derived from the dimension code (MASS→mass, VOLUME→volume,
+ * no dimension → count — never a persisted kind); the factor travels unchanged; the
+ * LABEL is EMPTY — the name comes from the i18n engine, never from a legacy field.
+ */
+export function targetUnitRuntime(unit: TargetUnit, dimension: TargetDimension | undefined): UnitInfo {
+  const code = dimension?.code;
+  const kind: UnitKind = code === 'MASS' ? 'mass' : code === 'VOLUME' ? 'volume' : 'count';
+  return {
+    id: unit.id,
+    label: '',
+    kind,
+    description_fr: '',
+    description_derja: '',
+    description_ar: '',
+    ...(code ? { dimension: code === 'MASS' ? 'mass' : 'volume' } : {}),
+    ...(typeof unit.base_factor === 'number' ? { factor_to_base: unit.base_factor } : {}),
+    active: unit.is_active !== false,
+  };
 }

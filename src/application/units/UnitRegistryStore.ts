@@ -1,17 +1,19 @@
 import {
   BUILTIN_UNIT_OPTIONS,
+  createMemoryRegistry,
+  deriveUnitRegistrySeed,
   registryRecordOf,
   unitLookupKey,
   unitOptionsFromInfos,
   type IngredientUnitDoc,
   type RegistryUnitLookup,
-  type UnitDimension,
-  type UnitDimensionDoc,
+  type TargetDimension,
+  type TargetUnit,
   type UnitInfo,
   type UnitKind,
+  targetUnitRuntime,
 } from '@/core/units';
-import { pickLocalized, localizedField, type Language } from '@/core/shared';
-import { deriveUnitRegistrySeed, createMemoryRegistry } from '@/core/units';
+import type { Language } from '@/core/shared';
 import type { SyncedCollectionStore } from '@/application/sync/SyncedCollectionStore';
 import type { I18nStore } from '@/application/i18n/I18nStore';
 import { Store } from '@/application/store';
@@ -21,25 +23,29 @@ import { Store } from '@/application/store';
  * Option A): composes `units`, `unit_dimensions`, `ingredient_units` and the global i18n
  * engine into ONE place — the screens never resolve the unit names themselves.
  *
+ * STRICT reading switch (chef decision 27/11, after the validated M4 migration of the
+ * space): the units and dimensions documents are read in the TARGET form only
+ * (`TargetUnit` / `TargetDimension`); a legacy document is invisible until its space is
+ * migrated (no silent fallback, no permanent dual read — the legacy fields of a
+ * pre-migration document are readable until the switch of ITS space, per space).
+ *
  * Exposed, directly consumable by the components:
  * - the unit list, the dimensions and the per-ingredient configurations (live);
  * - the NAME and the DESCRIPTION of a unit, resolved through the global i18n engine
- *   (shared fallback chain `derja_ar → ar → derja → fr`); until a space is migrated to
- *   the target model, the persisted legacy fields of the document ARE the pre-migration
- *   data (the strict switch removes their reading — chef decision: strict switch after
- *   migration, never a dual read);
- * - the options offered while a quantity is typed (registry, or the built-in units while
- *   the registry is empty);
+ *   (shared fallback chain `derja_ar → ar → derja → fr`); a value matching nothing is
+ *   shown verbatim (never invented) — no legacy-field fallback;
+ * - the options offered while a quantity is typed (localized names of the active units,
+ *   or the built-in units while the registry is empty);
  * - the live `RegistryUnitLookup` of the conversion service (CT-A3): seed merged with
- *   the live definitions (the seed part is derived once, nothing persisted);
+ *   the live target definitions (the seed part is derived once, nothing persisted);
  * - the loading state of every source (one flag, no partial mixing).
  */
 
 export interface UnitRegistryState {
-  /** The unit documents, live (backoffice-managed registry). */
-  units: UnitInfo[];
-  /** The registry dimensions (mass, volume). */
-  dimensions: UnitDimensionDoc[];
+  /** The unit documents in the target form, live (backoffice-managed registry). */
+  units: TargetUnit[];
+  /** The registry dimensions in the target form (mass, volume). */
+  dimensions: TargetDimension[];
   /** The per-ingredient unit configurations (CT-A1). */
   ingredientUnits: IngredientUnitDoc[];
   /** True once every source collection has been read from the device cache. */
@@ -49,8 +55,8 @@ export interface UnitRegistryState {
 }
 
 export interface UnitRegistryDeps {
-  units: SyncedCollectionStore<UnitInfo>;
-  dimensions: SyncedCollectionStore<UnitDimensionDoc>;
+  units: SyncedCollectionStore<TargetUnit>;
+  dimensions: SyncedCollectionStore<TargetDimension>;
   ingredientUnits: SyncedCollectionStore<IngredientUnitDoc>;
   /** The global i18n engine (unit names and descriptions by entity id). */
   i18n: I18nStore;
@@ -58,12 +64,14 @@ export interface UnitRegistryDeps {
 
 export class UnitRegistryStore extends Store<UnitRegistryState> {
   private lookupCache: RegistryUnitLookup | null = null;
+  private runtimeCache: UnitInfo[] | null = null;
 
   constructor(private readonly deps: UnitRegistryDeps) {
     super(UnitRegistryStore.combine(deps));
     for (const source of [deps.units, deps.dimensions, deps.ingredientUnits])
       source.subscribe(() => {
         this.lookupCache = null;
+        this.runtimeCache = null;
         this.setState(UnitRegistryStore.combine(deps));
       });
   }
@@ -101,45 +109,80 @@ export class UnitRegistryStore extends Store<UnitRegistryState> {
     this.deps.ingredientUnits.refreshAll();
   }
 
-  /** The unit document matching an id OR a written label (lookup key). */
-  unitOf(unit: string): UnitInfo | undefined {
+  /** The dimension document of one physical dimension id. */
+  dimensionOf(dimension: string): TargetDimension | undefined {
+    return this.getState().dimensions.find((d) => d.id === dimension);
+  }
+
+  /** Runtime reading views of the active units (memoized; invalidated by the collection
+   *  subscription): kind and factor from the target form, names left to the i18n engine
+   *  (never a legacy field). */
+  runtimeViews(): UnitInfo[] {
+    if (!this.runtimeCache) {
+      const { units, dimensions } = this.getState();
+      this.runtimeCache = units
+        .filter((u) => u.is_active !== false)
+        .map((u) =>
+          targetUnitRuntime(
+            u,
+            dimensions.find((d) => d.id === u.dimension_id)
+          )
+        );
+    }
+    return this.runtimeCache;
+  }
+
+  /** The unit matching an id, a code, a symbol, or any of its localized names (the names
+   *  come from the global i18n engine — the written forms resolve everywhere). */
+  unitOf(unit: string): TargetUnit | undefined {
     const key = unitLookupKey(unit);
-    return this.getState().units.find((u) => u.id === unit || unitLookupKey(u.label) === key);
+    const { units } = this.getState();
+    const direct = units.find(
+      (u) =>
+        unitLookupKey(u.id) === key ||
+        unitLookupKey(u.code) === key ||
+        (u.symbol !== undefined && u.symbol !== null && unitLookupKey(u.symbol) === key)
+    );
+    if (direct) return direct;
+    return units.find((u) => {
+      const languages = ['fr', 'derja', 'ar', 'derja_ar'] as const;
+      return languages.some((language) => unitLookupKey(this.deps.i18n.textsOf('unit', u.id, language).name) === key);
+    });
   }
 
   /**
-   * The NAME of a unit, resolved through the global i18n engine (shared fallback chain);
-   * until the space is migrated, the document's persisted label stands when no row exists.
-   * A value matching nothing is shown verbatim (never invented).
+   * The NAME of a unit, resolved through the global i18n engine (shared fallback chain).
+   * A value matching nothing is shown verbatim (never invented) — no legacy fallback.
    */
   unitName(unit: string, language: Language): string {
     const info = this.unitOf(unit);
     if (!info) return unit;
-    const localized = this.deps.i18n.textsOf('unit', info.id, language).name;
-    return localized || info.label || unit;
+    return this.deps.i18n.textsOf('unit', info.id, language).name || unit;
   }
 
   /**
    * The DESCRIPTION configured for a unit ('' when none — the front office shows the bare
-   * unit, no default text exists in the code), resolved through the global i18n engine;
-   * the document's persisted fields stand until the space is migrated (pre-migration data).
+   * unit, no default text exists in the code), resolved through the global i18n engine —
+   * no legacy-field fallback.
    */
   unitDescription(unit: string, language: Language): string {
     const info = this.unitOf(unit);
     if (!info) return '';
-    const localized = this.deps.i18n.textsOf('unit', info.id, language).description;
-    if (localized) return localized;
-    return pickLocalized(language, localizedField(info, 'description')) || '';
+    return this.deps.i18n.textsOf('unit', info.id, language).description || '';
   }
 
-  /** The labels offered while a quantity is typed, with their kind: the registry managed
-   *  in the backoffice, or the common built-in units while the registry is still empty. */
-  unitOptions(): Array<{ label: string; kind: UnitKind }> {
-    const { units } = this.getState();
-    return units.length ? unitOptionsFromInfos(units) : BUILTIN_UNIT_OPTIONS;
+  /** The labels offered while a quantity is typed, with their kind: the localized names of
+   *  the active units (i18n), or the common built-in units while the registry is empty. */
+  unitOptions(language: Language): Array<{ label: string; kind: UnitKind }> {
+    const views = this.runtimeViews().map((view) => ({
+      ...view,
+      label: this.deps.i18n.textsOf('unit', view.id, language).name || view.id,
+    }));
+    const options = unitOptionsFromInfos(views);
+    return options.length ? options : BUILTIN_UNIT_OPTIONS;
   }
 
-  /** The description of a unit matched by label or id, ignoring case and spacing. */
+  /** The description of a unit matched by id, code, symbol or name, ignoring case and spacing. */
   descriptionOf(unit: string, language: Language): string | undefined {
     const description = this.unitDescription(unit, language);
     return description || undefined;
@@ -147,33 +190,30 @@ export class UnitRegistryStore extends Store<UnitRegistryState> {
 
   /**
    * The live `RegistryUnitLookup` of the conversion service (CT-A3): the seed (the code's
-   * own tables, derived once) merged with the live registry — a live definition wins (the
-   * super admin may have refined a factor). Memoized until the collection changes.
+   * own tables, derived once) merged with the live target registry — a live definition
+   * wins (the super admin may have refined a factor). Memoized until the collection
+   * changes.
    */
   registryLookup(): RegistryUnitLookup {
     if (!this.lookupCache) {
       const seed = deriveUnitRegistrySeed();
       const records = new Map<string, ReturnType<typeof registryRecordOf>>();
-      for (const record of [...seed.units.map((entry) => entry.record), ...this.getState().units.map(registryRecordOf)])
+      for (const record of [...seed.units.map((entry) => entry.record), ...this.runtimeViews().map(registryRecordOf)])
         records.set(record.id, record);
       this.lookupCache = createMemoryRegistry([...records.values()], seed.aliases);
     }
     return this.lookupCache;
   }
 
-  /** The dimension document of one physical dimension id ('mass', 'volume'). */
-  dimensionOf(dimension: UnitDimension): UnitDimensionDoc | undefined {
-    return this.getState().dimensions.find((d) => d.id === dimension);
-  }
-
-  /** The label of a dimension in the requested language (document fields, pre-migration). */
-  dimensionLabel(dimension: UnitDimension, language: Language): string {
-    const doc = this.dimensionOf(dimension);
-    if (!doc) return '';
-    return pickLocalized(language, localizedField(doc, 'label')) || '';
-  }
-
   /** The per-ingredient unit configurations of ONE ingredient (CT-A1 reading). */
+  /** The runtime reading view of ONE target unit (editor interim view until the unit
+   *  editor's own switch — a DISTINCT increment): kind and factor from the target form,
+   *  the label resolved from the global i18n engine (never a legacy field). */
+  runtimeViewOf(unit: TargetUnit): UnitInfo {
+    const view = targetUnitRuntime(unit, this.dimensionOf(unit.dimension_id ?? ''));
+    return { ...view, label: this.deps.i18n.textsOf('unit', unit.id, 'fr').name || unit.code };
+  }
+
   ingredientUnitsOf(ingredientId: string): IngredientUnitDoc[] {
     return this.getState().ingredientUnits.filter((row) => row.ingredient_id === ingredientId && row.deleted !== true);
   }

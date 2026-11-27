@@ -205,8 +205,12 @@ function UnitEditorModal({ unit, units, onSave, onClose }: UnitEditorModalProps)
  * a unit is shown. Shown at the bottom of the Ingredients area.
  */
 export function UnitsSection() {
-  const { catalogAdmin } = useContainer();
-  const { units: list } = useCatalog();
+  const { catalogAdmin, unitRegistry } = useContainer();
+  const { units: targets } = useCatalog();
+  // The unit editor's own switch to the target form is a DISTINCT increment: until then
+  // the section reads the target documents through their runtime views (names resolved
+  // by the dedicated registry store) — the legacy editor form is kept for the saving path.
+  const list = targets.map((u) => unitRegistry.runtimeViewOf(u)) as unknown as UnitInfo[];
   const b = useBackofficeText();
   const { getLocalized } = useLanguage();
   const notify = useNotify();

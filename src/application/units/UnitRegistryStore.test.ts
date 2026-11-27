@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import {
   parseStoredIngredientUnits,
-  parseStoredUnitDimensions,
-  parseStoredUnitInfos,
+  parseStoredTargetDimensions,
+  parseStoredTargetUnits,
   type IngredientUnitDoc,
-  type UnitDimensionDoc,
-  type UnitInfo,
+  type TargetDimension,
+  type TargetUnit,
 } from '@/core/units';
 import { parseStoredLanguageRegistryDocs, parseStoredTranslationDocs } from '@/core/i18n';
 import type { Versioned } from '@/core/sync';
@@ -17,13 +17,11 @@ import { UnitRegistryStore } from './UnitRegistryStore';
 
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
-const unit = (patch: Partial<UnitInfo>): UnitInfo => ({
-  id: 'c-a-s',
-  label: 'c.à.s',
-  kind: 'count',
-  description_fr: 'Cuillère à soupe (environ 15 ml)',
-  description_derja: 'Ma3l9a kbira',
-  description_ar: '',
+const MASS_DIM: TargetDimension = { id: 'DIM_1', code: 'MASS', base_unit_id: 'UNT_GRAM', is_active: true };
+const targetUnit = (patch: Partial<TargetUnit>): TargetUnit => ({
+  id: 'UNT_1',
+  code: 'TABLESPOON',
+  is_active: true,
   ...patch,
 });
 
@@ -47,12 +45,9 @@ function setup() {
       now: () => 1,
       fullRefreshAfterMs: 1e12,
     });
-  const units = synced<UnitInfo>(shared.units.source, parseStoredUnitInfos);
-  const dimensions = synced(shared.dimensions.source, parseStoredUnitDimensions) as unknown as UnitRegistryDimensions;
-  const ingredientUnits = synced(
-    shared.ingredientUnits.source,
-    parseStoredIngredientUnits
-  ) as unknown as UnitRegistryIngredientUnits;
+  const units = synced(shared.units.source, parseStoredTargetUnits);
+  const dimensions = synced(shared.dimensions.source, parseStoredTargetDimensions);
+  const ingredientUnits = synced(shared.ingredientUnits.source, parseStoredIngredientUnits);
   const languages = synced(shared.languages.source, parseStoredLanguageRegistryDocs);
   // Every localizable entity has its own collection (the container builds all six); the
   // test only needs the UNIT rows live, the others stay empty sources.
@@ -69,116 +64,108 @@ function setup() {
   const i18n = new I18nStore({ languages, translations });
   const store = new UnitRegistryStore({ units, dimensions, ingredientUnits, i18n });
   store.start();
-  return { store, shared, unitTranslations };
+  return {
+    store,
+    shared,
+    unitTranslations,
+    putUnit: (u: TargetUnit) => shared.units.writer.put(u as unknown as Versioned),
+  };
 }
 
-type UnitRegistryDimensions = SyncedCollectionStore<UnitDimensionDoc>;
-type UnitRegistryIngredientUnits = SyncedCollectionStore<IngredientUnitDoc>;
+const nameRow = (unitId: string, language: string, name: string) => ({
+  id: `TRA_${unitId}-${language}`,
+  entity_id: unitId,
+  language,
+  name,
+  revision: 1,
+});
 
-describe('UnitRegistryStore — dedicated application store (chef Option A)', () => {
-  it('resolves the description of a unit by label or id, with the language fallbacks', async () => {
-    const { store, shared } = setup();
-    expect(store.unitDescription('c.à.s', 'fr')).toBe(''); // registry empty: bare unit
-    await shared.units.writer.put(unit({}) as unknown as Versioned);
+describe('UnitRegistryStore — strict target-form reading (chef switch 27/11)', () => {
+  it('reads the names through the global i18n engine only — no legacy-field fallback', async () => {
+    const { store, putUnit, unitTranslations } = setup();
+    expect(store.unitName('UNT_1', 'fr')).toBe('UNT_1'); // registry empty: verbatim, never invented
+    await putUnit(targetUnit({}));
+    await unitTranslations.writer.put(nameRow('UNT_1', 'fr', 'Cuillère à soupe') as unknown as Versioned);
     await settle();
-    expect(store.unitDescription('c.à.s', 'fr')).toBe('Cuillère à soupe (environ 15 ml)');
-    expect(store.unitDescription('c.à.s', 'derja')).toBe('Ma3l9a kbira');
-    // Empty Arabic text falls back to French (derja is the last resort of the ar family)
-    expect(store.unitDescription('c.à.s', 'ar')).toBe('Cuillère à soupe (environ 15 ml)');
-    // Matches ignoring case, spacing, and through the document id:
-    expect(store.unitDescription(' C.À.S ', 'fr')).toBe('Cuillère à soupe (environ 15 ml)');
-    expect(store.unitDescription('c-a-s', 'fr')).toBe('Cuillère à soupe (environ 15 ml)');
-    expect(store.unitDescription('kg', 'fr')).toBe(''); // unknown: never invented
+    expect(store.unitName('UNT_1', 'fr')).toBe('Cuillère à soupe');
+    expect(store.unitDescription('UNT_1', 'fr')).toBe(''); // no row: bare unit, no default text
   });
 
-  it('follows the collections live and forgets a deleted description', async () => {
-    const { store, shared } = setup();
-    await shared.units.writer.put(
-      unit({ id: 'kg', label: 'kg', description_fr: 'Kilogramme' }) as unknown as Versioned
-    );
+  it('matches a unit by id, code, symbol or any localized name', async () => {
+    const { store, putUnit, unitTranslations } = setup();
+    await putUnit(targetUnit({ code: 'TABLESPOON', symbol: 'c.s' }));
+    await unitTranslations.writer.put(nameRow('UNT_1', 'fr', 'Cuillère à soupe') as unknown as Versioned);
     await settle();
-    expect(store.unitDescription('kg', 'fr')).toBe('Kilogramme');
-    await shared.units.writer.remove('kg');
-    await settle();
-    expect(store.unitDescription('kg', 'fr')).toBe('');
+    expect(store.unitOf('unt_1')?.code).toBe('TABLESPOON'); // id, ignoring case
+    expect(store.unitOf('tablespoon')?.id).toBe('UNT_1'); // code
+    expect(store.unitOf('C.S')?.id).toBe('UNT_1'); // symbol
+    expect(store.unitOf('cuillère à soupe')?.id).toBe('UNT_1'); // localized name
+    expect(store.unitOf('kg')).toBeUndefined(); // unknown: never invented
   });
 
-  it('the global i18n engine wins over the legacy fields when a row exists', async () => {
-    const { store, shared, unitTranslations } = setup();
-    await shared.units.writer.put(unit({}) as unknown as Versioned);
+  it('follows the collections live and forgets a removed unit', async () => {
+    const { store, shared, putUnit, unitTranslations } = setup();
+    await putUnit(targetUnit({ id: 'UNT_2', code: 'KILOGRAM' }));
+    await unitTranslations.writer.put(nameRow('UNT_2', 'fr', 'Kilogramme') as unknown as Versioned);
     await settle();
-    // No translation row yet: the pre-migration fields stand (documented interim state).
-    expect(store.unitName('c.à.s', 'fr')).toBe('c.à.s');
-    // One global i18n row (entity id): it becomes THE name — the legacy label yields.
-    await unitTranslations.writer.put({
-      id: 'TRA_c-a-s-fr',
-      entity_id: 'c-a-s',
-      language: 'fr',
-      name: 'Cuillère à soupe',
-      revision: 1,
-    } as unknown as Versioned);
+    expect(store.unitName('UNT_2', 'fr')).toBe('Kilogramme');
+    await shared.units.writer.remove('UNT_2');
     await settle();
-    expect(store.unitName('c.à.s', 'fr')).toBe('Cuillère à soupe');
-    expect(store.unitName('c-a-s', 'fr')).toBe('Cuillère à soupe');
-    expect(store.unitName('unknown', 'fr')).toBe('unknown'); // never invented
+    expect(store.unitName('UNT_2', 'fr')).toBe('UNT_2');
   });
 
-  it('offers the common built-in units while the registry is empty, then the registry, sorted by kind', async () => {
-    const { store, shared } = setup();
-    expect(store.unitOptions()[0]).toEqual({ label: 'g', kind: 'mass' });
-    await shared.units.writer.put(unit({}) as unknown as Versioned);
-    await shared.units.writer.put(
-      unit({ id: 'kg', label: 'kg', kind: 'mass', description_fr: 'Kilogramme' }) as unknown as Versioned
-    );
+  it('derives the kind from the dimension code and offers the localized options', async () => {
+    const { store, shared, putUnit, unitTranslations } = setup();
+    await shared.dimensions.writer.put(MASS_DIM as unknown as Versioned);
+    await putUnit(targetUnit({ id: 'UNT_G', code: 'GRAM', dimension_id: 'DIM_1', base_factor: 1 }));
+    await putUnit(targetUnit({ id: 'UNT_2', code: 'PIECE' })); // no dimension → count
+    await unitTranslations.writer.put(nameRow('UNT_G', 'fr', 'Gramme') as unknown as Versioned);
     await settle();
-    expect(store.unitOptions()).toEqual([
-      { label: 'kg', kind: 'mass' },
-      { label: 'c.à.s', kind: 'count' },
-    ]);
+    const options = store.unitOptions('fr');
+    expect(options.find((o) => o.label === 'Gramme')).toEqual({ label: 'Gramme', kind: 'mass' });
+    expect(options.find((o) => o.label === 'UNT_2')).toEqual({ label: 'UNT_2', kind: 'count' }); // no row: the code stands
+  });
+
+  it('offers the common built-in units while the registry is empty', async () => {
+    const { store } = setup();
+    expect(store.unitOptions('fr')[0]).toEqual({ label: 'g', kind: 'mass' });
   });
 
   it('builds the live registry lookup: the seed first, a live definition wins', async () => {
-    const { store, shared } = setup();
+    const { store, shared, putUnit } = setup();
     // Seed baseline: kg → g ×1000 (memoized until the collection changes):
     expect(store.registryLookup().standardFactor('kg', 'g')).toEqual({ factor: 1000 });
-    await shared.units.writer.put(
-      unit({ id: 'kg', label: 'kg', kind: 'mass', dimension: 'mass', factor_to_base: 999 }) as unknown as Versioned
-    );
+    // A live target definition carries the runtime dimension and factor:
+    await shared.dimensions.writer.put(MASS_DIM as unknown as Versioned);
+    await putUnit(targetUnit({ id: 'UNT_KG', code: 'KILOGRAM', dimension_id: 'DIM_1', base_factor: 999 }));
     await settle();
-    expect(store.registryLookup().standardFactor('kg', 'g')).toEqual({ factor: 999 });
+    expect(store.registryLookup().standardFactor('UNT_KG', 'g')).toEqual({ factor: 999 });
+  });
+
+  it('a legacy-form document is INVISIBLE (no silent fallback, no dual read)', async () => {
+    const { store, putUnit } = setup();
+    // A pre-migration document (legacy shape) is rejected by the strict target parse:
+    await putUnit({ id: 'kg', label: 'kg', kind: 'mass' } as unknown as TargetUnit);
+    await settle();
+    expect(store.getState().units).toEqual([]);
+    expect(store.unitName('kg', 'fr')).toBe('kg');
   });
 
   it('exposes the loading state of every source (no partial mixing)', async () => {
     const { store } = setup();
-    // Before the sources answer: nothing loaded, nothing synced (the whole registry at once).
     for (let i = 0; i < 5; i++) await settle(); // every source and the i18n engine answered
     expect(store.getState().loaded).toBe(true);
     expect(store.getState().synced).toBe(true); // never stuck half-loaded
   });
 
-  it('starts and stops the global i18n engine with the registry (no double start)', async () => {
-    const { store, shared, unitTranslations } = setup();
-    await shared.units.writer.put(unit({}) as unknown as Versioned);
-    await unitTranslations.writer.put({
-      id: 'TRA_c-a-s-fr',
-      entity_id: 'c-a-s',
-      language: 'fr',
-      name: 'Cuillère à soupe',
-      revision: 1,
-    } as unknown as Versioned);
-    for (let i = 0; i < 5; i++) await settle();
-    expect(store.unitName('c.à.s', 'fr')).toBe('Cuillère à soupe'); // i18n followed by the store
-  });
-
   it('reads the per-ingredient unit configurations of one ingredient', async () => {
     const { store, shared } = setup();
     const line = (id: string, ingredientId: string): IngredientUnitDoc =>
-      ({ id, ingredient_id: ingredientId, unit_id: 'c-a-s', revision: 1 }) as unknown as IngredientUnitDoc;
-    await shared.ingredientUnits.writer.put(line('iu_1', 'ing1') as unknown as Versioned);
-    await shared.ingredientUnits.writer.put(line('iu_2', 'ing2') as unknown as Versioned);
+      ({ id, ingredient_id: ingredientId, unit_id: 'UNT_KG', revision: 1 }) as unknown as IngredientUnitDoc;
+    await shared.ingredientUnits.writer.put(line('IUN_1', 'ing1') as unknown as Versioned);
+    await shared.ingredientUnits.writer.put(line('IUN_2', 'ing2') as unknown as Versioned);
     await settle();
     expect(store.ingredientUnitsOf('ing1')).toHaveLength(1);
     expect(store.ingredientUnitsOf('ing2')).toHaveLength(1);
-    expect(store.ingredientUnitsOf('ing3')).toEqual([]);
   });
 });

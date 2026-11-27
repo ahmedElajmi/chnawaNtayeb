@@ -24,7 +24,7 @@ import {
 } from '@/core/catalog';
 import { createId } from '@/core/shared';
 import { BUILT_IN_CATEGORIES, parseStoredCategories, type CategoryKind, type ContentCategory } from '@/core/categories';
-import { parseStoredUnitInfos, type UnitInfo } from '@/core/units';
+import { type TargetUnit } from '@/core/units';
 import {
   parseStoredLanguageRegistryDocs,
   parseStoredTranslationDocs,
@@ -36,9 +36,10 @@ import { I18nStore, type TranslationCollections } from '@/application/i18n/I18nS
 import { UnitRegistryStore } from '@/application/units/UnitRegistryStore';
 import {
   parseStoredIngredientUnits,
-  parseStoredUnitDimensions,
+  parseStoredTargetDimensions,
+  parseStoredTargetUnits,
   type IngredientUnitDoc,
-  type UnitDimensionDoc,
+  type TargetDimension,
 } from '@/core/units';
 import { initialCountries, parseStoredCountries, type CountryRecord } from '@/core/accounts';
 import { localMatchingSettingsCache } from '@/infrastructure/local/localMatchingSettingsCache';
@@ -97,8 +98,12 @@ export function createContainer() {
   });
   const recipesCloud = createHttpSharedCollection<Recipe>('recipes');
   const ingredientsCloud = createHttpSharedCollection<Ingredient>('ingredients');
-  const unitsCloud = createHttpSharedCollection<UnitInfo>('units');
-  const unitDimensionsCloud = createHttpSharedCollection<UnitDimensionDoc>('unit_dimensions');
+  // STRICT target-form reading switch (chef decision 27/11, after the validated M4
+  // migration of the space): the units and dimensions documents are parsed in the target
+  // form only — a legacy document is invisible until its space is migrated (no silent
+  // fallback, no permanent dual read).
+  const unitsCloud = createHttpSharedCollection<TargetUnit>('units');
+  const unitDimensionsCloud = createHttpSharedCollection<TargetDimension>('unit_dimensions');
   const ingredientUnitsCloud = createHttpSharedCollection<IngredientUnitDoc>('ingredient_units');
   const countriesCloud = createHttpSharedCollection<CountryRecord>('countries');
   const recipes = new SyncedCollectionStore<Recipe>({
@@ -118,11 +123,11 @@ export function createContainer() {
     now,
     fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
   });
-  // Unit descriptions: public, followed like the catalog; edited by an account allowed to publish
-  const units = new SyncedCollectionStore<UnitInfo>({
+  // Unit registry: public, followed like the catalog; edited by an account allowed to publish
+  const units = new SyncedCollectionStore<TargetUnit>({
     source: unitsCloud.source,
-    cache: createIndexedDbCollectionCache<UnitInfo>('units'),
-    read: parseStoredUnitInfos,
+    cache: createIndexedDbCollectionCache<TargetUnit>('units'),
+    read: parseStoredTargetUnits,
     builtIn: () => [],
     now,
     fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
@@ -134,10 +139,10 @@ export function createContainer() {
   // read by the conversion service (CT-A3) and the availability analysis (F2-L2-d).
   // The persisted alias collection is REMOVED (chef framework 26/11): the written forms
   // resolve at runtime through id, code, symbol and the localized names — nothing stored.
-  const unitDimensions = new SyncedCollectionStore<UnitDimensionDoc>({
+  const unitDimensions = new SyncedCollectionStore<TargetDimension>({
     source: unitDimensionsCloud.source,
-    cache: createIndexedDbCollectionCache<UnitDimensionDoc>('unit_dimensions'),
-    read: parseStoredUnitDimensions,
+    cache: createIndexedDbCollectionCache<TargetDimension>('unit_dimensions'),
+    read: parseStoredTargetDimensions,
     builtIn: () => [],
     now,
     fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,

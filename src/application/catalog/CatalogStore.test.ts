@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseStoredIngredients, parseStoredRecipes, type Ingredient, type Recipe } from '@/core/catalog';
-import { parseStoredUnitInfos, type UnitInfo } from '@/core/units';
+import { parseStoredTargetUnits, type TargetUnit } from '@/core/units';
 import type { Versioned } from '@/core/sync';
 import { createMemoryCollectionCache } from '@/infrastructure/memory/memoryCollectionCache';
 import { createMemorySharedCollection } from '@/infrastructure/memory/memorySharedCollection';
@@ -12,7 +12,7 @@ const settle = () => new Promise((r) => setTimeout(r, 0));
 function setup() {
   const sharedRecipes = createMemorySharedCollection<Recipe>();
   const sharedIngredients = createMemorySharedCollection<Ingredient>();
-  const sharedUnits = createMemorySharedCollection<UnitInfo>();
+  const sharedUnits = createMemorySharedCollection<TargetUnit>();
   const synced = <T extends Versioned>(
     shared: ReturnType<typeof createMemorySharedCollection<T>>,
     read: (raw: readonly unknown[]) => T[]
@@ -28,7 +28,7 @@ function setup() {
   const store = new CatalogStore(
     synced(sharedRecipes, parseStoredRecipes),
     synced(sharedIngredients, parseStoredIngredients),
-    synced(sharedUnits, parseStoredUnitInfos)
+    synced(sharedUnits, parseStoredTargetUnits)
   );
   store.start();
   return { store, sharedUnits };
@@ -38,14 +38,7 @@ describe('CatalogStore', () => {
   it('exposes the live unit list for the backoffice registry editor', async () => {
     const { store, sharedUnits } = setup();
     expect(store.getState().units).toEqual([]);
-    await sharedUnits.writer.put({
-      id: 'c-a-s',
-      label: 'c.à.s',
-      kind: 'count',
-      description_fr: '',
-      description_derja: '',
-      description_ar: '',
-    });
+    await sharedUnits.writer.put({ id: 'UNT_1', code: 'TABLESPOON', is_active: true });
     await settle();
     expect(store.getState().units).toHaveLength(1);
   });

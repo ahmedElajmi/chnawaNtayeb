@@ -88,7 +88,8 @@ export const useUnitDescription = (unit: string): string => {
 export const useUnitOptions = (): Array<{ label: string; kind: UnitKind }> => {
   const { unitRegistry } = useContainer();
   useStore(unitRegistry);
-  return unitRegistry.unitOptions();
+  const { language } = useLanguage();
+  return unitRegistry.unitOptions(language);
 };
 
 /** The live central-registry lookup (lot F2-L2-c): the shared `units` collection

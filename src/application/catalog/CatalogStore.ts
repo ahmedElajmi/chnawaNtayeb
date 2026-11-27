@@ -1,4 +1,4 @@
-import { type UnitInfo } from '@/core/units';
+import { type TargetUnit } from '@/core/units';
 import type { Ingredient, Recipe } from '@/core/catalog';
 import { Store } from '../store';
 import type { SyncedCollectionStore } from '../sync/SyncedCollectionStore';
@@ -6,8 +6,8 @@ import type { SyncedCollectionStore } from '../sync/SyncedCollectionStore';
 export interface CatalogState {
   recipes: Recipe[];
   ingredients: Ingredient[];
-  /** Unit descriptions managed in the backoffice (units followed like the catalog) */
-  units: UnitInfo[];
+  /** Unit registry documents in the target form (units followed like the catalog) */
+  units: TargetUnit[];
   /** True once the shared catalog has answered (or was found unavailable). */
   remoteChecked: boolean;
 }
@@ -17,7 +17,7 @@ export class CatalogStore extends Store<CatalogState> {
   constructor(
     readonly recipes: SyncedCollectionStore<Recipe>,
     readonly ingredients: SyncedCollectionStore<Ingredient>,
-    readonly units: SyncedCollectionStore<UnitInfo>
+    readonly units: SyncedCollectionStore<TargetUnit>
   ) {
     super(CatalogStore.combine(recipes, ingredients, units));
     const update = () => this.setState(CatalogStore.combine(recipes, ingredients, units));
@@ -29,7 +29,7 @@ export class CatalogStore extends Store<CatalogState> {
   private static combine(
     recipes: SyncedCollectionStore<Recipe>,
     ingredients: SyncedCollectionStore<Ingredient>,
-    units: SyncedCollectionStore<UnitInfo>
+    units: SyncedCollectionStore<TargetUnit>
   ): CatalogState {
     const r = recipes.getState();
     const i = ingredients.getState();
