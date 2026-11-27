@@ -109,6 +109,27 @@ stable par étape** (évolution du modèle `RecipeStep`, migration additive). Le
 n'ont que 2 langues (fr, ar) — le modèle par ligne (entité, langue) absorbe la différence
 naturellement.
 
+### 13.3 Générateur d'identifiants techniques centralisé (26/11/2026)
+
+**Implémentation** (code présent, tests exécutés) : `src/core/shared/entityId.ts` — Nano ID
+(alphabet numérique `0123456789`, suffixe **20 chiffres** ≈ 66,4 bits), préfixes par entité
+(`UNT_`, `DIM_`, `IUN_`, `TRA_` traductions, `LNG_` langues), format vérifié
+(`ENTITY_ID_PATTERN`), validation stricte par préfixe, **aléatoire injectable** (domaine
+pur — la valeur Nano ID est produite hors du cœur via le suffixe exporté),
+**régénération bornée en cas de collision au stockage** (`generateUniqueEntityId`).
+`nanoid@^3.3.20` déclaré en **dépendance directe** (package.json + lockfile ; v3 = CJS,
+compatible Node serveur, bundle Vite navigateur et Vitest — environnements réels du
+projet). Le mécanisme artisanal `createId` reste utilisé par ses consommateurs actuels
+hors registre (courses, planning, `custom_ing_…`) — leur migration vers le nouveau format
+est une décision distincte (comme `ING_`/`REC_`, hors périmètre F2) ; les entités du
+registre (unités, dimensions, configurations, traductions, langues) utilisent le nouveau
+générateur dès leur création.
+
+**Préfixes `TRA_`/`LNG_` non validés** : ils anticipent l'architecture i18n globale
+(§ 13.2) qui n'est **pas encore implémentée ni validée** (clé de traduction, identité de
+langue : décisions ouvertes). Si le modèle retenu diffère, le générateur sera **ajusté au
+modèle validé**, jamais l'inverse — le générateur n'impose rien.
+
 ### 13.2 Fondation du cœur i18n global — premier incrément (26/11/2026)
 
 **Implémentation** (code présent, tests exécutés, commit `9600c71`) :
