@@ -10,7 +10,7 @@
 import { describe, expect, it } from 'vitest';
 import { initialIngredients } from '../catalog/seed/initialIngredients';
 import { validateUnitRegistry } from './registry';
-import { createMemoryRegistry } from './registry';
+import { createMemoryRegistry, unitRelationFactor } from './registry';
 import { deriveUnitRegistrySeed } from './registrySeed';
 
 const seed = deriveUnitRegistrySeed();
@@ -41,6 +41,12 @@ describe('deriveUnitRegistrySeed — derivation and integrity', () => {
     expect(registry.byToken('litres')?.id).toBe('l');
     // The canonical ids are the shortest keys: gr is an alias, never a unit
     expect(registry.byId('gr')).toBeNull();
+    // The consumer entry point (unitRelationFactor, CT-A3) resolves the three written
+    // forms through the SAME strict path: seed tokens derived at runtime, nothing persisted.
+    expect(unitRelationFactor('gr', 'g', registry)).toBe(1);
+    expect(unitRelationFactor('litre', 'ml', registry)).toBe(1000);
+    expect(unitRelationFactor('litres', 'l', registry)).toBe(1);
+    expect(unitRelationFactor('litre', 'kg', registry)).toBeNull(); // dimensions differ
   });
 
   it('seeds the spoons as volume units WITHOUT an established factor (never invented)', () => {
