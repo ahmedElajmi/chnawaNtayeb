@@ -9,3 +9,4 @@ export * from './registrySeed';
 export * from './persistence';
 export * from './targetModel';
 export * from './unitCorrespondence';
+export * from './targetMigration';
