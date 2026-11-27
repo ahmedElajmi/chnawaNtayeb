@@ -63,9 +63,11 @@ const readAll = async (store: DataStore, name: string): Promise<Record<string, u
   return docs;
 };
 
-/** One canonical form of a translation row for the convergence comparison (no revision). */
+/** One canonical form of a translation row for the convergence comparison: the identity
+ *  (`id` = the document key) and the storage bookkeeping (`revision`, `updated_at`) are
+ *  excluded — a stored row without the body's `id` field compares equal to its extraction. */
 const canonical = (doc: Record<string, unknown>): string =>
-  JSON.stringify({ ...doc, revision: undefined, updated_at: undefined });
+  JSON.stringify({ ...doc, id: undefined, revision: undefined, updated_at: undefined });
 
 /**
  * Writes the extracted rows WITHOUT ever destroying existing data: an identical existing
