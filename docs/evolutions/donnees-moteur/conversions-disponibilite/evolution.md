@@ -939,3 +939,54 @@ contrôles passés, zéro écriture, intersection vide — **résultat vacuum co
 contient aucune catégorie, traduction ni ingrédient) ; l'unicité réelle reste ouverte, deux voies
 proposées (amorçage de données représentatives en émulateur, ou contrôle en base réelle sous
 décision explicite). Rapport : `preuves/sweep-categories-rapport-2026-11-28.md` (§ 2 inchangé).
+
+### 11.22 Option A exécutée — garde m7 validée sur jeu représentatif isolé (28/11/2026, soir)
+
+**GO du chef** : option A — préparer un jeu de données représentatif dans un espace émulateur
+**isolé** (`demo-chnawa-f2-categories-sweep`), y relancer le sweep lecture seule et y tester la
+garde m7 avec un scénario de collision contrôlé. Espaces de référence jamais ciblés (gardes de
+projet à chaque script, refus explicite de l'amorçage sur `demo-chnawa-f1`) ; données réelles
+jamais touchées. Rapport : `preuves/sweep-categories-optiona-rapport-2026-11-28.md` (commité
+@ `4df2ac4` avec le plan).
+
+- **Amorçage représentatif** : 9 catégories intégrées stockées verbatim + 5 catégories recettes
+  de test (assumées : aucun arbre recettes dans le code) + 56 lignes `TRA_` (4 langues) +
+  3 références d'ingrédients ; journalisé + backup. **Anomalie d'amorçage documentée et réparée**
+  (bug du script d'amorçage : clés localisées au lieu de `name_*` → 20 lignes `TRA_` sans nom,
+  **détectées par le sweep** qui s'est arrêté ; la séquence des révisions prouve un écrivain
+  unique ; documents réécrits en entier, backup re-capturé).
+- **Sweep sur l'état conforme** : vert (intersection vide, traductions complètes, références
+  résolues, zéro écriture) — conforme **non vacuum** cette fois.
+- **5a — garde m7 en pur core (zéro écriture, zéro émulateur)** : `validateCategory` refuse
+  `id-taken` dans les **deux directions** (id de l'arbre ingrédients soumis à l'arbre recettes
+  et inversement) ; un id neuf est accepté.
+- **5b — collision réelle contrôlée** : `desserts` écrit dans l'arbre ingrédients (il vit déjà
+  dans l'arbre recettes) + 1 référence d'ingrédient ; noms collatéraux **journalisés, jamais
+  écrits** (les ids `TRA_` sont globaux par entité — aucune traduction écrasée) ; le sweep
+  **détecte** la collision, isole la divergence (`collisions.json`, les deux côtés complets),
+  **s'arrête sans aucune correction automatique ni réécriture** (vérifié par re-lecture).
+  Point de contrôle du chef honoré : purge suspendue jusqu'à GO explicite.
+- **5c — restauration contrôlée (GO du chef)** : preuves 5b préservées (originaux intacts +
+  copies `5c-preserved-*` + snapshot de l'état conflictuel) ; restauration document par document
+  depuis `backup-no-collision.json` — exactement 2 retraits par tombstone (la catégorie injectée
+  et l'ingrédient de test), chaque document survivant comparé au backup, traductions globales
+  jamais supprimées ni recréées ; vérification finale d'identité document par document ;
+  **sweep de contrôle vert, zéro écriture**. Le détecteur distingue l'état conforme (vert) de
+  l'état conflictuel (arrêt signalé) — prouvé par les preuves des deux exécutions.
+- **Contrôles de sécurité** : espaces M4 de référence réinventoriés lecture seule (état 27/11
+  exact sur `demo-chnawa-f1`, état post-M4 exact sur `demo-chnawa-f2-m4-legacy`) ; toutes les
+  écritures confinées à l'espace isolé ; 23 artefacts hors Git.
+
+**Portée de la démonstration — ce qui est démontré et ce qui reste ouvert** :
+
+- **Démontré** : la garde m7 rejette un id déjà pris dans l'autre arbre, dans les deux
+  directions, à l'écriture ; le sweep lecture seule détecte une collision réelle, l'isole en
+  divergence (catégories, traductions, références), s'arrête et ne corrige jamais
+  automatiquement ; la restauration contrôlée ramène l'espace à l'état conforme.
+- **Non démontré et à ne pas déduire** : **l'absence de collisions dans les données
+  historiques réelles** (arbres du chef en base) — le jeu représentatif est dérivé du seed
+  intégré et ne comprend ni les données réelles ni leur historique d'édition. La vérification
+  des données réelles reste **à mener** : soit par amorçage d'une copie représentative des
+  arbres réels (sous décision d'accès), soit par un contrôle étendu à la base réelle
+  (décision explicite du chef, lecture seule garantie). La garde m7 demeure la garantie
+  permanente à l'écriture, quel que soit l'état des données existantes.
