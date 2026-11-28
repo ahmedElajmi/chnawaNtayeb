@@ -425,3 +425,138 @@ describe('inverse conversions — the same verdict in both directions (lot F2-C)
     ).toMatchObject({ conclusion: 'estimated', reason: 'estimated-sufficient', estimatedSum: 0.6 });
   });
 });
+
+/* Matrix C (chef GO 28/11): an impossible entry is a KNOWN amount whose conversion into
+ * the need's unit is unknown — it can only ADD stock. It never invalidates a proven
+ * coverage (exact or marked-estimated), and never allows a demonstrated insufficiency
+ * either (non-bornes rule, C2 preserved). Modes and exhaustion are unchanged. */
+describe('assessAvailabilityItem — impossible vs exact coverage (matrix C)', () => {
+  const estimatedContext: IngredientConversionContext = {
+    ingredientId: 'ing_x',
+    referenceUnitId: 'g',
+    equivalences: [{ unitId: 'piece', referenceUnitsPerUnit: 100, accuracy: 'estimated' }],
+  };
+
+  it('matrix 1: exact sufficient coverage wins over an impossible entry (confirmed)', () => {
+    expect(
+      assessAvailabilityItem(need(), [{ quantity: 2, unit: 'piece' }, { quantity: 0.5, unit: 'kg' }], {
+        context,
+        lookup,
+        exhausted: false,
+      })
+    ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 500, estimatedSum: 0 });
+  });
+
+  it('matrix 2: several exact contributions whose sum covers the need (confirmed)', () => {
+    expect(
+      assessAvailabilityItem(need(), [{ quantity: 0.3, unit: 'kg' }, { quantity: 200, unit: 'g' }], {
+        context,
+        lookup,
+        exhausted: false,
+      })
+    ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 500 });
+  });
+
+  it('matrix 3: exact below the need + estimated coverage → estimated (sums kept separate)', () => {
+    expect(
+      assessAvailabilityItem(need({ quantity: 1000 }), [{ quantity: 0.5, unit: 'kg' }, { quantity: 6, unit: 'piece' }], {
+        context: estimatedContext,
+        lookup,
+        exhausted: false,
+      })
+    ).toMatchObject({
+      conclusion: 'estimated',
+      reason: 'estimated-sufficient',
+      exactSum: 500,
+      estimatedSum: 600,
+    });
+  });
+
+  it('matrix 4: exact sufficient + estimated extra stays confirmed', () => {
+    expect(
+      assessAvailabilityItem(need(), [{ quantity: 3, unit: 'piece' }, { quantity: 0.6, unit: 'kg' }], {
+        context: estimatedContext,
+        lookup,
+        exhausted: false,
+      })
+    ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 600, estimatedSum: 0 });
+  });
+
+  it('matrix 5: presence-only entry + exact shortfall is indeterminate (stock-without-quantity)', () => {
+    expect(
+      assessAvailabilityItem(need({ quantity: 600 }), [{ unit: 'g' }, { quantity: 0.2, unit: 'kg' }], {
+        context,
+        lookup,
+        exhausted: false,
+      })
+    ).toMatchObject({ conclusion: 'indeterminate', reason: 'stock-without-quantity' });
+  });
+
+  it('matrix 6: impossible entry + exact shortfall stays indeterminate, never missing (C2)', () => {
+    expect(
+      assessAvailabilityItem(need({ quantity: 1000 }), [{ quantity: 2, unit: 'piece' }, { quantity: 0.2, unit: 'kg' }], {
+        context,
+        lookup,
+        exhausted: false,
+      })
+    ).toMatchObject({ conclusion: 'indeterminate', reason: 'conversion-impossible' });
+  });
+
+  it('matrix 7: impossible entry + exact shortfall + estimated coverage → estimated', () => {
+    expect(
+      assessAvailabilityItem(need({ quantity: 1000 }), [
+        { quantity: 2, unit: 'bottle' },
+        { quantity: 0.2, unit: 'kg' },
+        { quantity: 9, unit: 'piece' },
+      ], {
+        context: estimatedContext,
+        lookup,
+        exhausted: false,
+      })
+    ).toMatchObject({ conclusion: 'estimated', reason: 'estimated-sufficient', exactSum: 200, estimatedSum: 900 });
+  });
+
+  it('matrix 8: a need in a unit the registry cannot resolve is indeterminate, never missing', () => {
+    expect(
+      assessAvailabilityItem(need({ quantity: 2, unit: 'spoon' }), [{ quantity: 100, unit: 'g' }], {
+        context,
+        lookup,
+        exhausted: false,
+      })
+    ).toMatchObject({ conclusion: 'indeterminate', reason: 'conversion-impossible' });
+  });
+
+  it('matrix 13: a presence-only entry beside exact sufficient coverage stays confirmed', () => {
+    expect(
+      assessAvailabilityItem(need(), [{ unit: 'g' }, { quantity: 0.5, unit: 'kg' }], { context, lookup, exhausted: false })
+    ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 500 });
+  });
+
+  it('matrix 11-12: location modes and exhaustion behave identically with an impossible entry (no regression)', () => {
+    // Case 11: the impossible entry sits in the pantry — a fridge verdict must not be
+    // confirmed by it, and must not say missing from it either (the pantry entry is
+    // simply not part of the fridge view: absence from the view is demonstrated).
+    expect(
+      assessAvailabilityItem(need(), [{ quantity: 2, unit: 'piece', location: 'pantry' }], {
+        context,
+        lookup,
+        exhausted: false,
+        mode: 'fridge',
+      })
+    ).toMatchObject({ conclusion: 'insufficient-demonstrated', reason: 'absent' });
+    // Case 12: explicit exhaustion is an EMPTY view (the caller passes no entries — the
+    // engine's indexStockEntries maps every exhausted ingredient to an empty list).
+    expect(
+      assessAvailabilityItem(need(), [], { context, lookup, exhausted: true })
+    ).toMatchObject({ conclusion: 'insufficient-demonstrated', reason: 'exhausted' });
+    // And an exhausted ingredient with leftover entries in the map still never says
+    // missing because of them (the view is emptied by the caller, not by the entries).
+    expect(
+      assessAvailabilityItem(need(), [{ quantity: 2, unit: 'piece' }], { context, lookup, exhausted: true })
+    ).toMatchObject({ conclusion: 'indeterminate', reason: 'conversion-impossible' });
+    // And in the same view (all), the same entries stay indeterminate, never missing.
+    expect(
+      assessAvailabilityItem(need(), [{ quantity: 2, unit: 'piece' }], { context, lookup, exhausted: false })
+    ).toMatchObject({ conclusion: 'indeterminate', reason: 'conversion-impossible' });
+  });
+});

@@ -186,9 +186,11 @@ export function assessAvailabilityItem(
     hasUnknown: unknown,
     hasImpossible: impossible,
   } = sumStockQuantities(available, need.unit, context, options.lookup);
-  if (impossible) {
-    return { ingredient_id: need.ingredient_id, conclusion: 'indeterminate', reason: 'conversion-impossible' };
-  }
+  // Coverage FIRST (asymmetry correction, chef GO 28/11): an impossible entry is a KNOWN
+  // stock amount that cannot be converted into the need's unit — its real contribution is
+  // unknown and can only ADD stock, never remove it. It therefore never invalidates a
+  // coverage that exact (or marked-estimated) knowledge already proves; it only keeps
+  // blocking any demonstrated insufficiency (non-bornes rule, C2 preserved).
   const needQuantity = need.quantity as number;
   if (exactTotal >= needQuantity) {
     return {
@@ -210,7 +212,12 @@ export function assessAvailabilityItem(
       estimatedSum: estimatedTotal,
     };
   }
-  // Below the need: an estimate — and an unknown amount — NEVER demonstrates insufficiency
+  // Below the need: an impossible conversion (unknown contribution) is indeterminate
+  // FIRST — it may cover the shortfall, so « missing » would be a lie (C2, chef-validated).
+  if (impossible) {
+    return { ingredient_id: need.ingredient_id, conclusion: 'indeterminate', reason: 'conversion-impossible' };
+  }
+  // An estimate — and an unknown amount — NEVER demonstrates insufficiency
   // (non-bornes rule): only exact totals below the need with nothing unknown may.
   if (unknown) {
     return { ingredient_id: need.ingredient_id, conclusion: 'indeterminate', reason: 'stock-without-quantity' };
