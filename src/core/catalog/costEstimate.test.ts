@@ -41,6 +41,19 @@ describe('purchaseUnits', () => {
     expect(purchaseUnits(2, 'c.à.s', 'kg')).toBeNull();
     expect(purchaseUnits(2, 'gousses', 'tête')).toBeNull();
   });
+
+  it('converts the INVERSE direction too (recipe in kg against a g purchase unit, and back)', () => {
+    expect(purchaseUnits(0.5, 'kg', 'g')).toBe(500);
+    expect(purchaseUnits(500, 'g', 'kg')).toBe(0.5);
+    expect(purchaseUnits(1, 'L', 'ml')).toBe(1000);
+    expect(purchaseUnits(1000, 'ml', 'L')).toBe(1);
+  });
+
+  it('never invents a factor: the spoons stay unresolved against any mass unit (both directions)', () => {
+    expect(purchaseUnits(2, 'c.à.s', 'g')).toBeNull();
+    expect(purchaseUnits(2, 'g', 'c.à.s')).toBeNull();
+    expect(purchaseUnits(2, 'c.à.c', 'kg')).toBeNull();
+  });
 });
 
 describe('suggestRecipeCost', () => {

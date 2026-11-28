@@ -154,4 +154,32 @@ describe('assessRecipeAvailability — the honest verdict rides along the pipeli
     expect(indexed.get('ing_b')).toHaveLength(1); // untouched
     expect(indexed.get('ing_c')).toEqual([]); // absent + exhausted: same bucket
   });
+
+  it('the mode restricts the index to one stock location (fridge mode drops the pantry entries)', () => {
+    const entries: EngineStockEntry[] = [
+      { ingredient_id: 'ing_a', quantity: 0.5, unit: 'kg', location: 'pantry' },
+      { ingredient_id: 'ing_c', quantity: 150, unit: 'g', location: 'fridge' },
+    ];
+    const fridgeIndex = indexStockEntries(entries, new Set(), 'fridge');
+    expect(fridgeIndex.has('ing_a')).toBe(false); // pantry-only: not in the fridge view
+    expect(fridgeIndex.get('ing_c')).toHaveLength(1);
+    const allIndex = indexStockEntries(entries, new Set(), 'all');
+    expect(allIndex.get('ing_a')).toHaveLength(1);
+    // an unknown location is kept in every mode (never a false absence)
+    const unknownIndex = indexStockEntries([{ ingredient_id: 'ing_x', quantity: 1, unit: 'kg' }], new Set(), 'fridge');
+    expect(unknownIndex.get('ing_x')).toHaveLength(1);
+  });
+
+  it('the recipe assessment respects the mode (pantry stock is not a fridge availability)', () => {
+    const entries: EngineStockEntry[] = [
+      { ingredient_id: 'ing_a', quantity: 0.5, unit: 'kg', location: 'pantry' },
+      { ingredient_id: 'ing_c', quantity: 150, unit: 'g', location: 'pantry' },
+    ];
+    const fridge = assessRecipeAvailability(recipe, entries, contexts, lookup, new Set(), 'fridge');
+    expect(fridge.conclusion).toBe('insufficient-demonstrated');
+    expect(fridge.insufficient).toBe(2); // both absent from the requested view
+    const all = assessRecipeAvailability(recipe, entries, contexts, lookup, new Set(), 'all');
+    expect(all.conclusion).toBe('confirmed');
+    expect(all.confirmed).toBe(2);
+  });
 });

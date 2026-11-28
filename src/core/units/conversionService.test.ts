@@ -104,6 +104,13 @@ describe('availability guard — conversion never authorizes a quantitative anal
 });
 
 describe('standard conversions — registry factors, then the F2-L1 text mechanics', () => {
+  it('converts through registry factors in BOTH directions (g → kg, ml → L: the inverse exact)', () => {
+    expect(convert(500, 'g', 'kg', tomato)).toEqual({ verdict: 'exact', value: 0.5 });
+    expect(convert(1.5, 'kg', 'g', tomato)).toEqual({ verdict: 'exact', value: 1500 });
+    expect(convert(300, 'ml', 'l', tomato)).toEqual({ verdict: 'exact', value: 0.3 });
+    expect(convert(2, 'l', 'ml', tomato)).toEqual({ verdict: 'exact', value: 2000 });
+  });
+
   it('converts through registry factors (2 kg → g, L → ml, composed purchase unit)', () => {
     expect(convert(2, 'kg', 'g', salt)).toEqual({ verdict: 'exact', value: 2000 });
     expect(convert(1, 'l', 'ml', salt)).toEqual({ verdict: 'exact', value: 1000 });

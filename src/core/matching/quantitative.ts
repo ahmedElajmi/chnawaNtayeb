@@ -12,7 +12,13 @@
 
 import type { Ingredient, Recipe } from '../catalog/types';
 import type { IngredientConversionContext, IngredientEquivalence, RegistryUnitLookup } from '../units';
-import { assessAvailability, type AvailabilityAssessment, type AvailabilityNeed } from '../kitchen/availability';
+import {
+  assessAvailability,
+  type AvailabilityAssessment,
+  type AvailabilityLocationMode,
+  type AvailabilityNeed,
+} from '../kitchen/availability';
+import type { StockLocation } from '../kitchen/entries';
 
 /** One configured equivalence row, as the engine receives it (storage shape accepted). */
 export interface EngineEquivalence {
@@ -31,11 +37,13 @@ export interface EngineUnitDoc {
   equivalence?: EngineEquivalence;
 }
 
-/** One stock entry the engine receives (the F1 envelope, reduced to what it reads). */
+/** One stock entry the engine receives (the F1 envelope, reduced to what it reads).
+ *  `location` is the F1 entry location: the F1 parser always sets it. */
 export interface EngineStockEntry {
   ingredient_id: string;
   quantity?: number;
   unit?: string;
+  location?: StockLocation;
 }
 
 const asEquivalence = (raw: EngineEquivalence): IngredientEquivalence | null => {
@@ -90,14 +98,20 @@ export function stockNeedsOf(recipe: Recipe): AvailabilityNeed[] {
 }
 
 /** Active stock entries indexed by ingredient id (exhausted ones are excluded by the
- *  caller, or by the explicit exhausted set). */
+ *  caller, or by the explicit exhausted set). `mode` restricts the entries to one stock
+ *  location (default `all`): the same pure rule as the availability assessment
+ *  (`stockEntriesForAvailabilityMode`), applied BEFORE indexing. */
 export function indexStockEntries(
   entries: readonly EngineStockEntry[],
-  exhausted: ReadonlySet<string> = new Set()
+  exhausted: ReadonlySet<string> = new Set(),
+  mode: AvailabilityLocationMode = 'all'
 ): ReadonlyMap<string, readonly EngineStockEntry[]> {
   const indexed = new Map<string, EngineStockEntry[]>();
   for (const entry of entries) {
     if (exhausted.has(entry.ingredient_id)) continue; // never an active entry
+    if (mode !== 'all' && entry.location !== undefined && entry.location !== mode) continue;
+    // An entry with an unknown location is kept in every mode (same rule as the
+    // availability filter: it can only help, never demonstrate an absence).
     const list = indexed.get(entry.ingredient_id) ?? [];
     list.push(entry);
     indexed.set(entry.ingredient_id, list);
@@ -108,13 +122,22 @@ export function indexStockEntries(
   return indexed;
 }
 
-/** The honest quantitative assessment of one recipe against the stock. */
+/** The honest quantitative assessment of one recipe against the stock. `mode` restricts
+ *  the stock considered available (default `all`: fridge + pantry together). */
 export function assessRecipeAvailability(
   recipe: Recipe,
   entries: readonly EngineStockEntry[],
   contexts: ReadonlyMap<string, IngredientConversionContext>,
   lookup: RegistryUnitLookup,
-  exhausted: ReadonlySet<string> = new Set()
+  exhausted: ReadonlySet<string> = new Set(),
+  mode: AvailabilityLocationMode = 'all'
 ): AvailabilityAssessment {
-  return assessAvailability(stockNeedsOf(recipe), indexStockEntries(entries, exhausted), exhausted, contexts, lookup);
+  return assessAvailability(
+    stockNeedsOf(recipe),
+    indexStockEntries(entries, exhausted, mode),
+    exhausted,
+    contexts,
+    lookup,
+    mode
+  );
 }
