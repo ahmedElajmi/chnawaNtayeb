@@ -13,6 +13,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMemoryDataStore } from './memoryDataStore';
 import { seedUnitRegistry } from './unitRegistrySeed';
+import { migrateUnits } from '../migrations/unitRegistryMigration';
 import type { DataStore } from './types';
 import { deriveUnitRegistrySeed, parseStoredUnitDimension, parseStoredUnitInfo } from '../../src/core/units';
 
@@ -94,5 +95,47 @@ describe('seedUnitRegistry — migration M1', () => {
     for (const name of ['ingredients', 'recipes']) {
       expect(await store.ids(name)).toEqual([]);
     }
+  });
+});
+
+describe('seedUnitRegistry — M4 gate (audit D 28/11)', () => {
+  // A migrated space (M4 ran after M1) must stay untouched by EVERY restart: no legacy
+  // resurrection, no deleted-marker loss, no dimension re-creation (chef GO 28/11).
+  it('never resurrects the retired legacy documents after M4, run after run', async () => {
+    const gated = createMemoryDataStore();
+    await seedUnitRegistry(gated);
+    await migrateUnits(gated);
+    const liveIdsOf = async (name: string): Promise<string[]> => {
+      const out: string[] = [];
+      for (const id of await gated.ids(name)) {
+        const doc = (await gated.get(name, id)) as Record<string, unknown> | null;
+        if (doc && doc.deleted !== true) out.push(String(doc.id ?? id));
+      }
+      return out.sort();
+    };
+    const unitsAfterM4 = await liveIdsOf('units');
+    expect(unitsAfterM4.length).toBeGreaterThan(0);
+    expect(unitsAfterM4.every((id) => id.startsWith('UNT_'))).toBe(true);
+
+    // Three simulated server restarts: each one runs M1 again (createDataStore does).
+    for (let restart = 0; restart < 3; restart++) {
+      const result = await seedUnitRegistry(gated);
+      expect(result).toEqual({ dimensionsCreated: 0, unitsCreated: 0, unitsEnriched: 0 });
+      expect(await liveIdsOf('units')).toEqual(unitsAfterM4);
+    }
+    // Every legacy tombstone M4 wrote keeps its deletion marker (never overwritten):
+    for (const id of await gated.ids('units')) {
+      if (id.startsWith('UNT_')) continue;
+      const doc = (await gated.get('units', id)) as Record<string, unknown> | null;
+      expect(doc?.deleted, id).toBe(true);
+    }
+  });
+
+  // A NOT-yet-migrated space keeps the seeding behavior unchanged (the gate is M4-only).
+  it('still seeds a legacy space where M4 has not run', async () => {
+    const fresh = createMemoryDataStore();
+    const result = await seedUnitRegistry(fresh);
+    expect(result.unitsCreated).toBe(deriveUnitRegistrySeed().units.length);
+    expect(result.dimensionsCreated).toBe(2);
   });
 });

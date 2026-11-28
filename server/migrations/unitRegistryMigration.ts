@@ -21,6 +21,7 @@
  */
 
 import type { DataStore } from '../storage/types';
+import { translationDocId } from '../../src/core/i18n';
 import {
   isAlreadyMigrated,
   parseStoredUnitInfos,
@@ -43,6 +44,9 @@ export interface UnitMigrationReport {
   translationDivergences: string[];
   /** Legacy documents removed AFTER their conversion was verified. */
   legacyDocsRemoved: number;
+  /** Legacy DIMENSION documents retired after their target replacement was verified
+   *  (audit D m6, chef GO 28/11 — same verify-then-remove discipline as the units). */
+  legacyDimensionsRemoved: number;
   /** Custom units the plan cannot convert (kept verbatim, chef decision). */
   unresolvable: { unit_id: string; label: string; reason: string }[];
   /** Persisted factors/dimensions differing from the validated correspondence (kept as-is). */
@@ -117,7 +121,9 @@ const writeTranslations = async (store: DataStore, newUnitId: string, info: Unit
     }
   }
   for (const [language, columns] of byLanguage) {
-    const id = `TRA_${newUnitId}-${language}`;
+    // The physical id comes from the CORE (audit D m4): one deterministic `TRA_…` builder,
+    // shared with the application and the sweep — the format never drifts apart.
+    const id = translationDocId(newUnitId, language);
     const existing = (await store.get('unit_translations', id)) as Record<string, unknown> | null;
     if (existing && existing.deleted !== true) {
       for (const [field, value] of Object.entries(columns)) {
@@ -155,6 +161,7 @@ export async function migrateUnits(store: DataStore): Promise<UnitMigrationRepor
     translationRowsWritten: 0,
     translationDivergences: [],
     legacyDocsRemoved: 0,
+    legacyDimensionsRemoved: 0,
     unresolvable: [],
     divergences: [],
     integrityProblems: [],
@@ -261,14 +268,16 @@ export async function migrateUnits(store: DataStore): Promise<UnitMigrationRepor
 
   // 5. Base links (pass 2): the dimension's base unit — GRAM for MASS, MILLILITER for VOLUME
   // (legacy conversions AND correspondence creations both provide it).
-  const baseByCode = new Map<string, string>([
-    ...plan.matches
-      .filter((m) => m.target.isBase)
-      .map((m) => [m.target.dimension as string, unitIds.get(m.unit_id) as string] as const),
-    ...UNIT_CORRESPONDENCE.filter((l) => l.isBase && usedCodes.has(l.code)).map(
-      (l) => [l.dimension as string, createdIds.get(l.code) as string] as const
-    ),
-  ]);
+  // The MATCH-based link wins: a code whose base unit came from a converted legacy document is
+  // NEVER overwritten by the correspondence-creation branch (whose `createdIds` has no entry for
+  // a code already consumed by a match — an `undefined` value would erase a valid link).
+  const baseByCode = new Map<string, string>();
+  for (const match of plan.matches.filter((match) => match.target.isBase))
+    baseByCode.set(match.target.dimension as string, unitIds.get(match.unit_id) as string);
+  for (const line of UNIT_CORRESPONDENCE.filter((line) => line.isBase && usedCodes.has(line.code))) {
+    const createdId = createdIds.get(line.code);
+    if (createdId && line.dimension && !baseByCode.has(line.dimension)) baseByCode.set(line.dimension, createdId);
+  }
   for (const code of ['MASS', 'VOLUME'] as const) {
     const baseId = baseByCode.get(code);
     if (!baseId) {
@@ -309,10 +318,27 @@ export async function migrateUnits(store: DataStore): Promise<UnitMigrationRepor
   }
 
   // 8. Integrity: every dimension link resolvable, every converted unit resolvable.
+  const verifiedDimensions = new Set<string>();
   for (const code of ['MASS', 'VOLUME'] as const) {
     const dim = (await store.get('unit_dimensions', dimIds.get(code) as string)) as Record<string, unknown> | null;
-    if (!dim || typeof dim.base_unit_id !== 'string' || !(await store.get('units', dim.base_unit_id)))
+    if (!dim || typeof dim.base_unit_id !== 'string' || !(await store.get('units', dim.base_unit_id))) {
       report.integrityProblems.push(`dimension ${code}: base unit link broken`);
+      continue;
+    }
+    verifiedDimensions.add(code);
+  }
+  // 8 bis. The legacy DIMENSION documents of the M1 era (`mass`/`volume`, localized labels)
+  // are retired ONLY after their target replacement is verified (audit D m6 — verify first,
+  // tombstone second, the backup is the recovery point; the strict client ignores them
+  // anyway, the server consumers must not keep reading them). A dimension whose link could
+  // not be verified keeps its legacy document (never removed unverified).
+  for (const id of await store.ids('unit_dimensions')) {
+    const code = id === 'mass' ? 'MASS' : id === 'volume' ? 'VOLUME' : null;
+    if (!code || !verifiedDimensions.has(code)) continue;
+    const doc = (await store.get('unit_dimensions', id)) as Record<string, unknown> | null;
+    if (!doc || doc.deleted === true) continue;
+    await store.put('unit_dimensions', id, { ...doc, deleted: true });
+    report.legacyDimensionsRemoved++;
   }
   for (const [, newId] of unitIds) {
     if (!(await store.get('units', newId))) report.integrityProblems.push(`unit missing: ${newId}`);

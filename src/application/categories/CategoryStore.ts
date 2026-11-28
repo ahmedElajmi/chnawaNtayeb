@@ -39,7 +39,11 @@ export class CategoryStore extends Store<CategoryState> {
     private readonly writer: SharedCollectionWriter<ContentCategory>,
     private readonly canEdit: () => boolean,
     /** Categories of the code: shown unless the database holds an edited copy */
-    private readonly builtIn: readonly ContentCategory[] = []
+    private readonly builtIn: readonly ContentCategory[] = [],
+    /** The OTHER kind's live list (built-ins included): the id must be globally unique
+     *  across both trees (chef decision 28/11, audit D m7 — the category translations are
+     *  keyed by id alone). Absent (tests, single-tree uses): no cross-tree check. */
+    private readonly otherCategories: () => readonly ContentCategory[] = () => []
   ) {
     super(CategoryStore.stateOf(collection.getState().items, builtIn));
     let stored = collection.getState().items;
@@ -62,7 +66,7 @@ export class CategoryStore extends Store<CategoryState> {
   /** Creates or updates a category (rename, translate, move, reorder). */
   async save(category: ContentCategory): Promise<CategoryWriteResult> {
     if (!this.canEdit()) return { ok: false, blocker: 'denied' };
-    const errors = validateCategory(category, this.getState().categories);
+    const errors = validateCategory(category, this.getState().categories, this.otherCategories());
     if (errors.length) return { ok: false, errors };
     const clean: ContentCategory = { ...category, name_fr: category.name_fr.trim() };
     const result = await this.writer.put(clean);

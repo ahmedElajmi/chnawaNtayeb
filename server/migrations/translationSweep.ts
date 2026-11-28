@@ -29,6 +29,7 @@ import type { LocalizableEntity } from '../../src/core/i18n/model';
 import type { Ingredient, Recipe } from '../../src/core/catalog/types';
 import type { ContentCategory } from '../../src/core/categories/types';
 import type { CountryRecord } from '../../src/core/accounts/types';
+import { isAlreadyMigrated } from '../../src/core/units/targetMigration';
 import type { UnitInfo } from '../../src/core/units/info';
 
 /** Counts of one sweep run (the report is the proof of the campaign). */
@@ -44,6 +45,11 @@ export interface SweepReport {
   /** Rows written per collection (an identical existing row is NOT rewritten). */
   rowsWritten: number;
   rowsSkipped: number;
+  /** Unit documents already in the TARGET form (M4's output): nothing is extracted from
+   *  them here — their names were written by M4 itself (audit D m11). The sweep must run
+   *  BEFORE M4 for the units; after M4 this counter makes the no-op EXPLICIT instead of a
+   *  silent "convergence" with no verification material. */
+  unitsAlreadyTargetForm: number;
   /** Existing rows that DIFFER from the extraction: NEVER overwritten, listed for the
    *  chef's review (a manual correction or an ambiguity — decided, never silently fixed). */
   divergences: string[];
@@ -154,6 +160,7 @@ export async function sweepTranslations(store: DataStore): Promise<SweepReport> 
     ingredients: 0,
     categories: 0,
     units: 0,
+    unitsAlreadyTargetForm: 0,
     regions: 0,
     rowsWritten: 0,
     rowsSkipped: 0,
@@ -245,14 +252,20 @@ export async function sweepTranslations(store: DataStore): Promise<SweepReport> 
     report
   );
 
-  // 6. Units (label = the French name, descriptions per language).
+  // 6. Units — ONLY the legacy-form documents (label = the French name, descriptions per
+  // language). ORDER LOCK (audit D m11, chef GO 28/11): the sweep must run BEFORE M4 for
+  // the units — after M4 the documents are in the target form (no embedded name left),
+  // the extraction is empty and the lossless verification has no material; the run then
+  // REPORTS the situation explicitly instead of a silent "convergence".
   const unitDocs = await readAll(store, 'units');
+  const legacyUnits = unitDocs.filter((u) => !isAlreadyMigrated(String((u as { id?: unknown }).id ?? '')));
   report.units = unitDocs.length;
+  report.unitsAlreadyTargetForm = unitDocs.length - legacyUnits.length;
   await sweepEntity(
     store,
     'unit_translations',
     'unit',
-    unitDocs.map((u) => ({ id: String(u.id), source: u as unknown as UnitInfo })),
+    legacyUnits.map((u) => ({ id: String(u.id), source: u as unknown as UnitInfo })),
     report
   );
 

@@ -160,6 +160,15 @@ export class UnitRegistryStore extends Store<UnitRegistryState> {
     return this.deps.i18n.textsOf('unit', info.id, language).name || unit;
   }
 
+  /** The RESOLVED display name of a unit value (id, code, symbol or any written form), or
+   *  undefined when nothing resolves or no name is stored yet — the caller keeps its own
+   *  fallback (audit D m5: one place resolves what the editors display). */
+  resolveName(unit: string, language: Language): string | undefined {
+    const info = this.unitOf(unit);
+    if (!info) return undefined;
+    return this.deps.i18n.textsOf('unit', info.id, language).name || undefined;
+  }
+
   /**
    * The DESCRIPTION configured for a unit ('' when none — the front office shows the bare
    * unit, no default text exists in the code), resolved through the global i18n engine —
@@ -200,7 +209,17 @@ export class UnitRegistryStore extends Store<UnitRegistryState> {
       const records = new Map<string, ReturnType<typeof registryRecordOf>>();
       for (const record of [...seed.units.map((entry) => entry.record), ...this.runtimeViews().map(registryRecordOf)])
         records.set(record.id, record);
-      this.lookupCache = createMemoryRegistry([...records.values()], seed.aliases);
+      // The localized NAMES are runtime tokens too (audit D m5 — nothing stored, the same
+      // rule as id/code/symbol): every language's name of every live unit resolves, so the
+      // written form the app displays (an editor draft, a stock entry) validates against
+      // the registry the visitors actually see.
+      const aliases = [...seed.aliases];
+      for (const unit of this.getState().units)
+        for (const language of ['fr', 'derja', 'ar', 'derja_ar'] as const) {
+          const name = this.deps.i18n.textsOf('unit', unit.id, language).name;
+          if (name) aliases.push({ alias: name, unitId: unit.id });
+        }
+      this.lookupCache = createMemoryRegistry([...records.values()], aliases);
     }
     return this.lookupCache;
   }

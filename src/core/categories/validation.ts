@@ -48,7 +48,7 @@ export function withBuiltInCategories(
 }
 
 export type CategoryProblem =
-  'id-invalid' | 'name-required' | 'name-taken' | 'parent-unknown' | 'parent-loop' | 'too-deep';
+  'id-invalid' | 'id-taken' | 'name-required' | 'name-taken' | 'parent-unknown' | 'parent-loop' | 'too-deep';
 
 export interface CategoryError {
   field: 'id' | 'name' | 'parent';
@@ -66,10 +66,26 @@ function heightOf(tree: CategoryTree, id: string): number {
  * Checks a category before it is saved, against the others: id, French name (unique among its
  * siblings), parent that exists and is not the category or one of its descendants, depth of the
  * whole branch within MAX_CATEGORY_DEPTH.
+ *
+ * GLOBAL id uniqueness (chef decision 28/11, audit D m7 — the same « one identity everywhere »
+ * rule as the regions): the id must not exist in the OTHER tree either, because the global i18n
+ * engine keys the category translations by id alone (one shared `category_translations` table).
+ * The NAME uniqueness stays per-tree (same name in both trees is legitimate — different ids).
+ * `otherTree` is the OTHER kind's live list (built-ins included); it defaults to empty so the
+ * single-tree callers keep their behavior.
  */
-export function validateCategory(candidate: ContentCategory, all: readonly ContentCategory[]): CategoryError[] {
+export function validateCategory(
+  candidate: ContentCategory,
+  all: readonly ContentCategory[],
+  otherTree: readonly ContentCategory[] = []
+): CategoryError[] {
   const errors: CategoryError[] = [];
   if (!CATEGORY_ID_PATTERN.test(candidate.id)) errors.push({ field: 'id', problem: 'id-invalid' });
+  // The id is create-only and unique per tree by construction (the document key): the check
+  // that matters is the OTHER tree, where the same id would be a genuinely different
+  // category (deleted excluded).
+  else if (otherTree.some((c) => c.id === candidate.id && !c.deleted))
+    errors.push({ field: 'id', problem: 'id-taken' });
   const name = normalizeText(candidate.name_fr.trim());
   if (!name) errors.push({ field: 'name', problem: 'name-required' });
   const others = all.filter((c) => c.id !== candidate.id && !c.deleted);

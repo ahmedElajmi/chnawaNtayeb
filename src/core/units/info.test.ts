@@ -5,7 +5,6 @@ import {
   UNIT_KINDS,
   parseStoredUnitInfo,
   parseStoredUnitInfos,
-  unitDescriptionIndex,
   unitLookupKey,
   unitIdFromLabel,
   unitOptionsFromInfos,
@@ -103,15 +102,6 @@ describe('unitIdFromLabel', () => {
     expect(UNIT_ID_PATTERN.test('UNT_01234567890123456789')).toBe(true);
     expect(UNIT_ID_PATTERN.test('DIM_01234567890123456789')).toBe(true);
     expect(UNIT_ID_PATTERN.test('bad id!')).toBe(false);
-  });
-});
-
-describe('unitDescriptionIndex', () => {
-  it('indexes every unit by its label and its id (lookup keys), ignoring case and spacing', () => {
-    const index = unitDescriptionIndex([makeUnit({ id: 'kg', label: 'kg', description_fr: 'Kilogramme' })]);
-    expect(index.get(unitLookupKey(' KG '))?.description_fr).toBe('Kilogramme');
-    expect(index.get(unitLookupKey('kg  '))).toBeDefined();
-    expect(index.has(unitLookupKey('unknown'))).toBe(false);
   });
 });
 

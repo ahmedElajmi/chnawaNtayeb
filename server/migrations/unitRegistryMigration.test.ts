@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createMemoryDataStore } from '../storage/memoryDataStore';
 import { migrateUnits } from './unitRegistryMigration';
-import { parseStoredTargetUnit } from '../../src/core/units';
+import { parseStoredTargetUnit, parseStoredTargetDimension } from '../../src/core/units';
+import { seedUnitRegistry } from '../storage/unitRegistrySeed';
 
 const legacyUnit = (id: string, label: string, patch: Record<string, unknown> = {}): Record<string, unknown> => ({
   id,
@@ -14,6 +15,41 @@ const legacyUnit = (id: string, label: string, patch: Record<string, unknown> = 
 });
 
 describe('migrateUnits — M4 toward the target registry (chef order 26/11)', () => {
+  // A fully seeded space (M1 first): an undefined correspondence creation NEVER erases the
+  // base-unit link established by a converted legacy document (regression of the audit C2).
+  it('keeps every base-unit link when M1 seeded the whole registry first', async () => {
+    // The REAL pre-migration state: M1 seeded the whole registry from the code (35 legacy
+    // documents incl. the base units g / ml) — every correspondence line is consumed by a
+    // match, `unusedCorrespondence` is empty. The regression this locks: the
+    // correspondence-creation branch used to overwrite the base links with `undefined`.
+    const store = createMemoryDataStore();
+    await seedUnitRegistry(store);
+    const report = await migrateUnits(store);
+    expect(report.legacyUnitsRead).toBe(35);
+    expect(report.unitsConverted).toBe(35);
+    expect(report.legacyDimensionsRemoved).toBe(2); // the M1-era mass/volume docs retire too (m6)
+    expect(report.unresolvable).toEqual([]);
+    expect(report.divergences).toEqual([]);
+    // The integrity gate MUST hold: every dimension link resolvable (C2 fix).
+    expect(report.integrityProblems).toEqual([]);
+    // The TARGET dimensions are read through the durable correspondence; the legacy
+    // M1-era dimension documents were retired by m6 (tombstones, verbatim rollback):
+    for (const legacyId of ['mass', 'volume'] as const) {
+      const tomb = (await store.get('unit_dimensions', legacyId)) as Record<string, unknown> | null;
+      expect(tomb?.deleted, legacyId).toBe(true);
+      expect(tomb?.label_fr, legacyId).toBe(legacyId === 'mass' ? 'Masse' : 'Volume'); // kept verbatim
+    }
+    for (const code of ['MASS', 'VOLUME'] as const) {
+      const line = (await store.get('migration_unit_ids', `DIM_${code}`)) as Record<string, unknown>;
+      const dim = parseStoredTargetDimension(await store.get('unit_dimensions', String(line.new_id)));
+      expect(dim?.code, code).toBe(code);
+      expect(dim?.base_unit_id, code).toBeTruthy();
+      const base = parseStoredTargetUnit(await store.get('units', dim?.base_unit_id as string));
+      expect(base?.base_factor, code).toBe(1);
+      expect(['GRAM', 'MILLILITER']).toContain(base?.code);
+    }
+  });
+
   it('an empty space gets the target registry from the validated correspondence', async () => {
     const store = createMemoryDataStore();
     const report = await migrateUnits(store);

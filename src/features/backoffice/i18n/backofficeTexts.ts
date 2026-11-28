@@ -373,6 +373,7 @@ interface CoreTexts {
   catDeleted: string;
   catSelect: string;
   catErrorId: string;
+  catErrorIdTaken: string;
   catErrorName: string;
   catErrorNameTaken: string;
   catErrorParent: string;
@@ -795,6 +796,7 @@ const fr: CoreTexts = {
   catDeleted: 'Catégorie supprimée.',
   catSelect: 'Choisis une catégorie pour voir et gérer ce qu’elle contient.',
   catErrorId: 'Identifiant invalide.',
+  catErrorIdTaken: 'Cet identifiant est déjà celui d’une catégorie de l’autre arbre.',
   catErrorName: 'Le nom en français est obligatoire.',
   catErrorNameTaken: 'Une catégorie de même niveau porte déjà ce nom.',
   catErrorParent: 'La catégorie parente n’existe plus.',
@@ -1211,6 +1213,7 @@ const derja: CoreTexts = {
   catDeleted: 'El catégorie tfas5et.',
   catSelect: 'Ekhtar catégorie bech tchouf w tdabber chnowa fiha.',
   catErrorId: 'Identifiant mouch s7i7.',
+  catErrorIdTaken: 'El identifiant hedha déjà mta3 catégorie fel arbre el akher.',
   catErrorName: 'El esm bel fransawi lezem.',
   catErrorNameTaken: 'Famma catégorie fi nafs el niveau 3andha nafs el esm.',
   catErrorParent: 'El catégorie el oum ma 3adech mawjouda.',
@@ -1623,6 +1626,7 @@ const ar: CoreTexts = {
   catDeleted: 'حُذف الصنف.',
   catSelect: 'اختر صنفًا لعرض محتواه وإدارته.',
   catErrorId: 'معرّف غير صالح.',
+  catErrorIdTaken: 'هذا المعرّف هو أصلًا معرّف صنف في الشجرة الأخرى.',
   catErrorName: 'الاسم بالفرنسية إلزامي.',
   catErrorNameTaken: 'يوجد صنف في المستوى نفسه بهذا الاسم.',
   catErrorParent: 'الصنف الأب لم يعد موجودًا.',
@@ -1966,6 +1970,7 @@ const derjaArabic: CoreTexts = {
   catDeleted: 'الصنف تفسخ.',
   catSelect: 'اختار صنف باش تشوف وتدبّر آش فيه.',
   catErrorId: 'المعرّف موش صحيح.',
+  catErrorIdTaken: 'المعرّف هذا هو أصلًا متاع صنف في الشجرة الأخرى.',
   catErrorName: 'الإسم بالفرنساوي لازم.',
   catErrorNameTaken: 'فمّا صنف في نفس المستوى عندو نفس الإسم.',
   catErrorParent: 'الصنف الأم ما عادش موجود.',

@@ -18,7 +18,7 @@ import { ModalShell } from '@/shared/ui/ModalShell';
 import { IngredientThumb } from '@/shared/ui/IngredientThumb';
 import { LocalizedField } from '@/features/backoffice/ui/LocalizedField';
 import { useIngredientCategories } from '@/shared/i18n/useCategoryNames';
-import { useUnitRegistryLookup } from '@/app/ContainerContext';
+import { useContainer, useStore, useUnitRegistryLookup } from '@/app/ContainerContext';
 import { format, type BackofficeTexts } from '../i18n/backofficeTexts';
 import { useBackofficeText } from '../i18n/useBackofficeText';
 
@@ -76,12 +76,19 @@ export function IngredientEditorModal({ ingredient, catalog, onSave, onClose }: 
   // The live central registry (the target-form `units` + the global i18n names): custom
   // units resolve (F2-L2-c). The legacy `unit_aliases` structure was removed (27/11).
   const unitLookup = useUnitRegistryLookup();
+  // The RESOLVED name of the purchase unit is what the chef sees and edits (audit D m5):
+  // never a raw `UNT_…` id — the registry's i18n name, or the seed's label, or the
+  // historical written form when nothing resolves.
+  const { unitRegistry } = useContainer();
+  useStore(unitRegistry);
   const categories = useIngredientCategories();
   const isNew = !ingredient.id;
   // The editor draft carries the WRITTEN form of the purchase unit (the label the chef
   // types and sees); validateIngredient resolves it to the registry id (M2 v2 model).
   const writtenUnit =
-    ingredient.default_purchase_unit_legacy_label ?? unitDisplayLabel(ingredient.default_purchase_unit_id);
+    ingredient.default_purchase_unit_legacy_label ??
+    unitRegistry.resolveName(ingredient.default_purchase_unit_id ?? '', 'fr') ??
+    unitDisplayLabel(ingredient.default_purchase_unit_id);
   const baseline: Ingredient = { ...ingredient, default_purchase_unit_id: writtenUnit };
   const [draft, setDraft] = useState<Ingredient>(baseline);
   const [minText, setMinText] = useState(String(ingredient.price_min_tnd));
