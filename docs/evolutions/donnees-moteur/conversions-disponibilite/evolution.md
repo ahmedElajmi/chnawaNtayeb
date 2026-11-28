@@ -821,3 +821,87 @@ arrêt à la première anomalie — **aucune anomalie rencontrée**.
 préexistante (`entityId.test.ts`) ; voie unitaire complète exécutée en fin de lot
 (résultats au rapport, aucun échec nouveau) ; aucune donnée métier modifiée, aucun
 émulateur touché, aucun commit sans GO du chef.
+
+### 11.19 Livrables B finalisé, C analysé, plan sweep catégories (28/11/2026)
+
+**GO du chef 28/11** (après la campagne M4 PASSED) : finaliser le livrable B, produire
+l'analyse fonctionnelle C, préparer le plan du contrôle catégories. Lecture seule,
+aucune donnée métier modifiée, aucune équivalence appliquée, aucun commit sans autorisation.
+
+- **B — tableau consolidé final des 118 ingrédients** :
+  `preuves/b-tableau-consolide-final-2026-11-28.md` (+ version HTML filtrable du même nom).
+  Hérite du classement du 27/11 (62 certains / 39 spécifiques / 16 ambigus / 1 non résolu,
+  nombres identiques) et l'enrichit : **unités rencontrées dans les recettes** (scan lecture
+  seule du corpus intégré `initialRecipes` — 119 recettes, 1 243 lignes, 35 formes d'unités),
+  nature de chaque correspondance, facteur proposé et son origine, certitude, conséquences
+  sur conversions/agrégations, décision attendue par ligne. **Constats nouveaux** : 11 formes
+  d'unités de recette non résolues par le registre (qualificateurs descriptifs collés :
+  « pièce (frites) », « gousse », « jaunes », « baguette », « L (friture) »… à normaliser ou
+  parquer — arbitrage) ; variantes de pluriel résolues par repli ; 6 ingrédients du catalogue
+  jamais utilisés dans le corpus intégré. **Limite assumée consignée** : les recettes réelles
+  du chef vivent en base et ne sont pas lues ici (corpus intégré seul périmètre vérifiable en
+  lecture seule). `c.à.s / L` reste non résolu ; aucun facteur universel de cuillère ; aucun
+  poids ou volume inventé. Artefact brut : `.vitest/audit-b-tableau-2026-11-28/` (hors Git).
+- **C — analyse fonctionnelle asymétrie impossible-vs-exact** :
+  `preuves/c-asymetrie-impossible-exact-analyse-2026-11-28.md`. Matrice de 13 cas sur
+  `assessAvailabilityItem` (lu @ `aa14f5a` dans `feature-conversion-engine-tests`). Bilan :
+  11 cas conformes (les garanties honnêtes tiennent : jamais de faux « missing », jamais de
+  confirmé sur de l'approximatif) ; **2 écarts (cas 1 et 7, même racine)** — le court-circuit
+  `conversion-impossible` placé avant les tests de couverture masque une conclusion plus
+  précise (confirmée/estimée) quand la somme exacte prouve déjà la couverture ; il protège
+  correctement contre les faux « missing » (règle non-bornes, C2). Proposition pour arbitrage
+  (aucun changement à ce stade) : déplacer le test « impossible » après les tests de couverture
+  — C2 préservé, précision honnête restaurée. Clause du chef vérifiée : une contribution
+  inconnue ne peut qu'ajouter du stock, elle ne peut jamais invalider une couverture exacte
+  prouvée, et elle interdit correctement toute insuffisance démontrée.
+- **Sweep catégories — plan de contrôle** : `preuves/sweep-categories-plan-2026-11-28.md`
+  (pré-lecture : périmètre, contrôles, preuves, séquence ; en attente du GO d'exécution et du
+  choix d'espace). Toute collision d'ids entre les deux arbres = divergence signalée, données
+  isolées pour arbitrage, aucune traduction écrasée, aucune association arbitraire.
+
+**Statuts** : code présent (analyse/table sur lecture) ; tests exécutés (scan B en lecture
+seule, exécuté) ; **aucun commit** — périmètre de commit proposé avec le rapport, en attente
+du GO du chef.
+
+### 11.20 Arbitrages du chef du 28/11 (2e tour) : B accepté, C GOé, sweep lecture seule (28/11/2026)
+
+**Décisions du chef** (message du 28/11, après examen des livrables § 11.19) : le tableau B
+est **accepté comme livrable d'audit** (limite de périmètre assumée) ; les 62 correspondances
+certaines sont conservées comme propositions de validation des unités de référence ; les 39
+équivalences spécifiques restent soumises à arbitrage individuel ; les 16 ambigus et le non
+résolu restent sans application ; `c.à.s / L` demeure non résolu ; aucun facteur universel de
+cuillère ; aucune équivalence spécifique automatique. GO : normalisation des 11 formes (sans
+effet quantitatif), correction C, sweep lecture seule, commit documentaire.
+
+- **B — proposition de normalisation des 11 formes** :
+  `preuves/b-normalisation-formes-recette-2026-11-28.md`. Classes N1/N2 (7 formes : unité du
+  registre + descripteur de préparation/état/partie à détacher — g, L, pièce), N3 (2 formes :
+  alias manquant — « gousse » vers `gousses`, « baguette(s rassis) » vers `pièce` sans alias
+  global), **N4 (1 forme : « jaunes » = jaune d'œuf — nécessite réellement une nouvelle unité
+  ou un traitement en sous-ingrédient, arbitrage)**, N5 (rappel : les comptées restent non
+  convertibles). Règle verrouillée : la normalisation textuelle n'autorise **jamais** une
+  conversion quantitative nouvelle. Voies d'application (lecture / données / mixte) proposées,
+  rien d'appliqué.
+- **C — correction appliquée (code présent, tests exécutés, non commité)** :
+  le contrôle des entrées impossibles est déplacé **après** les tests de couverture dans
+  `assessAvailabilityItem` (`src/core/kitchen/availability.ts`, version commitée @ `9600c71`)
+  — `confirmed` dès que la somme exacte prouve la couverture, `estimated` dès que l'exact+estimé
+  la couvre, `indeterminate / conversion-impossible` à défaut (C2 préservé, jamais de faux
+  « missing »). Rapport mis à jour : `preuves/c-asymetrie-impossible-exact-analyse-2026-11-28.md`
+  (§ 5 : comportement final). 9 tests de matrice ajoutés (`availability.test.ts`) ; voie
+  unitaire complète : **1 358 passés / 7 ignorés / 1 échec préexistant**
+  (`unitAliasesRemoval.test.ts` — artefact absent du worktree, chantier propriétaire). **Périmètre
+  technique présenté séparément avant tout commit** (demande du chef) ; signalé : le même
+  réordonnancement devra être appliqué sur la version « mode » non commitée du chantier C
+  (`feature-conversion-engine-tests`) lorsqu'elle sera intégrée ; les cas 11–12 (modes
+  d'emplacement) de la matrice dépendent de ce refactor non commité.
+- **Sweep catégories — exécuté en lecture seule sur `demo-chnawa-f1`** :
+  `preuves/sweep-categories-rapport-2026-11-28.md`. Tous les contrôles passés, **zéro écriture**,
+  intersection des ids vide — **mais résultat vacuum** : l'espace de démonstration ne contient
+  aucune catégorie, traduction ni ingrédient (cohérent avec les inventaires M4). L'unicité
+  réelle des ids reste **ouverte** ; deux voies proposées (amorçage de données représentatives
+  en émulateur, ou contrôle étendu à la base réelle sous décision explicite). Garde m7
+  (`id-taken` à l'écriture) reste la garantie permanente.
+- **Commit documentaire GOé** : tableau B (MD), analyse C, plan + rapport du sweep,
+  `evolution.md` — HTML du tableau **exclu du commit** (support d'arbitrage conservé sur
+  disque). Scripts et artefacts de génération conservés dans `.vitest/` tant qu'utiles.
