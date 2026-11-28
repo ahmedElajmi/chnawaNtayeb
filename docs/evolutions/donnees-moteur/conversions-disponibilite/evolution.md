@@ -789,6 +789,34 @@ lecture seule, aucune donnée métier, aucun émulateur) : 2 critiques, 3 majeur
 Langues et `interface.md` § Langues (encadrés de transition), `roadmap.md` (état F2,
 DT-01 = 1 erreur), commentaire `firestore.rules` `units`.
 
+**Campagne M4 post-corrections (GO du chef 28/11, exécutée, PASSED)** — rapport :
+`preuves/m4-campagne-c2-rapport-2026-11-28.md` ; plan : `preuves/m4-campagne-c2-plan-2026-11-28.md`
+(archivé). Émulateur local `127.0.0.1:8080` exclusivement, projet épinglé vérifié,
+pre-campagne lecture seule (inventaires conformes, backup vérifié par round-trip),
+arrêt à la première anomalie — **aucune anomalie rencontrée**.
+
+- **Espace A** `demo-chnawa-f1` (déjà migré) : état du 27/11 confirmé (35/2/35/37,
+  recette `r1`, 0 document d'époque vivant, 0 `unit_aliases`, 0 référence d'achat) ;
+  M1 gate à 0 écriture, M4 re-run idempotent (0 partout, intégrité vide), 3
+  redémarrages M1 sans résurrection, 16 collections byte-stables, registre cible et
+  liens base (GRAM/MILLILITER, facteur 1) validés, contrôle C1 (cible acceptée,
+  époque refusée).
+- **Espace B** `demo-chnawa-f2-m4-legacy` (neuf, la voie réelle C2/M1) : amorçage M1
+  historique (35 unités `label/kind` + 2 dimensions d'époque), puis M4 run 1 :
+  35 unités + 2 dimensions convertis, 72 lignes de correspondance (35 `old_id` +
+  35 `CODE_` + 2 `DIM_`), 35 noms fr, 35 tombstones unités + 2 tombstones dimensions
+  (contenu verbatim), **0 divergence, 0 non résolu, intégrité vide (C2 tient)** ;
+  run 2 idempotent et byte-stable ; 3 redémarrages M1 sans aucune écriture ni
+  résurrection ; les 11 collections protégées byte-stables entre pré-M4 et final
+  (M4 n'a touché que son périmètre d'écriture) ; contrôle C1 final.
+- **Incidents sans impact** : plantage ESM bénin du script à l'étape 12 après le run 2
+  réussi (reprise par un script dédié sur l'état post-run 2, aucune migration
+  ré-exécutée) ; deux refus d'exécution avant campagne, traités en durcissant les
+  gardes du script (plan archivé présent + préflight/backup vérifié exigés).
+- **Statuts** : tests exécutés (campagne du 28/11, artefacts horodatés dans
+  `.vitest/audit-m4-c2-2026-11-28/`, hors Git) ; les équivalences suspendues
+  (`c.à.s / L`, facteurs des cuillères) n'ont été ni touchées ni décidées.
+
 **Qualification du lot D** : tsc = 1 erreur DT-01 exacte ; oxlint = 1 erreur
 préexistante (`entityId.test.ts`) ; voie unitaire complète exécutée en fin de lot
 (résultats au rapport, aucun échec nouveau) ; aucune donnée métier modifiée, aucun
