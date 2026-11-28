@@ -157,6 +157,13 @@ messages) ; les tris de noms suivent la langue (`compareNames`) ; les noms des c
 recette, les noms dans les autres langues ne sont affichés que s'ils diffèrent du titre (pas de nom
 en double). L'arabe et la دارجة passent la page de droite à gauche (`dir` et `lang` viennent de `LANGUAGES`).
 
+> **Transition en cours** (décision du chef 26/11) : les noms de contenu passent d'abord par l'engin
+> i18n global (`I18nStore` — lignes de traduction en base, chaîne de repli partagée), avec repli
+> **transitoire** sur les champs embarqués tant que la migration n'est pas vérifiée ; les champs
+> embarqués disparaissent avec ce repli dans le même lot (aucun double système). Les catégories
+> suivent la même règle via `useCategoryNames`. Détail et état :
+> `docs/evolutions/experience-utilisateur/i18n-dynamique/evolution.md`.
+
 ## Composants partagés (`shared/ui`, lot 2.6.2)
 
 Les composants réutilisables des couches 1–2 vivent dans `src/shared/ui/` (générique, aucun import du

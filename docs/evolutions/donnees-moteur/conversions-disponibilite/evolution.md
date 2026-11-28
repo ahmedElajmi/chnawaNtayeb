@@ -724,6 +724,72 @@ Séquence exécutée dans l'espace d'émulation isolé `demo-chnawa-i18n-sweep` 
 **Chantiers parallèles en cours (GO global, worktrees distincts)** : B
 (`docs/conversion-ingredient-audit` — audit consolidé des 118 ingrédients, lecture
 seule sur les données), C (`feature/conversion-engine-tests` — moteur conversions +
-tests, aucune donnée en base), D (`docs/f2-coherence-audit` — audit transversal
-lecture seule, en file d'orchestration). Aucun commit de chantier sans GO du chef ;
-aucune référence de conversion appliquée en base ; `c.à.s / L` reste non résolu.
+tests, aucune donnée en base). Aucun commit de chantier sans GO du chef ; aucune
+référence de conversion appliquée en base ; `c.à.s / L` reste non résolu.
+
+### 11.18 Bascule stricte du 27/11 consignée + audit transversal de cohérence F2 et corrections GOées (chantier D, 28/11/2026)
+
+**Consignation de la décision du chef du 27/11 (bascule stricte)** — était restée
+uniquement dans les commentaires de code (`container.ts`, `UnitRegistryStore`,
+`CatalogAdmin`) : les documents `units` et `unit_dimensions` sont lus **en forme cible
+seulement** (aucun repli d'époque, aucun double système, aucune lecture durable des
+deux formes) ; un document d'époque est invisible jusqu'à la migration de son espace.
+
+**Audit transversal** (rapport : `preuves/audit-transversal-coherence-f2-2026-11-28.md`,
+lecture seule, aucune donnée métier, aucun émulateur) : 2 critiques, 3 majeurs/moyen,
+8 mineurs, 5 incohérences documentaires, reproductions sur adaptateur mémoire.
+
+**Corrections appliquées (GO du chef 28/11, code présent, tests exécutés)** :
+
+- **C1** — le parse serveur des endpoints `/api/data/units*` et
+  `/api/data/unit_dimensions*` passe en **forme cible strictement** (symétrique de la
+  bascule client) : un document d'époque est refusé à la frontière
+  (`invalid_document`), jamais requalifié. **Précondition consignée** : M4 doit avoir
+  tourné sur l'espace avant que la bascule serve ses écritures.
+- **C2** — M4 : la chaîne `base_unit_id` n'est plus écrasée par `undefined` (les liens
+  issus des documents d'époque convertis gagnent ; les créations de correspondance ne
+  complètent que les codes manquants). Test représentatif ajouté : séquence complète
+  M1 → M4 sur les 35 unités, intégrité vide, liens GRAM/MILLILITER vérifiés.
+- **M1** — l'amorçage au démarrage est **gated sur l'état M4** : dès qu'une unité cible
+  `UNT_…` vit dans `units`, M1 n'écrit plus rien (aucune résurrection des documents
+  retirés, marqueurs de suppression préservés) ; testé sur 3 redémarrages simulés.
+- **M2** — la validation cuisine (`/api/kitchen`) résout une unité écrite par id, code,
+  symbole et **noms localisés** (`unit_translations`), unités intégrées toujours
+  fusionnées ; test adapté au monde cible (unité `BOWL` reconnue par son nom i18n).
+- **M3** — `useCategoryNames` consulte l'engin i18n **d'abord**, repli transitoire sur
+  les champs embarqués (même règle que `LanguageContext`), jusqu'à leur suppression.
+- **m4** — les ids physiques `TRA_<entityId>-<lang>` sont construits **uniquement** par
+  le core (`translationDocId` / `translationRowDoc`) : application et migration M4.
+- **m5** — `unitDescriptionIndex` (mécanisme mort) retiré du core et de ses tests ; le
+  registre vivant expose `resolveName` et son lookup résout les **noms localisés**
+  comme formes écrites (jetons runtime, rien de stocké) ; l'éditeur d'ingrédient
+  affiche le nom résolu, jamais un id brut `UNT_…`.
+- **m6** — M4 retire les documents de **dimension** d'époque (`mass`/`volume`)
+  après vérification de leur remplacement cible (même discipline que les unités :
+  vérifié puis marqué supprimé, backup en repli ; compteur `legacyDimensionsRemoved`).
+- **m7** — **unicité globale des ids de catégorie** entre les deux arbres (décision du
+  chef, symétrie « Option 2 » des régions) : `validateCategory` refuse un id déjà pris
+  dans l'autre arbre (problème `id-taken` traduit dans les 4 langues) ; les deux stores
+  se croisent dans le conteneur. **Collisions historiques** : aucune déductible du code
+  (l'arbre recettes est vide d'intégrées) ; les données réelles restent à vérifier lors
+  de la campagne sweep — une collision y serait signalée en **divergence** (jamais
+  écrasée silencieusement) et attendrait une décision de correction d'id.
+- **m8/m9** — `I18nStore` maintient un **index par entity_id** (une passe par changement,
+  plus de filtrage de collection par appel) et son `start()` est **idempotent** (le
+  premier appelant possède l'arrêt ; plus de double abonnement App/registre).
+- **m10** — `unit_aliases` est déclarée au registre serveur en accès **server only** :
+  la migration de suppression reste portable (table créée par `ensureSchema` sur SQL,
+  exécution vérifiée sur SQL vierge) et `/api/data` ne la sert ni en lecture ni en
+  écriture ; entrée à retirer à la fin du cycle de suppression.
+- **m11** — l'ordre **sweep avant M4 pour les unités** est verrouillé : le sweep ignore
+  les documents déjà en forme cible et le compte explicitement
+  (`unitsAlreadyTargetForm`) au lieu d'une « convergence » muette.
+
+**Documentation alignée** : `backoffice.md` § Unités (éditeur cible), `produit.md` §
+Langues et `interface.md` § Langues (encadrés de transition), `roadmap.md` (état F2,
+DT-01 = 1 erreur), commentaire `firestore.rules` `units`.
+
+**Qualification du lot D** : tsc = 1 erreur DT-01 exacte ; oxlint = 1 erreur
+préexistante (`entityId.test.ts`) ; voie unitaire complète exécutée en fin de lot
+(résultats au rapport, aucun échec nouveau) ; aucune donnée métier modifiée, aucun
+émulateur touché, aucun commit sans GO du chef.

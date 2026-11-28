@@ -65,6 +65,13 @@ Chaque contenu (recette, ingrédient, thème, catégorie) porte ses champs `<cha
 absentes). Le backoffice suit la langue courante, comme le reste du site. Règles de lecture et
 d'affichage : [03 § shared](domaine.md) et [06 § Langues](interface.md).
 
+> **Transition en cours** (décision du chef 26/11) : la cible est le **registre des langues en
+> base** et des **tables de traduction relationnelles par entité** (jamais de JSON, jamais d'EAV,
+> jamais de table universelle) — le cœur `src/core/i18n`, la persistance, le sweep de migration et
+> l'engin global (`I18nStore`) sont en place ; les champs embarqués ci-dessus restent la convention
+> **en vigueur jusqu'à la migration et sa vérification exhaustive**, puis disparaissent (aucun
+> double système). Détail et état : `docs/evolutions/experience-utilisateur/i18n-dynamique/evolution.md`.
+
 ## Vocabulaire
 
 | Terme                    | Sens                                                                                                                                                           |
