@@ -905,3 +905,37 @@ effet quantitatif), correction C, sweep lecture seule, commit documentaire.
 - **Commit documentaire GOé** : tableau B (MD), analyse C, plan + rapport du sweep,
   `evolution.md` — HTML du tableau **exclu du commit** (support d'arbitrage conservé sur
   disque). Scripts et artefacts de génération conservés dans `.vitest/` tant qu'utiles.
+
+### 11.21 Correction C appliquée et commitée sur `feature/conversion-engine-tests` (28/11/2026)
+
+**GO du chef** : application de la correction de la matrice C dans le worktree du chantier C
+(`feature-conversion-engine-tests`), en deux commits isolés après examen du diff complet du
+refactor non commité de C (40 fichiers examinés, classés : 7 fichiers lot F2-C réel + 33
+fichiers de formatage Prettier B2-bis, exclus du périmètre).
+
+| Commit | SHA | Contenu (périmètre validé) |
+|---|---|---|
+| 1 — refactor | `5176021` | `feat(f2): availability location modes and honest separate sums (lot F2-C)` — 7 fichiers : modes d'emplacement (`AvailabilityLocationMode`, `stockEntriesForAvailabilityMode`, champ `location`), extraction `sumStockQuantities` (sommes exactes/estimées séparées), tests du lot (availability, quantitative, costEstimate, conversionService) + § 11.17 du dossier |
+| 2 — correction | `f0fdae8` (parent `5176021`) | `fix(f2): prove exact or estimated coverage before an impossible contribution blocks the verdict (matrix C)` — 2 fichiers : réordonnancement dans `assessAvailabilityItem` (couverture exacte puis estimée vérifiées **avant** le contrôle impossible) + bloc de tests `matrix C` (9 scénarios + cas combinés 11–12) |
+
+**Règles métier corrigées** (comportement final) : une entrée impossible est une quantité connue
+en stock dont la conversion est impossible — son apport ne peut qu'ajouter ; elle n'invalide
+jamais une couverture prouvée (exacte → `confirmed`, exact+estimée → `estimated`) et conserve
+son blocage de toute insuffisance démontrée (`indeterminate / conversion-impossible`, C2
+préservé, jamais de faux « missing »). Garanties inchangées : sommes séparées (`exactSum` seule
+prouve), modes d'emplacement, exhaustion, porte CT-A1, agrégation au pire item honnête.
+
+**Tests et contrôles (worktree C)** : baseline refactor-seul 97 verts ; état final 1 370 passés
+/ 7 ignorés / **1 échec préexistant** `unitAliasesRemoval.test.ts` (artefact absent du worktree,
+chantier propriétaire, non touché) ; `tsc` = 1 erreur DT-01 exacte (`lotF1LegacyFixture.test.ts`
+TS2345), aucune nouvelle ; 48/48 sur les tests ciblés. **Les 33 modifications Prettier B2-bis
+restent non commitées** (chantier distinct, autorisation propre) ; sauvegardes `.vitest/fix-preserved/`
+conservées (redondantes avec l'historique Git). Worktree D : le portage local préalable de la
+correction (`docs/f2-coherence-audit`, non commité) est **supersédé** par la version validée de C —
+à arbitrer (reprise ou abandon local) ; aucun push, PR, merge.
+
+**Audit catégories repris (lecture seule, `demo-chnawa-f1`, 28/11, 2e exécution)** : tous
+contrôles passés, zéro écriture, intersection vide — **résultat vacuum confirmé** (l'espace ne
+contient aucune catégorie, traduction ni ingrédient) ; l'unicité réelle reste ouverte, deux voies
+proposées (amorçage de données représentatives en émulateur, ou contrôle en base réelle sous
+décision explicite). Rapport : `preuves/sweep-categories-rapport-2026-11-28.md` (§ 2 inchangé).

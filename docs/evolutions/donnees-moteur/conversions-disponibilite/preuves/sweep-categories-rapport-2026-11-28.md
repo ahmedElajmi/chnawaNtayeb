@@ -35,6 +35,14 @@ n'est **pas démontrable** par ce sweep. Deux voies possibles, au choix du chef 
 Aucune de ces voies n'est engagée sans GO. Les garde-fous du plan (divergence signalée, jamais
 écrasée ; aucune correction automatique) restent en vigueur pour toute exécution future.
 
+## 2 bis. Seconde exécution (28/11, soir — GO de reprise du chef)
+
+Re-exécution intégrale du sweep lecture seule sur `demo-chnawa-f1` (script inchangé, zéro
+écriture) : **résultat identique** — inventaires vides (0 catégorie, 0 traduction, 0 ingrédient),
+intersection vide, aucune référence pendante, aucun écrit. Le constat vacuum est **confirmé** ;
+l'unicité réelle reste ouverte (voies § 2). Artefacts régénérés dans
+`.vitest/audit-sweep-categories-2026-11-28/`.
+
 ## 3. Statuts (échelle 5 dimensions)
 
 | Dimension | Statut |
