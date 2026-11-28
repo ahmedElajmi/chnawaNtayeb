@@ -692,3 +692,38 @@ prévalent. Corrections et arbitrages par rapport aux propositions antérieures 
     ingrédients, aucun cache mutable global ; preuves mesurables.
 11. **Anomalies maintenues ouvertes** : DT-01, DT-05, X-08, AR-4, B2-bis, SC-10, flake de
     contrat Q2 — jamais clôturées sur une seule absence de reproduction.
+
+### 11.17 Nettoyage des régions historiques et clôture du chantier A (27–28/11/2026)
+
+Séquence exécutée dans l'espace d'émulation isolé `demo-chnawa-i18n-sweep` (preuves :
+`preuves/region-orphelines-*.md` + artefacts `.vitest/audit-region-orphans-2026-11-27/`) :
+
+1. **Orphelines régions** : 328 lignes de `region_translations` classées orphelines
+   (164 anciens ids partagés) — correspondance par pays démontrée **164/164** (fr et ar
+   verbatim sur les régions qualifiées vivantes) ; diagnostic corrigé : les 328 lignes
+   sont les traductions de **164 entités vivantes non référencées** (les 10 ids IT/ML
+   `88`, `82`, `1`–`8` sont des ids légitimes mono-pays, jamais partagés — faux positif
+   d'audit documenté et corrigé, traçabilité conservée).
+2. **Préflight** : dump intégral testé (round-trip mémoire OK), scan transversal de
+   toutes les collections = **0 référence étrangère** aux 164 ids (exclusions
+   documentées : `entity_id` légitimes, `old_id` de l'artefact, champs `language` —
+   ids `fr`/`ar` coïncident avec des codes de langue) ; restauration réelle testée dans
+   un espace isolé (328/328, 164/164, fidélité hors révision technique).
+3. **Marquage** (GO limité) : 328/328 marqués `deleted: true`, 0 écriture hors
+   périmètre, idempotence RUN3 = 0 écriture ; comparaisons réconciliées (full-byte =
+   révisions seules ; contenu = 0 divergence) ; compteurs RUN1/RUN2 non persistés,
+   limite tracée (`provenanceNote`).
+4. **Purge physique** (GO explicite) : 328/328 supprimés, 0 résiduel, 1 878 documents
+   restants (= 2 206 − 328), **11/11 collections protégées byte-stable** (régions
+   intégrées de `countries`, `migration_region_ids` 453 entrées, IT/ML), RUN2 = 0 ;
+   anomalie : aucune. Réversibilité par le backup pré-purge + restauration testée.
+5. **Commits documentaires** (branche `feature/f2-conversions-availability`, aucun
+   push/PR) : `fa2472c`, `7d26de3`, `379433b`, `3eac751`, `aa14f5a`, **`478822a`
+   (clôture du chantier A)**.
+
+**Chantiers parallèles en cours (GO global, worktrees distincts)** : B
+(`docs/conversion-ingredient-audit` — audit consolidé des 118 ingrédients, lecture
+seule sur les données), C (`feature/conversion-engine-tests` — moteur conversions +
+tests, aucune donnée en base), D (`docs/f2-coherence-audit` — audit transversal
+lecture seule, en file d'orchestration). Aucun commit de chantier sans GO du chef ;
+aucune référence de conversion appliquée en base ; `c.à.s / L` reste non résolu.
