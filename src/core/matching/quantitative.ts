@@ -46,8 +46,12 @@ export interface EngineStockEntry {
   location?: StockLocation;
 }
 
-const asEquivalence = (raw: EngineEquivalence): IngredientEquivalence | null => {
-  const unitId = raw.unitId ?? raw.unit_id;
+// T1/T2 rehearsal finding (chef GO 28/11): the STORED row shape carries the unit at the ROW
+// level (`doc.unit_id`) — the equivalence object itself never has one. The fallback inherits
+// the row's unit so real storage rows are never silently dropped (tests used a shape real
+// rows never produce; the gap was latent: no caller supplies unitDocs yet).
+const asEquivalence = (raw: EngineEquivalence, rowUnitId?: string): IngredientEquivalence | null => {
+  const unitId = raw.unitId ?? raw.unit_id ?? rowUnitId;
   const factor = raw.referenceUnitsPerUnit ?? raw.reference_units_per_unit;
   if (!unitId || typeof factor !== 'number' || !Number.isFinite(factor) || factor <= 0) return null;
   if (raw.accuracy !== 'exact' && raw.accuracy !== 'estimated') return null;
@@ -69,7 +73,7 @@ export function ingredientConversionContextOf(
   for (const doc of unitDocs) {
     if (doc.ingredient_id !== ingredient.id) continue;
     allowed.push(doc.unit_id);
-    const equivalence = doc.equivalence ? asEquivalence(doc.equivalence) : null;
+    const equivalence = doc.equivalence ? asEquivalence(doc.equivalence, doc.unit_id) : null;
     if (equivalence) equivalences.push(equivalence);
   }
   return { ingredientId: ingredient.id, referenceUnitId: reference, equivalences, allowedUnitIds: allowed };

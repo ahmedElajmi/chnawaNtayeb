@@ -74,6 +74,22 @@ describe('ingredientConversionContextOf', () => {
     expect(context?.allowedUnitIds).toEqual(['kg', 'piece']);
   });
 
+  it('a STORED row shape (unit at the row level) keeps its equivalence — the T1/T2 rehearsal finding', () => {
+    // Real storage rows (parseStoredIngredientUnit) hold the unit at doc.unit_id; the
+    // equivalence object itself has none. The builder must inherit the row unit — a row
+    // whose equivalence is dropped would silently turn every conversion impossible.
+    const docs: EngineUnitDoc[] = [
+      {
+        ingredient_id: 'ing_a',
+        unit_id: 'piece',
+        equivalence: { reference_units_per_unit: 60, accuracy: 'estimated' } as unknown as EngineUnitDoc['equivalence'],
+      },
+    ];
+    const context = ingredientConversionContextOf(ingredient('ing_a', 'g'), docs);
+    expect(context?.equivalences).toEqual([{ unitId: 'piece', referenceUnitsPerUnit: 60, accuracy: 'estimated' }]);
+    expect(context?.allowedUnitIds).toEqual(['piece']);
+  });
+
   it('an invalid equivalence row is never converted into a factor (no invention)', () => {
     const docs: EngineUnitDoc[] = [
       {
