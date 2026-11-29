@@ -1,9 +1,8 @@
 import {
   BUILTIN_UNIT_OPTIONS,
-  createMemoryRegistry,
-  deriveUnitRegistrySeed,
-  registryRecordOf,
+  composeRuntimeLookup,
   unitLookupKey,
+  deriveUnitRegistrySeed,
   unitOptionsFromInfos,
   type IngredientUnitDoc,
   type RegistryUnitLookup,
@@ -194,13 +193,17 @@ export class UnitRegistryStore extends Store<UnitRegistryState> {
    * wins (the super admin may have refined a factor). Memoized until the collection
    * changes.
    */
+  /** The runtime lookup is TARGET-FIRST (chef arbitrage 29/11 — business data carries the
+   *  registry's technical `UNT_…` ids): a written form the target registry covers resolves
+   *  to its target id, NEVER to a seed twin; the derived seed only serves the units (and
+   *  tokens) the target registry does not carry — a cold start or an admin-removed unit. */
   registryLookup(): RegistryUnitLookup {
     if (!this.lookupCache) {
       const seed = deriveUnitRegistrySeed();
-      const records = new Map<string, ReturnType<typeof registryRecordOf>>();
-      for (const record of [...seed.units.map((entry) => entry.record), ...this.runtimeViews().map(registryRecordOf)])
-        records.set(record.id, record);
-      this.lookupCache = createMemoryRegistry([...records.values()], seed.aliases);
+      const { dimensions } = this.getState();
+      this.lookupCache = composeRuntimeLookup(seed, this.getState().units, dimensions, (unitId, language) =>
+        this.deps.i18n.textsOf('unit', unitId, language as Language).name
+      );
     }
     return this.lookupCache;
   }

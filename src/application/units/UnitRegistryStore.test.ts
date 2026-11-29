@@ -80,6 +80,34 @@ const nameRow = (unitId: string, language: string, name: string) => ({
   revision: 1,
 });
 
+describe('registryLookup — target-first resolution (chef arbitrage 29/11, UNT_ ids)', () => {
+  it('resolves a written form to the TARGET technical id, never to a seed twin', async () => {
+    const { store, unitTranslations, putUnit } = setup();
+    await putUnit({ id: 'UNT_SPOON', code: 'TABLESPOON', is_active: true });
+    unitTranslations.writer.put(nameRow('UNT_SPOON', 'fr', 'c.à.s') as unknown as Versioned);
+    await settle();
+    store.refreshAll?.();
+    const lookup = store.registryLookup();
+    // The seed derives a 'c-a-s' record too; the target MUST win the token.
+    const byToken = lookup.byToken('c.à.s');
+    expect(byToken?.id).toBe('UNT_SPOON');
+    expect(byToken?.factorToBase).toBeUndefined(); // the target record (no factor), not the seed twin
+    expect(lookup.byToken('TABLESPOON')?.id).toBe('UNT_SPOON'); // the functional code resolves too
+  });
+
+  it('the derived seed only serves the units the target registry does not carry', async () => {
+    const { store, unitTranslations, putUnit } = setup();
+    await putUnit({ id: 'UNT_G', code: 'GRAM', is_active: true });
+    unitTranslations.writer.put(nameRow('UNT_G', 'fr', 'g') as unknown as Versioned);
+    await settle();
+    const lookup = store.registryLookup();
+    expect(lookup.byToken('g')?.id).toBe('UNT_G'); // target wins the token
+    expect(lookup.byId('g')).toBeNull(); // no seed twin record behind a covered unit
+    // A built-in the target registry does NOT carry stays resolvable (cold start):
+    expect(lookup.byToken('pièce')?.id).toBe('piece'); // seed 'piece' — the target has no PIECE here
+  });
+});
+
 describe('UnitRegistryStore — strict target-form reading (chef switch 27/11)', () => {
   it('reads the names through the global i18n engine only — no legacy-field fallback', async () => {
     const { store, putUnit, unitTranslations } = setup();

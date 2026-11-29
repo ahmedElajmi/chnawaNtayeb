@@ -20,8 +20,10 @@
  * never repaired.
  */
 
-import { UNIT_ID_PATTERN, unitLookupKey, type UnitInfo, type UnitKind } from './info';
+import { UNIT_ID_PATTERN, unitLookupKey, type UnitDimension, type UnitInfo, type UnitKind } from './info';
 import { TARGET_DIMENSION_CODES, type TargetDimensionCode } from './unitCorrespondence';
+import { createMemoryRegistry, type RegistryUnitAlias, type RegistryUnitLookup, type UnitRecord } from './registry';
+import { registryRecordOf } from './info';
 
 /** Functional code of a unit or dimension: uppercase English, digits and underscores. */
 export const TARGET_CODE_PATTERN = /^[A-Z][A-Z0-9_]{0,63}$/;
@@ -214,4 +216,72 @@ export function targetUnitRuntime(unit: TargetUnit, dimension: TargetDimension |
     ...(typeof unit.base_factor === 'number' ? { factor_to_base: unit.base_factor } : {}),
     active: unit.is_active !== false,
   };
+}
+
+/**
+ * The RUNTIME lookup of a migrated registry (chef arbitrage 29/11 — the unit identities of
+ * business data are the central registry's technical `UNT_…` ids):
+ *
+ * - the TARGET records are the lookup: every written form (technical id, functional CODE,
+ *   symbol, and each localized name) resolves to the target `UNT_…` record;
+ * - the derived seed NEVER shadows a target unit: its records and written-form aliases are
+ *   kept ONLY for units (and tokens) the target registry does not carry — a cold start
+ *   (registry not yet materialized) or a built-in removed by the admin. A token the target
+ *   registry covers can therefore never silently resolve to a seed id;
+ * - the label tokens come from the caller's name resolver (translation rows keyed by the
+ *   unit id) — never embedded, never a legacy field.
+ */
+export function composeRuntimeLookup(
+  seed: {
+    units: readonly { record: UnitRecord; label: string }[];
+    aliases: readonly { alias: string; unitId: string }[];
+  },
+  targetUnits: readonly TargetUnit[],
+  targetDimensions: readonly TargetDimension[],
+  nameOf: (unitId: string, language: string) => string
+): RegistryUnitLookup {
+  const views = targetUnits.filter((u) => u.is_active !== false);
+  const targetRecords = views.map((u) => targetUnitRuntime(u, targetDimensions.find((d) => d.id === u.dimension_id)));
+  const targetIds = new Set(targetRecords.map((r) => r.id));
+
+  // Target aliases: id, CODE, symbol and every localized name of every active target unit.
+  const LANGUAGES = ['fr', 'derja', 'ar', 'derja_ar'];
+  const targetAliases: RegistryUnitAlias[] = [];
+  const targetTokens = new Set<string>();
+  for (const unit of views) {
+    const tokens = new Set<string>([unitLookupKey(unit.id), unitLookupKey(unit.code)]);
+    if (unit.symbol) tokens.add(unitLookupKey(unit.symbol));
+    for (const language of LANGUAGES) {
+      const name = nameOf(unit.id, language);
+      if (name && name.trim() !== '') tokens.add(unitLookupKey(name));
+    }
+    for (const token of tokens) {
+      targetTokens.add(token);
+      targetAliases.push({ alias: token, unitId: unit.id });
+    }
+  }
+
+  // Seed: a built-in is dropped ENTIRELY as soon as the target registry covers any of its
+  // tokens (its id, its label, or one of its seed aliases) — a covered unit keeps NO seed
+  // twin record, so `byId` can never silently answer with a seed identity. What survives
+  // serves only the units the target registry does not carry (cold start, admin removal).
+  const seedUnitTokens = new Map<string, Set<string>>();
+  for (const entry of seed.units) {
+    seedUnitTokens.set(entry.record.id, new Set([unitLookupKey(entry.record.id), unitLookupKey(entry.label)]));
+  }
+  for (const alias of seed.aliases) seedUnitTokens.get(alias.unitId)?.add(unitLookupKey(alias.alias));
+  const droppedSeedIds = new Set(
+    [...seedUnitTokens].filter(([, tokens]) => [...tokens].some((t) => targetTokens.has(t))).map(([id]) => id)
+  );
+  const seedRecords = seed.units
+    .map((entry) => entry.record)
+    .filter((record) => !targetIds.has(record.id) && !droppedSeedIds.has(record.id));
+  const seedAliases = seed.aliases.filter(
+    (a) => !droppedSeedIds.has(a.unitId) && !targetTokens.has(unitLookupKey(a.alias))
+  );
+
+  return createMemoryRegistry(
+    [...targetRecords.map(registryRecordOf), ...seedRecords],
+    [...targetAliases, ...seedAliases]
+  );
 }

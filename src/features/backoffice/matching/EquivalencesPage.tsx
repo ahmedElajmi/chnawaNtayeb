@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Plus, Power, Trash2, X } from 'lucide-react';
-import { unitDisplayLabel, type IngredientUnitDoc } from '@/core/units';
+import type { IngredientUnitDoc } from '@/core/units';
 import type { Ingredient } from '@/core/catalog';
 import { useBackofficeText } from '../i18n/useBackofficeText';
 import { format } from '../i18n/backofficeTexts';
@@ -49,7 +49,8 @@ export function EquivalencesPage() {
   const { catalogAdmin } = container;
   const { ingredients } = useCatalog();
   useStore(container.unitRegistry); // live rows: the page follows the database
-  const { getIngredientName } = useLanguage();
+  const { getIngredientName, language } = useLanguage();
+  const unitName = (unitId: string) => container.unitRegistry.unitName(unitId, language);
   const unitOptions = useUnitOptions();
   const lookup = useUnitRegistryLookup();
 
@@ -162,7 +163,7 @@ export function EquivalencesPage() {
   };
 
   const remove = async (row: IngredientUnitDoc) => {
-    if (!window.confirm(format(b.eqDeleteConfirm, { unit: unitDisplayLabel(row.unit_id) }))) return;
+    if (!window.confirm(format(b.eqDeleteConfirm, { unit: unitName(row.unit_id) }))) return;
     const result = await catalogAdmin.removeIngredientUnit(row);
     notify(result.ok ? b.eqDeleted : b.eqSavedLocal);
   };
@@ -335,11 +336,11 @@ export function EquivalencesPage() {
                     </div>
                   ) : (
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="text-sm font-bold text-ink">{unitDisplayLabel(row.unit_id)}</span>
+                      <span className="text-sm font-bold text-ink">{unitName(row.unit_id)}</span>
                       {row.equivalence && (
                         <span className="text-xs text-slate-600 dark:text-slate-300">
                           1 = {row.equivalence.reference_units_per_unit}{' '}
-                          {unitDisplayLabel(ingredient.conversion_reference_unit_id ?? '')}
+                          {unitName(ingredient.conversion_reference_unit_id ?? '')}
                           {' · '}
                           {row.equivalence.accuracy === 'exact' ? b.eqRowExact : b.eqRowEstimated}
                         </span>
@@ -362,7 +363,7 @@ export function EquivalencesPage() {
                         onClick={() => {
                           setEditingId(row.id);
                           setEditDraft({
-                            unitLabel: unitDisplayLabel(row.unit_id),
+                            unitLabel: unitName(row.unit_id),
                             value: String(row.equivalence?.reference_units_per_unit ?? ''),
                             accuracy: row.equivalence?.accuracy ?? 'estimated',
                             note: row.equivalence?.note ?? '',
