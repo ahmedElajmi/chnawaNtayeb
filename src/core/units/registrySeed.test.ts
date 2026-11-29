@@ -49,13 +49,24 @@ describe('deriveUnitRegistrySeed — derivation and integrity', () => {
     expect(unitRelationFactor('litre', 'kg', registry)).toBeNull(); // dimensions differ
   });
 
-  it('seeds the spoons as volume units WITHOUT an established factor (never invented)', () => {
+  it('seeds the spoons as volume units WITH their standard factors (D3 arbitrage 28/11)', () => {
     expect(registry.byId('c-a-s')?.dimension).toBe('volume');
-    expect(registry.byId('c-a-s')?.factorToBase).toBeUndefined();
+    expect(registry.byId('c-a-s')?.factorToBase).toBe(15);
     expect(registry.byId('c-a-c')?.dimension).toBe('volume');
-    expect(registry.standardFactor('c-a-s', 'ml')).toBeNull();
-    // And the mass conversion is never derived from the volume nature
+    expect(registry.byId('c-a-c')?.factorToBase).toBe(5);
+    expect(registry.standardFactor('c-a-s', 'ml')).toEqual({ factor: 15 });
+    expect(registry.standardFactor('c-a-c', 'l')).toEqual({ factor: 0.005 });
+    // And the MASS conversion is never derived from the volume nature (no universal
+    // mass conversion of the spoons — the per-ingredient values are ingredient_units rows)
     expect(registry.standardFactor('c-a-s', 'g')).toBeNull();
+  });
+
+  it('seeds the D5 written forms: « jaune » counted without factor, « gousse » alias of « gousses »', () => {
+    expect(registry.byId('jaune')?.dimension).toBeUndefined();
+    expect(registry.byId('jaune')?.factorToBase).toBeUndefined();
+    expect(registry.byToken('gousse')?.id).toBe(registry.byToken('gousses')?.id);
+    expect(registry.byToken('jaunes')?.id).toBe('jaune'); // plural written variant, same counted unit
+    expect(registry.byToken('pièces')?.id).toBe('piece'); // plural written variant (D5 N1 form « pièces (durs) »)
   });
 
   it('seeds the counted/commercial units without dimension and without factor', () => {

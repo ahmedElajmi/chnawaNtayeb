@@ -39,6 +39,7 @@ import type { Permission } from '@/core/review';
 import type { BackofficeTexts } from '../i18n/backofficeTexts';
 import {
   EngineBoostsPage,
+  EngineEquivalencesPage,
   EngineHistoryPage,
   EnginePublishBar,
   EngineScenariosPage,
@@ -168,6 +169,7 @@ export const BACKOFFICE_SECTIONS: readonly BackofficeSection[] = [
       { page: ENGINE_PAGES.substitutions, label: (b) => b.engineSubstitutions, element: <EngineSubstitutionsPage /> },
       { page: ENGINE_PAGES.tuning, label: (b) => b.engineTuning, element: <EngineTuningPage /> },
       { page: ENGINE_PAGES.history, label: (b) => b.engineHistory, element: <EngineHistoryPage /> },
+      { page: ENGINE_PAGES.equivalences, label: (b) => b.eqTitle, element: <EngineEquivalencesPage /> },
     ],
   },
   {

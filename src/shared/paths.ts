@@ -76,6 +76,7 @@ export const ENGINE_PAGES = {
   substitutions: 'remplacements',
   tuning: 'reglages',
   history: 'historique',
+  equivalences: 'equivalences',
 } as const;
 
 export type BackofficePageId = (typeof BACKOFFICE_PAGES)[keyof typeof BACKOFFICE_PAGES];

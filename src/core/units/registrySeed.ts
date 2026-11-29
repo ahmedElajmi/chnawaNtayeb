@@ -30,9 +30,25 @@ import { MASS, VOLUME, parseMeasure } from './units';
 import { createMemoryRegistry } from './registry';
 import type { RegistryUnitAlias, RegistryUnitLookup, UnitDimension, UnitRecord } from './registry';
 
-/** Volume units whose standard factor to ml is not established in the code (chef
- *  correction: a spoon IS a volume unit). Seeded without a factor, never invented. */
-const VOLUME_WITHOUT_ESTABLISHED_FACTOR: readonly string[] = ['c.à.s', 'c.à.c'];
+/** Standard spoon volumes, established by the chef's D3 arbitrage (28/11/2026): a spoon is
+ *  a VOLUME unit with a standard metric factor — initial configuration, editable in the
+ *  backoffice like every registry unit. This makes spoon↔ml/L conversions work universally
+ *  (same dimension, exact standard leg); it is NEVER a universal MASS conversion: the
+ *  per-ingredient mass values (7.5 g/c.à.s of flour…) live in `ingredient_units` rows,
+ *  declared per ingredient with their own accuracy (D3, estimated). */
+const VOLUME_STANDARD_FACTORS: Readonly<Record<string, number>> = { 'c.à.s': 15, 'c.à.c': 5 };
+
+/** Counted units used ONLY as recipe-line written forms (not purchase units): seeded as
+ *  counted units without any factor (D5 N4 arbitrage — « jaunes (jaune d'œuf) »). */
+const RECIPE_FORM_COUNTED_UNITS: readonly string[] = ['jaune'];
+
+/** Written-form variants resolved as aliases of an existing unit (D5 N3 — singular
+ *  « gousse » against the seeded « gousses »): label variants, never new factors. */
+const WRITTEN_FORM_ALIASES: readonly { alias: string; unitLabel: string }[] = [
+  { alias: 'gousse', unitLabel: 'gousses' },
+  { alias: 'pièces', unitLabel: 'pièce' },
+  { alias: 'jaunes', unitLabel: 'jaune' },
+];
 
 /** One unit of the seed: the registry record plus its display label (the alias base). */
 export interface UnitSeedEntry {
@@ -45,6 +61,10 @@ export interface UnitRegistrySeed {
   units: readonly UnitSeedEntry[];
   aliases: readonly RegistryUnitAlias[];
 }
+
+/** Whether a unit id already exists in the accumulated seed (dedup guard for the D5 additions). */
+const knownIdSet = (units: readonly UnitSeedEntry[], id: string): boolean =>
+  units.some((u) => u.record.id === id);
 
 /** Canonical id of a factor group: the shortest key, ties broken lexicographically. */
 const canonicalOf = (keys: readonly string[]): string =>
@@ -84,11 +104,13 @@ const deriveFamily = (
 const deriveLabelUnit = (label: string): UnitSeedEntry | null => {
   const id = unitIdFromLabel(label);
   if (!id) return null;
-  // A spoon IS a volume unit (chef correction), but the text parser reads it as a counted
-  // thing (no established factor): the explicit classification comes first, no factor is
-  // ever invented.
-  if (VOLUME_WITHOUT_ESTABLISHED_FACTOR.includes(label)) {
-    return { record: { id, dimension: 'volume', active: true }, label };
+  // A spoon IS a volume unit with a STANDARD factor (D3 arbitrage): exact volume leg to ml.
+  if (label in VOLUME_STANDARD_FACTORS) {
+    return { record: { id, dimension: 'volume', factorToBase: VOLUME_STANDARD_FACTORS[label], active: true }, label };
+  }
+  // A recipe-form counted unit (D5 N4): a counted thing, never a factor.
+  if (RECIPE_FORM_COUNTED_UNITS.includes(label)) {
+    return { record: { id, active: true }, label };
   }
   const measure = parseMeasure(label);
   if (!measure) return null; // « c.à.s / L »: presence only (chef arbitrage)
@@ -135,6 +157,16 @@ export function deriveUnitRegistrySeed(): UnitRegistrySeed {
     if (!label || seen.has(label)) continue;
     seen.add(label);
     push(deriveLabelUnit(label));
+  }
+  // D5 N3/N4 (after the builtins so the target units exist): « jaune » joins the registry
+  // as a counted unit (no factor), « gousse » resolves as an alias of « gousses ».
+  for (const label of RECIPE_FORM_COUNTED_UNITS) {
+    const id = unitIdFromLabel(label);
+    if (id && !knownIdSet(units, id)) units.push({ record: { id, active: true }, label });
+  }
+  for (const { alias, unitLabel } of WRITTEN_FORM_ALIASES) {
+    const targetId = unitIdFromLabel(unitLabel);
+    if (targetId && knownIdSet(units, targetId)) aliases.push({ alias, unitId: targetId });
   }
   return {
     dimensions: [{ id: 'mass' as UnitDimension }, { id: 'volume' as UnitDimension }],

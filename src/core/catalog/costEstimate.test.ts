@@ -76,10 +76,13 @@ describe('suggestRecipeCost', () => {
       },
       byId
     );
+    // D3 (28/11): the spoons carry their standard volume factors — « c.à.s » converts to
+    // the litre family, so an oil priced per L is now priced through « c.à.s » (3 c.à.s =
+    // 45 ml = 0.045 L → 0.45..0.45 DT). Mass conversions stay per-ingredient (never universal).
     expect(suggestion).toEqual({
-      range: { min: 2.6, max: 3.1 },
-      priced: 2,
-      unpriced: ['huile', 'inconnu'],
+      range: { min: 3.1, max: 3.6 },
+      priced: 3,
+      unpriced: ['inconnu'],
       suspicious: [],
     });
   });

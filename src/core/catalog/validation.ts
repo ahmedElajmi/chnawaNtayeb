@@ -211,6 +211,18 @@ export function parseStoredIngredient(raw: unknown): Ingredient | null {
   if (legacyLabel !== undefined && (typeof legacyLabel !== 'string' || legacyLabel.trim() === '')) return null;
   const reference = renamed.conversion_reference_unit_id;
   if (reference !== undefined && (typeof reference !== 'string' || reference.trim() === '')) return null;
+  // D5 N3: per-ingredient written-form aliases — shape only here (the TARGET is validated
+  // against the live registry by the backoffice); a malformed map is never emitted.
+  const rawAliases = renamed.written_unit_aliases;
+  if (rawAliases !== undefined) {
+    if (typeof rawAliases !== 'object' || rawAliases === null || Array.isArray(rawAliases)) return null;
+    const aliasEntries = Object.entries(rawAliases as Record<string, unknown>).filter(
+      ([form, target]) => typeof form === 'string' && form.trim() !== '' && typeof target === 'string' && target.trim() !== ''
+    );
+    const aliases: Record<string, string> = {};
+    for (const [form, target] of aliasEntries) aliases[form.trim()] = (target as string).trim();
+    if (Object.keys(aliases).length > 0) (renamed as { written_unit_aliases?: Record<string, string> }).written_unit_aliases = aliases;
+  }
   const withNames = {
     ...renamed,
     // A category deleted or never known keeps the ingredient readable, in "Other"

@@ -185,6 +185,39 @@ describe('specific conversions — equivalences through the ingredient reference
   });
 });
 
+describe('D5 written forms — qualifiers stripped as fallback, per-ingredient aliases', () => {
+  // D5 N1/N2 (28/11): a trailing parenthesised qualifier is a descriptor, never a unit —
+  // resolved as a FALLBACK so composed labels (« boîte (400 ml) ») keep resolving verbatim.
+  it('resolves a recipe form through its stripped qualifier (g (blanc ou cuisse) → g)', () => {
+    expect(convert(300, 'g (blanc ou cuisse)', 'kg', tomato)).toEqual({ verdict: 'exact', value: 0.3 });
+  });
+
+  it('keeps composed labels verbatim-first (boîte (400 ml) → l stays exact standard)', () => {
+    expect(convert(2, 'boîte (400 ml)', 'l', salt)).toEqual({ verdict: 'exact', value: 0.8 });
+  });
+
+  // D5 N3: the per-ingredient written form (« baguette » for the bread ingredient only)
+  // resolves through context.unitAliases — never a global alias, never a new unit.
+  const bread: IngredientConversionContext = {
+    ingredientId: 'ing_pain_baguette',
+    referenceUnitId: 'g',
+    equivalences: [{ unitId: 'piece', referenceUnitsPerUnit: 300, accuracy: 'estimated' }],
+    allowedUnitIds: ['piece'],
+    unitAliases: { baguette: 'piece' },
+  };
+  it('resolves the ingredient written form through its alias (baguette → pièce → g, estimated)', () => {
+    expect(convert(1, 'baguette (s rassis)', 'g', bread)).toEqual({ verdict: 'estimated', value: 300 });
+  });
+
+  it('never leaks a per-ingredient alias to another ingredient (no global alias)', () => {
+    expect(convert(1, 'baguette', 'g', tomato).verdict).toBe('impossible');
+  });
+
+  it('a parenthesised whole form is never stripped away', () => {
+    expect(convert(1, '(pièce)', 'g', tomato).verdict).toBe('impossible');
+  });
+});
+
 describe('cache namespaces — standard by pair, specific by (ingredient, pair)', () => {
   it('never shares a specific plan between two ingredients', () => {
     const a = parseIngredientConversionContext({

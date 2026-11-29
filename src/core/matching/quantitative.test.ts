@@ -90,6 +90,20 @@ describe('ingredientConversionContextOf', () => {
     expect(context?.allowedUnitIds).toEqual(['piece']);
   });
 
+  it('an explicitly deactivated row is inert (kept for the admin, skipped by the engine)', () => {
+    const docs: EngineUnitDoc[] = [
+      {
+        ingredient_id: 'ing_a',
+        unit_id: 'piece',
+        active: false,
+        equivalence: { reference_units_per_unit: 60, accuracy: 'estimated' } as unknown as EngineUnitDoc['equivalence'],
+      },
+    ];
+    const context = ingredientConversionContextOf(ingredient('ing_a', 'g'), docs);
+    expect(context?.equivalences).toEqual([]);
+    expect(context?.allowedUnitIds).toEqual([]);
+  });
+
   it('an invalid equivalence row is never converted into a factor (no invention)', () => {
     const docs: EngineUnitDoc[] = [
       {

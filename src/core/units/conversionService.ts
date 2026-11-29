@@ -43,6 +43,7 @@ import { createConversionTable } from './conversionTable';
 import type { RegistryUnitLookup } from './registry';
 import {
   equivalenceFor,
+  stripUnitQualifier,
   type EquivalenceAccuracy,
   type IngredientConversionContext,
   type IngredientEquivalence,
@@ -154,10 +155,26 @@ export function createIngredientConversionService(lookup: RegistryUnitLookup): I
   const ingredientPlans = new Map<string, ConversionPlan>();
   const pairKey = (unit: string, targetUnit: string) =>
     JSON.stringify([unitLookupKey(unit), unitLookupKey(targetUnit)]);
-  const resolvePlan = (unit: string, targetUnit: string, context: IngredientConversionContext): ConversionPlan => {
-    // Identity (registry-known units).
-    const from = lookup.byToken(unit);
-    const to = lookup.byToken(targetUnit);
+  /** D5 N1/N2 + N3: resolution order — (1) the form verbatim (composed labels like
+   *  « boîte (400 ml) » ARE registry identities: the qualifier strip must never destroy
+   *  them), (2) the form minus its trailing parenthesised qualifier (a descriptive
+   *  complement: "g (blanc ou cuisse)" → "g"), (3) the ingredient's own written forms
+   *  (per-ingredient rattachement, never global). Null when nothing resolves. */
+  const resolveUnitRecord = (form: string, context: IngredientConversionContext) => {
+    const direct = lookup.byToken(form);
+    if (direct) return direct;
+    const stripped = stripUnitQualifier(form);
+    if (stripped !== form) {
+      const strippedRecord = lookup.byToken(stripped);
+      if (strippedRecord) return strippedRecord;
+    }
+    const aliasTarget = context.unitAliases?.[unitLookupKey(stripped)];
+    return aliasTarget ? lookup.byId(aliasTarget) : null;
+  };
+  const resolvePlan = (rawUnit: string, rawTargetUnit: string, context: IngredientConversionContext): ConversionPlan => {
+    // Identity (registry-known units, written forms included — see resolveUnitRecord).
+    const from = resolveUnitRecord(rawUnit, context);
+    const to = resolveUnitRecord(rawTargetUnit, context);
     if (from && to && from.id === to.id) return { kind: 'identity' };
     // Standard — registry factors.
     if (from && to) {
@@ -166,8 +183,8 @@ export function createIngredientConversionService(lookup: RegistryUnitLookup): I
     }
     // Standard — text fallback. The text table resolves the pair once; its per-call
     // verdict depends on the quantity only through `invalid-quantity` (excluded above).
-    const textProbe = textTable.convertRequired(1, unit, targetUnit);
-    if (textProbe.verdict === 'exact') return { kind: 'text', unit, targetUnit };
+    const textProbe = textTable.convertRequired(1, rawUnit, rawTargetUnit);
+    if (textProbe.verdict === 'exact') return { kind: 'text', unit: rawUnit, targetUnit: rawTargetUnit };
     // Specific — equivalences through the reference.
     if (from && to && context.referenceUnitId) {
       const fromSide = resolveSide(from.id, context, lookup);
