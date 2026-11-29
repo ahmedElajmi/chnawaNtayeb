@@ -990,3 +990,29 @@ jamais touchées. Rapport : `preuves/sweep-categories-optiona-rapport-2026-11-28
   arbres réels (sous décision d'accès), soit par un contrôle étendu à la base réelle
   (décision explicite du chef, lecture seule garantie). La garde m7 demeure la garantie
   permanente à l'écriture, quel que soit l'état des données existantes.
+### 11.27 Wave 1 appliquée sur `demo-chnawa-f2-wave1` (29/11, GO du chef)
+
+**Exécution de bout en bout** (rapport : `preuves/wave1-application-2026-11-29.md`) :
+registre initialisé par rejeu M1+M4 (**36 unités héritées dont `jaune`** — l'écart vs la
+baseline 35 a été signalé puis arbitré par le chef, option A « conserver le seed actuel » ;
+M4 : 35 converties ; registre **186 docs**), puis périmètre réconcilié : **113 documents
+`ingredients`** (1 put entier chacun, référence + alias baguette inclus), **55 lignes
+`ingredient_units`** (exact 4 / estimated 51), **2 facteurs registre** (TABLESPOON 15,
+TEASPOON 5), **0 suppression**.
+
+**Différentiel B3 exact : 170 documents** (168 créés + 2 mis à jour, `_sync_meta`
+inchangé) ; **état final 354 docs** ; intégrité verte (tout `unit_id`/référence en
+`UNT_…`, 0 fuite seed, 0 doublon, FK résolues, 35 traductions cohérentes) ; **11/11
+verdicts moteur** (les 10 scénarios validés + le verdict pesto issu de l'arbitrage
+option b — contrôle d'ancrage, sans élargissement du périmètre) ; **idempotence prouvée**
+(170 re-puts → état byte-identique) ; **isolation prouvée** (empreintes byte-stables des
+4 espaces existants, B1 = m4-legacy intact).
+
+**Deux défauts du script de vérification** (détectés par ses gardes, documentés) : filtre
+d'unités actives laissant passer les records nuls des tombstones ; records de registre lus
+avant l'écriture des facteurs cuillères. Corrigés dans le script, sans toucher aux données
+métier (puts entiers → reconvergence de la reprise).
+
+`demo-chnawa-f2-wave1` porte désormais le registre cible en ids techniques `UNT_…` et les
+données de conversion complètes. Restent sous GO distincts : commit documentaire, T7
+(campagne finale), T8 (intégration).
