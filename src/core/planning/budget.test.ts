@@ -10,7 +10,7 @@ const ingredients = [
     name_derja: 'Tomate',
     name_ar: 'طماطم',
     category: 'vegetables',
-    unit_default: 'kg',
+    default_purchase_unit_id: 'kg',
     price_min_tnd: 10,
     price_max_tnd: 20,
   },

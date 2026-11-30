@@ -3,6 +3,7 @@ import { GroceryListView } from '@/features/grocery/components/GroceryListView';
 import { GroceryHistoryPanel } from '@/features/grocery/components/GroceryHistoryPanel';
 import { useCatalog, useKitchen } from '@/app/ContainerContext';
 import { useLanguage } from '@/app/providers/LanguageContext';
+import { ingredientPurchaseUnitLabel } from '@/core/catalog';
 
 export function GroceryPage() {
   const { groceryLists, kitchen } = useKitchen();
@@ -33,7 +34,7 @@ export function GroceryPage() {
               ingredient_id: ingredient.id,
               name: getIngredientName(ingredient),
               quantity: 1,
-              unit: ingredient.unit_default,
+              unit: ingredientPurchaseUnitLabel(ingredient),
               category: ingredient.category,
             },
           ])

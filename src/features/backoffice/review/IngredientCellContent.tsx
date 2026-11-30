@@ -29,13 +29,13 @@ export function IngredientCellContent({
   if (part === 'details')
     return (
       <p className="text-xs">
-        {categories.path(item.category) || item.category} · {item.unit_default || <Empty />}
+        {categories.path(item.category) || item.category} · {item.default_purchase_unit_id || <Empty />}
       </p>
     );
   if (part === 'price')
     return (
       <p className="text-sm font-bold">
-        {formatPriceRange({ min: item.price_min_tnd, max: item.price_max_tnd }, 'DT')} / {item.unit_default}
+        {formatPriceRange({ min: item.price_min_tnd, max: item.price_max_tnd }, 'DT')} / {item.default_purchase_unit_id}
       </p>
     );
   return (

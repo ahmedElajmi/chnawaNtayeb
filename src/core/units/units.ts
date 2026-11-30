@@ -8,8 +8,11 @@ export interface Measure {
 
 export type UnitFamily = Measure['kind'];
 
-const MASS: Record<string, number> = { g: 1, gr: 1, kg: 1000 };
-const VOLUME: Record<string, number> = { ml: 1, cl: 10, dl: 100, l: 1000, litre: 1000, litres: 1000 };
+/** Exact factors to the base of each family (g, ml), written once — the single source of
+ *  the standard conversions (`parseAmount`) AND of the registry seed derivation
+ *  (lot F2-L2-a, M1: the seed materializes these tables, never redeclares them). */
+export const MASS: Record<string, number> = { g: 1, gr: 1, kg: 1000 };
+export const VOLUME: Record<string, number> = { ml: 1, cl: 10, dl: 100, l: 1000, litre: 1000, litres: 1000 };
 
 /** Readable aliases offered to the user for each comparable family. */
 const MASS_UNITS = ['g', 'kg', 'gr'];
@@ -77,17 +80,29 @@ export function getCompatibleUnits(unit: string): string[] {
  * same family for mass and volume, the very same counted thing for the rest. Case, spacing
  * and French plurals are ignored ("pièces" and "pièce" are the same unit).
  */
-export function areUnitsCompatible(a: string, b: string): boolean {
-  const source = parseMeasure(a);
-  const target = parseMeasure(b);
+/** How two unit texts relate, from pre-parsed measures — the single source of the
+ *  compatibility mechanics, shared by `areUnitsCompatible` and the memoized table
+ *  (lot F2-L1: no duplicated rule). */
+export type UnitRelation = 'exact' | 'incompatible' | 'unknown';
+
+export function relateUnits(
+  source: Measure | null,
+  sourceRaw: string,
+  target: Measure | null,
+  targetRaw: string
+): UnitRelation {
   if (!source || !target) {
     // Units that cannot be compared only match themselves, written the same way
-    const raw = normalizeRaw(a);
-    return raw !== '' && raw === normalizeRaw(b);
+    const raw = normalizeRaw(sourceRaw);
+    return raw !== '' && raw === normalizeRaw(targetRaw) ? 'exact' : 'unknown';
   }
-  if (source.kind !== target.kind) return false;
-  if (source.kind === 'count') return source.label === target.label;
-  return true;
+  if (source.kind !== target.kind) return 'incompatible';
+  if (source.kind === 'count') return source.label === target.label ? 'exact' : 'incompatible';
+  return 'exact';
+}
+
+export function areUnitsCompatible(a: string, b: string): boolean {
+  return relateUnits(parseMeasure(a), a, parseMeasure(b), b) === 'exact';
 }
 
 /**
@@ -95,16 +110,23 @@ export function areUnitsCompatible(a: string, b: string): boolean {
  * Returns null when the units are not compatible or unknown ("c.à.s" -> "kg"); units that
  * cannot be compared only convert to themselves, unchanged.
  */
-export function convertQuantity(quantity: number, from: string, to: string): number | null {
+/** The single conversion mechanics, from pre-parsed measures (see `relateUnits`).
+ *  Returns null for an unknown or incompatible pair — the raw texts resolve the
+ *  non-comparable case (equal raw texts convert to themselves, unchanged). */
+export function convertQuantities(
+  quantity: number,
+  source: Measure | null,
+  sourceRaw: string,
+  target: Measure | null,
+  targetRaw: string
+): number | null {
   if (!Number.isFinite(quantity)) return null;
-  const source = parseMeasure(from);
-  const target = parseMeasure(to);
-  if (!source || !target) {
-    const raw = normalizeRaw(from);
-    return raw !== '' && raw === normalizeRaw(to) ? quantity : null;
-  }
-  if (source.kind !== target.kind) return null;
-  if (source.kind === 'count' && source.label !== target.label) return null;
-  if (source.amount === target.amount) return quantity;
+  const relation = relateUnits(source, sourceRaw, target, targetRaw);
+  if (relation !== 'exact') return null;
+  if (source === null || target === null || source.amount === target.amount) return quantity;
   return round((quantity * source.amount) / target.amount, 3);
+}
+
+export function convertQuantity(quantity: number, from: string, to: string): number | null {
+  return convertQuantities(quantity, parseMeasure(from), from, parseMeasure(to), to);
 }

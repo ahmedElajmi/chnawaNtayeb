@@ -1,10 +1,10 @@
-import { createContext, useContext, useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useSyncExternalStore, createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 import type { ReviewStore, SearchKind, Store } from '@/application';
 import type { ReviewKind } from '@/core/review';
 import { enabledCountries } from '@/core/accounts';
 import type { CategoryKind } from '@/core/categories';
 import { recipeCostRange, type Ingredient, type PriceRange, type Recipe } from '@/core/catalog';
-import type { UnitKind } from '@/core/units';
+import type { RegistryUnitLookup, UnitKind } from '@/core/units';
 import { useLanguage } from './providers/LanguageContext';
 import type { Container } from './container';
 
@@ -74,21 +74,36 @@ export const useKitchen = () => {
   };
 };
 
-/** Description configured in the backoffice for a unit label ('' when none), in the current language. */
+/** Description configured for a unit label ('' when none), in the current language —
+ *  resolved by the dedicated unit-registry store (screens never resolve i18n themselves). */
 export const useUnitDescription = (unit: string): string => {
-  const { catalog } = useContainer();
-  useStore(catalog); // follows the shared `units` collection live
+  const { unitRegistry } = useContainer();
+  useStore(unitRegistry);
   const { language } = useLanguage();
-  return catalog.unitDescriptionOf(unit, language) ?? '';
+  return unitRegistry.unitDescription(unit, language);
 };
 
 /** Unit labels offered while a quantity is typed, with their kind (registry, or common units
  *  while the registry is empty), following the shared `units` collection live. */
 export const useUnitOptions = (): Array<{ label: string; kind: UnitKind }> => {
-  const { catalog } = useContainer();
-  useStore(catalog); // follows the shared `units` collection live
-  return catalog.unitOptions();
+  const { unitRegistry } = useContainer();
+  useStore(unitRegistry);
+  const { language } = useLanguage();
+  return unitRegistry.unitOptions(language);
 };
+
+/** The live central-registry lookup (lot F2-L2-c): the shared `units` collection
+ *  composed into a `RegistryUnitLookup`, with the seed (the code's own tables) always
+ *  merged in — the built-in units stay resolvable while the registry loads or when a
+ *  custom unit is removed. Memoized by the dedicated store; the persisted alias
+ *  collection is REMOVED (chef framework 26/11): the written forms resolve through the
+ *  seed's derived tokens (runtime, nothing stored) and, after the target model lands,
+ *  id/code/symbol + localized names. */
+export function useUnitRegistryLookup(): RegistryUnitLookup {
+  const { unitRegistry } = useContainer();
+  useStore(unitRegistry);
+  return unitRegistry.registryLookup();
+}
 
 export const useMatchingSettings = () => {
   const { matchingSettings } = useContainer();

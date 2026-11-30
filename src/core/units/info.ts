@@ -1,4 +1,5 @@
 import type { Versioned } from '../sync';
+import type { UnitRecord } from './registry';
 import { parseMeasure } from './units';
 
 /** What a unit measures: a mass (g, kg…), a volume (ml, l…), a counted thing ("pièce",
@@ -7,6 +8,12 @@ export type UnitKind = 'mass' | 'volume' | 'count' | 'other';
 
 /** Every kind a unit may have, in display order (mass and volume first: they convert). */
 export const UNIT_KINDS: readonly UnitKind[] = ['mass', 'volume', 'count', 'other'];
+
+/** Physical dimensions of the central unit registry (lot F2-L2-a, chef correction: two
+ *  standard dimensions only — counted/commercial units carry NO dimension and are never
+ *  merged into a "count" dimension). Owned here (unit concepts); `registry.ts` re-exports. */
+export type UnitDimension = 'mass' | 'volume';
+export const UNIT_DIMENSIONS: readonly UnitDimension[] = ['mass', 'volume'];
 
 const KIND_ORDER: Record<UnitKind, number> = { mass: 0, volume: 1, count: 2, other: 3 };
 
@@ -38,15 +45,40 @@ export interface UnitInfo extends Versioned {
   description_derja: string;
   description_ar: string;
   description_derja_ar?: string;
+  /** --- Central registry fields (lot F2-L2-a, chef correction: three classes, never merged). --- */
+  /** Physical dimension; ABSENT for counted/commercial units (never a "count" dimension). */
+  dimension?: UnitDimension;
+  /** Exact factor to the dimension base (g or ml); the base unit itself is 1. Absent when no
+   *  standard factor is established (a spoon until the super admin declares it) — never invented. */
+  factor_to_base?: number;
+  /** False = deactivated (C4: referenced units are never deleted — kept for history, ids
+   *  immutable, not proposed for new configurations). */
+  active?: boolean;
 }
 
-/** Allowed characters of a unit id (also checked by the database rules). */
-export const UNIT_ID_PATTERN = /^[a-z0-9_-]{1,64}$/;
+/** Allowed characters of a unit id (also checked by the database rules). Upper AND lower
+ *  case: the historical ids are slugs (`kg`), the target-registry ids are prefixed
+ *  generated identities (`UNT_…`, `DIM_…` — chef framework 26/11). */
+export const UNIT_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** Lookup key of a unit label or id: case, spacing and trim are ignored ("KG" = "kg"). */
 export const unitLookupKey = (value: string) => value.trim().toLowerCase().replace(/\s+/g, ' ');
 
 const lookupKey = unitLookupKey;
+
+/**
+ * The registry record of a persisted unit (CT-A2 shape): the mapping is explicit, the
+ * contract types never leak into the persistence fields. `active` defaults to true; a
+ * deactivation travels as an explicit false.
+ */
+export function registryRecordOf(unit: UnitInfo): UnitRecord {
+  return {
+    id: unit.id,
+    ...(unit.dimension ? { dimension: unit.dimension } : {}),
+    ...(unit.factor_to_base !== undefined ? { factorToBase: unit.factor_to_base } : {}),
+    active: unit.active !== false,
+  };
+}
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
@@ -77,9 +109,28 @@ export function parseStoredUnitInfo(raw: unknown): UnitInfo | null {
   if (raw.deleted === true) return null;
   const label = text(raw.label).trim();
   if (!label) return null;
+  // French description: required on the WRITE path (backoffice validation), tolerated
+  // empty on reads since the registry evolution (lot F2-L2-a): a unit may exist for the
+  // conversion without being described yet — the front office shows nothing, never a
+  // default text written in the code.
   const description_fr = text(raw.description_fr).trim();
-  if (!description_fr) return null;
   const kind = (UNIT_KINDS as readonly unknown[]).includes(raw.kind) ? (raw.kind as UnitKind) : inferUnitKind(label);
+  // Registry fields (lot F2-L2-a): absent on the legacy UnitInfo documents — defaults are
+  // the legacy behavior (no dimension, no factor, active). An inconsistent factor (without
+  // a dimension, or not positive finite) makes the whole document invalid: dropped, never
+  // silently repaired (C3 integrity).
+  const dimension = (UNIT_DIMENSIONS as readonly unknown[]).includes(raw.dimension)
+    ? (raw.dimension as UnitDimension)
+    : undefined;
+  if (raw.dimension !== undefined && dimension === undefined) return null;
+  let factor_to_base: number | undefined;
+  if (raw.factor_to_base !== undefined) {
+    if (dimension === undefined) return null;
+    if (typeof raw.factor_to_base !== 'number' || !Number.isFinite(raw.factor_to_base) || raw.factor_to_base <= 0)
+      return null;
+    factor_to_base = raw.factor_to_base;
+  }
+  const active = raw.active === undefined ? true : raw.active === true;
   const unit: UnitInfo = {
     id: raw.id,
     label,
@@ -87,6 +138,9 @@ export function parseStoredUnitInfo(raw: unknown): UnitInfo | null {
     description_fr,
     description_derja: text(raw.description_derja),
     description_ar: text(raw.description_ar),
+    ...(active !== true ? { active: false } : {}),
+    ...(dimension ? { dimension } : {}),
+    ...(factor_to_base !== undefined ? { factor_to_base } : {}),
   };
   if (text(raw.description_derja_ar).trim()) unit.description_derja_ar = text(raw.description_derja_ar);
   if (typeof raw.revision === 'number') unit.revision = raw.revision;
@@ -151,10 +205,18 @@ export function unitDescriptionIndex(units: readonly UnitInfo[]): ReadonlyMap<st
   return index;
 }
 
-export type UnitInfoProblem = 'id-invalid' | 'label-required' | 'label-taken' | 'description-required' | 'kind-invalid';
+export type UnitInfoProblem =
+  | 'id-invalid'
+  | 'label-required'
+  | 'label-taken'
+  | 'description-required'
+  | 'kind-invalid'
+  | 'dimension-invalid'
+  | 'factor-without-dimension'
+  | 'factor-not-positive-finite';
 
 export interface UnitInfoError {
-  field: 'id' | 'label' | 'description' | 'kind';
+  field: 'id' | 'label' | 'description' | 'kind' | 'dimension' | 'factor';
   problem: UnitInfoProblem;
 }
 
@@ -170,6 +232,13 @@ export function validateUnitInfo(candidate: UnitInfo, all: readonly UnitInfo[]):
   if (!(UNIT_KINDS as readonly unknown[]).includes(candidate.kind))
     errors.push({ field: 'kind', problem: 'kind-invalid' });
   if (!candidate.description_fr.trim()) errors.push({ field: 'description', problem: 'description-required' });
+  if (candidate.dimension !== undefined && !(UNIT_DIMENSIONS as readonly unknown[]).includes(candidate.dimension))
+    errors.push({ field: 'dimension', problem: 'dimension-invalid' });
+  if (candidate.factor_to_base !== undefined) {
+    if (candidate.dimension === undefined) errors.push({ field: 'factor', problem: 'factor-without-dimension' });
+    else if (!(Number.isFinite(candidate.factor_to_base) && candidate.factor_to_base > 0))
+      errors.push({ field: 'factor', problem: 'factor-not-positive-finite' });
+  }
   const key = lookupKey(candidate.label || candidate.id);
   const others = all.filter((u) => u.id !== candidate.id && !u.deleted);
   if (key && others.some((u) => lookupKey(u.label) === key || lookupKey(u.id) === key))

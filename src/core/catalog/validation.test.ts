@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { initialIngredients, initialRecipes } from './index';
 import {
+  assignStepIds,
   normalizeSteps,
   parseImageUrl,
   parseStoredIngredient,
@@ -24,6 +25,18 @@ describe('normalizeSteps', () => {
       { step_number: 1, instruction_fr: 'Couper', instruction_derja: '', instruction_ar: '' },
       { step_number: 2, instruction_fr: 'Cuire', instruction_derja: 'Tayyeb', instruction_ar: '' },
     ]);
+  });
+
+  it('keeps the stable id of a surviving step (global i18n: translations keyed on it)', () => {
+    const steps = normalizeSteps([{ ...step(' Couper '), id: 'STP_58154512285117887245' }, { ...step(' Cuire ') }]);
+    expect(steps.map((s) => s.id)).toEqual(['STP_58154512285117887245', undefined]);
+    expect(steps.map((s) => s.step_number)).toEqual([1, 2]);
+  });
+
+  it('assigns ids only where missing (injected generator, existing ids verbatim)', () => {
+    const steps = assignStepIds([{ ...step('Couper'), id: 'STP_1' }, step('Cuire')], (prefix) => `${prefix}_NEW`);
+    expect(steps[0].id).toBe('STP_1');
+    expect(steps[1].id).toBe('STP_NEW');
   });
 });
 
@@ -61,7 +74,7 @@ describe('validateIngredient', () => {
 
   it('requires a French name, a unit and a valid price range', () => {
     expect(validateIngredient({ ...ing, name_fr: '' }).ok).toBe(false);
-    expect(validateIngredient({ ...ing, unit_default: ' ' }).ok).toBe(false);
+    expect(validateIngredient({ ...ing, default_purchase_unit_id: ' ' }).ok).toBe(false);
     expect(validateIngredient({ ...ing, price_min_tnd: -1 }).ok).toBe(false);
     expect(validateIngredient({ ...ing, price_min_tnd: 3, price_max_tnd: 2 })).toEqual({
       ok: false,
@@ -149,13 +162,13 @@ describe('parseStoredIngredient', () => {
   it('reads a valid ingredient and refuses a broken one', () => {
     expect(parseStoredIngredient({ ...initialIngredients[0] })).toEqual(initialIngredients[0]);
     // A category created in the backoffice is kept; an unreadable one becomes "other"
-    expect(parseStoredIngredient({ id: 'x', name_fr: 'X', unit_default: 'kg', category: 'volaille' })?.category).toBe(
-      'volaille'
-    );
-    expect(parseStoredIngredient({ id: 'x', name_fr: 'X', unit_default: 'kg', category: 'Bad id' })?.category).toBe(
-      'other'
-    );
-    expect(parseStoredIngredient({ id: 'x', name_fr: 'X', unit_default: 'kg' })?.category).toBe('other');
+    expect(
+      parseStoredIngredient({ id: 'x', name_fr: 'X', default_purchase_unit_id: 'kg', category: 'volaille' })?.category
+    ).toBe('volaille');
+    expect(
+      parseStoredIngredient({ id: 'x', name_fr: 'X', default_purchase_unit_id: 'kg', category: 'Bad id' })?.category
+    ).toBe('other');
+    expect(parseStoredIngredient({ id: 'x', name_fr: 'X', default_purchase_unit_id: 'kg' })?.category).toBe('other');
     expect(parseStoredIngredient({ id: 'x', deleted: true })).toBeNull();
   });
 });
@@ -164,7 +177,7 @@ describe('validateIngredient: unit and price must fit', () => {
   it('refuses a pack price for a single gram', () => {
     const checked = validateIngredient({
       ...initialIngredients[0],
-      unit_default: 'g',
+      default_purchase_unit_id: 'g',
       price_min_tnd: 2,
       price_max_tnd: 3,
     });

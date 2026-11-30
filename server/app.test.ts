@@ -312,7 +312,7 @@ describe('the dedicated /api/kitchen transport limit (lot F1 A1)', () => {
             name_derja: '',
             name_ar: '',
             category: id.startsWith('perm') ? 'canned_pantry' : 'vegetables',
-            unit_default: 'pièce',
+            default_purchase_unit_id: 'pièce',
             price_min_tnd: 1,
             price_max_tnd: 2,
           }),

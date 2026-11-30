@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Plus, Repeat, Trash2, X } from 'lucide-react';
-import { Ingredient, IngredientRole, RecipeIngredient, getRole } from '@/core/catalog';
+import { Ingredient, IngredientRole, RecipeIngredient, getRole, ingredientPurchaseUnitLabel } from '@/core/catalog';
 import { IngredientThumb } from '@/shared/ui/IngredientThumb';
 import { useLanguage } from '@/app/providers/LanguageContext';
 import { IngredientSearch } from '@/features/backoffice/ui/IngredientSearch';
@@ -59,7 +59,7 @@ export function RecipeIngredientsEditor({ items, catalog, onChange, invalid = fa
       {
         ingredient_id: ingredient.id,
         quantity_base: 1,
-        unit: ingredient.unit_default,
+        unit: ingredientPurchaseUnitLabel(ingredient),
         role: getRole({ ingredient_id: ingredient.id, quantity_base: 1, unit: '' }, catalog),
       },
     ]);
@@ -69,11 +69,11 @@ export function RecipeIngredientsEditor({ items, catalog, onChange, invalid = fa
   const replace = (index: number, ingredient: Ingredient) => {
     const item = items[index];
     const previous = byId.get(item.ingredient_id);
-    const keepUnit = item.unit && previous && item.unit !== previous.unit_default;
+    const keepUnit = item.unit && previous && item.unit !== ingredientPurchaseUnitLabel(previous);
     update(index, {
       ingredient_id: ingredient.id,
       role: undefined,
-      unit: keepUnit ? item.unit : ingredient.unit_default,
+      unit: keepUnit ? item.unit : ingredientPurchaseUnitLabel(ingredient),
       substitutes: item.substitutes?.filter((s) => s !== ingredient.id),
     });
     setReplacing(null);

@@ -26,11 +26,14 @@ const themeRepository = {
   saveActiveSnapshot: (snapshot: unknown) => snapshotWrites.push(snapshot),
 };
 
-vi.mock('@/app/ContainerContext', () => ({
+vi.mock('@/app/ContainerContext', async (importOriginal) => ({
+  ...(await importOriginal()),
   useContainer: () => ({
     preferences: { load: () => prefs, save: (p: Partial<UserPreferences>) => Object.assign(prefs, p) },
     themes: themeRepository,
+    i18n: { textsOf: () => ({}), rowsOf: () => [] },
   }),
+  useStore: () => undefined,
 }));
 
 /** Consumer exercising the context API. */

@@ -13,6 +13,7 @@ import { RankingEditor } from './RankingEditor';
 import { ScenariosManager } from './ScenariosManager';
 import { SubstitutionsEditor } from './SubstitutionsEditor';
 import { TuningEditor } from './TuningEditor';
+import { EquivalencesPage } from './EquivalencesPage';
 import { VersionHistory } from './VersionHistory';
 import { cls } from './ui';
 
@@ -161,6 +162,10 @@ export function EngineSubstitutionsPage() {
   const { ingredients } = useCatalog();
   const { draft, setDraft } = useMatchingDraft();
   return <SubstitutionsEditor config={draft} ingredients={ingredients} onChange={setDraft} />;
+}
+
+export function EngineEquivalencesPage() {
+  return <EquivalencesPage />;
 }
 
 export function EngineTuningPage() {

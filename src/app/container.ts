@@ -24,7 +24,24 @@ import {
 } from '@/core/catalog';
 import { createId } from '@/core/shared';
 import { BUILT_IN_CATEGORIES, parseStoredCategories, type CategoryKind, type ContentCategory } from '@/core/categories';
-import { parseStoredUnitInfos, type UnitInfo } from '@/core/units';
+import { type TargetUnit } from '@/core/units';
+import {
+  parseStoredLanguageRegistryDocs,
+  parseStoredTranslationDocs,
+  type LanguageRegistryDoc,
+  type LocalizableEntity,
+  type TranslationDoc,
+} from '@/core/i18n';
+import { I18nStore, type TranslationCollections } from '@/application/i18n/I18nStore';
+import { UnitRegistryStore } from '@/application/units/UnitRegistryStore';
+import {
+  parseStoredIngredientUnits,
+  parseStoredTargetDimensions,
+  parseStoredTargetUnits,
+  type IngredientUnitDoc,
+  type TargetDimension,
+} from '@/core/units';
+import type { Versioned } from '@/core/sync';
 import { initialCountries, parseStoredCountries, type CountryRecord } from '@/core/accounts';
 import { localMatchingSettingsCache } from '@/infrastructure/local/localMatchingSettingsCache';
 import { localPreferences } from '@/infrastructure/local/localPreferences';
@@ -34,7 +51,10 @@ import { groceryHistoryHttpGateway } from '@/infrastructure/http/groceryHistoryH
 import { readUserSession } from '@/infrastructure/http/userSession';
 import { localRecipeDrafts } from '@/infrastructure/local/localRecipeDrafts';
 import { storage } from '@/infrastructure/local/storage';
-import { createIndexedDbCollectionCache } from '@/infrastructure/indexeddb/indexedDbCollectionCache';
+import {
+  createIndexedDbCollectionCache,
+  type CollectionName,
+} from '@/infrastructure/indexeddb/indexedDbCollectionCache';
 import { createHttpSharedCollection } from '@/infrastructure/http/sharedCollectionHttp';
 import { matchingScenariosHttp, teamHttp } from '@/infrastructure/http/scenariosAndTeamHttp';
 import { matchingSettingsHttp, reviewSettingsHttp } from '@/infrastructure/http/settingsRepositories';
@@ -79,7 +99,13 @@ export function createContainer() {
   });
   const recipesCloud = createHttpSharedCollection<Recipe>('recipes');
   const ingredientsCloud = createHttpSharedCollection<Ingredient>('ingredients');
-  const unitsCloud = createHttpSharedCollection<UnitInfo>('units');
+  // STRICT target-form reading switch (chef decision 27/11, after the validated M4
+  // migration of the space): the units and dimensions documents are parsed in the target
+  // form only — a legacy document is invisible until its space is migrated (no silent
+  // fallback, no permanent dual read).
+  const unitsCloud = createHttpSharedCollection<TargetUnit>('units');
+  const unitDimensionsCloud = createHttpSharedCollection<TargetDimension>('unit_dimensions');
+  const ingredientUnitsCloud = createHttpSharedCollection<IngredientUnitDoc>('ingredient_units');
   const countriesCloud = createHttpSharedCollection<CountryRecord>('countries');
   const recipes = new SyncedCollectionStore<Recipe>({
     source: recipesCloud.source,
@@ -98,16 +124,90 @@ export function createContainer() {
     now,
     fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
   });
-  // Unit descriptions: public, followed like the catalog; edited by an account allowed to publish
-  const units = new SyncedCollectionStore<UnitInfo>({
+  // Unit registry: public, followed like the catalog; edited by an account allowed to publish
+  const units = new SyncedCollectionStore<TargetUnit>({
     source: unitsCloud.source,
-    cache: createIndexedDbCollectionCache<UnitInfo>('units'),
-    read: parseStoredUnitInfos,
+    cache: createIndexedDbCollectionCache<TargetUnit>('units'),
+    read: parseStoredTargetUnits,
     builtIn: () => [],
     now,
     fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
   });
   const catalog = new CatalogStore(recipes, ingredients, units);
+
+  // Central unit registry (lot F2-L2-a): dimensions and per-ingredient unit
+  // configurations — public, followed like the catalog, edited by a publisher account;
+  // read by the conversion service (CT-A3) and the availability analysis (F2-L2-d).
+  // The persisted alias collection is REMOVED (chef framework 26/11): the written forms
+  // resolve at runtime through id, code, symbol and the localized names — nothing stored.
+  const unitDimensions = new SyncedCollectionStore<TargetDimension>({
+    source: unitDimensionsCloud.source,
+    cache: createIndexedDbCollectionCache<TargetDimension>('unit_dimensions'),
+    read: parseStoredTargetDimensions,
+    builtIn: () => [],
+    now,
+    fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
+  });
+  const ingredientUnits = new SyncedCollectionStore<IngredientUnitDoc>({
+    source: ingredientUnitsCloud.source,
+    cache: createIndexedDbCollectionCache<IngredientUnitDoc>('ingredient_units'),
+    read: parseStoredIngredientUnits,
+    builtIn: () => [],
+    now,
+    fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
+  });
+
+  // Global i18n (lot i18n-dynamique, chef decision 26/11): the languages registry and ONE
+  // translation collection per localizable entity, followed live like the catalog. The
+  // screens resolve the texts through the I18nStore — the embedded fields disappear once
+  // the sweep is verified. Empty collections until the migration sweep has run.
+  const languagesCloud = createHttpSharedCollection<LanguageRegistryDoc>('languages');
+  const languages = new SyncedCollectionStore<LanguageRegistryDoc>({
+    source: languagesCloud.source,
+    cache: createIndexedDbCollectionCache<LanguageRegistryDoc>('languages'),
+    read: parseStoredLanguageRegistryDocs,
+    builtIn: () => [],
+    now,
+    fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
+  });
+  // Physical collection names (server registry / SQL tables), distinct from the entity keys:
+  const TRANSLATION_COLLECTION_NAMES: Record<LocalizableEntity, CollectionName> = {
+    recipe: 'recipe_translations',
+    recipeStep: 'recipe_step_translations',
+    ingredient: 'ingredient_translations',
+    category: 'category_translations',
+    unit: 'unit_translations',
+    region: 'region_translations',
+  };
+  const unitTranslationsCloud = createHttpSharedCollection<Versioned>('unit_translations');
+  const translationCollection = <E extends LocalizableEntity>(entity: E): SyncedCollectionStore<TranslationDoc<E>> => {
+    const cloud =
+      entity === 'unit'
+        ? unitTranslationsCloud
+        : createHttpSharedCollection<TranslationDoc<E>>(TRANSLATION_COLLECTION_NAMES[entity]);
+    return new SyncedCollectionStore<TranslationDoc<E>>({
+      source: cloud.source,
+      cache: createIndexedDbCollectionCache<TranslationDoc<E>>(TRANSLATION_COLLECTION_NAMES[entity]),
+      read: parseStoredTranslationDocs(entity),
+      builtIn: () => [],
+      now,
+      fullRefreshAfterMs: FULL_REFRESH_AFTER_MS,
+    });
+  };
+  const translations: TranslationCollections = {
+    recipe: translationCollection('recipe'),
+    recipeStep: translationCollection('recipeStep'),
+    ingredient: translationCollection('ingredient'),
+    category: translationCollection('category'),
+    unit: translationCollection('unit'),
+    region: translationCollection('region'),
+  };
+  const i18n = new I18nStore({ languages, translations });
+
+  // Dedicated unit-registry store (chef arbitrage 26/11, Option A): the ONE place that
+  // composes the registry collections and the global i18n engine — the screens never
+  // resolve the unit names themselves.
+  const unitRegistry = new UnitRegistryStore({ units, dimensions: unitDimensions, ingredientUnits, i18n });
 
   // Validation workflow: private workspaces (admin only, started from the backoffice)
   const recipesWorkspace = createHttpReviewWorkspace<'recipe'>('recipes');
@@ -227,6 +327,9 @@ export function createContainer() {
     recipesCloud.writer,
     ingredientsCloud.writer,
     unitsCloud.writer,
+    unitTranslationsCloud.writer,
+    ingredientUnitsCloud.writer,
+    ingredientUnits,
     kitchen,
     {
       cloudName: 'Serveur',
@@ -239,6 +342,13 @@ export function createContainer() {
     // Stores (state shared by the screens)
     catalog,
     categories,
+    // Dedicated unit-registry store (lot F2-L2-a): dimensions and per-ingredient unit
+    // configurations, followed like the catalog; consumed by the conversion service (CT-A3)
+    // and the availability analysis (F2-L2-d), edited in the backoffice (F2-L2-c).
+    unitRegistry,
+    // Global i18n: the languages registry + the per-entity translation rows, resolved by
+    // the screens through the shared fallback chain (embedded fields leave after the sweep).
+    i18n,
     // Text search on the device copy of the catalog (swap the engines here, e.g. for a server one)
     search: new CatalogSearch(catalog, { recipes: createMiniSearchEngine(), ingredients: createMiniSearchEngine() }),
     kitchen,

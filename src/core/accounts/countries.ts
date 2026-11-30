@@ -88,10 +88,23 @@ export function parseStoredCountries(raw: unknown): CountryRecord[] {
   if (!Array.isArray(raw)) return [];
   const seen = new Set<string>();
   const countries: CountryRecord[] = [];
+  const accepted: CountryRecord[] = [];
   for (const item of raw) {
     const country = parseStoredCountry(item);
     if (!country || seen.has(country.id)) continue;
     seen.add(country.id);
+    accepted.push(country);
+  }
+  // GLOBAL uniqueness of region ids (chef decision 26/11, Option 2): a region id used by
+  // TWO countries makes BOTH ambiguous in the i18n tables and the future SQL — the whole
+  // countries holding it are dropped (same C3 rule: malformed is dropped, never repaired;
+  // the migration assigns the new unique ids, the parser never invents them). Two-pass
+  // (order-independent): the colliding ids are counted over the WHOLE list first, then
+  // every country holding one is dropped — the same country whichever the order.
+  const usage = new Map<string, number>();
+  for (const country of accepted) for (const r of country.regions) usage.set(r.id, (usage.get(r.id) ?? 0) + 1);
+  for (const country of accepted) {
+    if (country.regions.some((r) => (usage.get(r.id) ?? 0) > 1)) continue; // ambiguous region id
     countries.push(country);
   }
   return countries;

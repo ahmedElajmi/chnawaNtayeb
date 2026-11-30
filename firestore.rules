@@ -94,11 +94,85 @@ service cloud.firestore {
     }
 
     // Unit descriptions shown as tooltips on the site ("c.à.s" → "Cuillère à soupe…"),
-    // managed in the backoffice like the categories; the id is the slugified unit label
+    // managed in the backoffice like the categories; the id is the slugified unit label.
+    // Lot F2-L2-a: the document also carries the central registry fields (dimension,
+    // factor_to_base, active) — coherence is re-checked by the domain parser.
     match /units/{unitId} {
       allow read: if true;
       allow create, update: if canPublish() && isValidId(unitId) && isVersionedWrite(request.resource.data);
       allow delete: if canPublish() && isValidId(unitId);
+    }
+
+    // The registry's physical dimensions (mass, volume): seeded by the server (M1),
+    // localizable in the backoffice; never a "count" dimension (chef correction).
+    match /unit_dimensions/{dimensionId} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(dimensionId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(dimensionId);
+    }
+
+    // Per-ingredient unit configuration (lot F2-L2-a): one document per (ingredient, unit)
+    // couple (deterministic id `iu_<ingredient>_<unit>`), optional equivalence towards the
+    // ingredient's reference — presence alone when absent, never an invented quantity.
+    match /ingredient_units/{docId} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(docId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(docId);
+    }
+
+    // Global i18n (lot i18n-dynamique): one translation collection per localizable entity
+    // (one row per entity+language, deterministic physical id `TRA_<entityId>-<lang>`),
+    // plus the languages registry (id = code). Public read, publisher write.
+    match /recipe_translations/{docId} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(docId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(docId);
+    }
+    match /recipe_step_translations/{docId} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(docId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(docId);
+    }
+    match /ingredient_translations/{docId} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(docId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(docId);
+    }
+    match /category_translations/{docId} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(docId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(docId);
+    }
+    match /unit_translations/{docId} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(docId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(docId);
+    }
+    match /region_translations/{docId} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(docId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(docId);
+    }
+    match /languages/{langCode} {
+      allow read: if true;
+      allow create, update: if canPublish() && isValidId(langCode) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(langCode);
+    }
+
+    // Migration bookkeeping of the region ids' global uniqueness (chef Option 2): the
+    // explicit old_id → new_id correspondence. Admin read, publisher write.
+    match /migration_region_ids/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if canPublish() && isValidId(docId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(docId);
+    }
+
+    // Migration bookkeeping of the unit registry (M4 — chef order 26/11): the durable
+    // old_id → new_id correspondence, reused on every re-run. Admin read, publisher write.
+    match /migration_unit_ids/{docId} {
+      allow read: if isAdmin();
+      allow create, update: if canPublish() && isValidId(docId) && isVersionedWrite(request.resource.data);
+      allow delete: if canPublish() && isValidId(docId);
     }
 
     // ------------------------------------------------------------------

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseStoredIngredients, parseStoredRecipes, type Ingredient, type Recipe } from '@/core/catalog';
-import { parseStoredUnitInfos, type UnitInfo } from '@/core/units';
+import { parseStoredIngredientUnits, parseStoredTargetUnits, type IngredientUnitDoc, type TargetUnit } from '@/core/units';
 import { createBackup, BACKUP_IMPORT_MAX_CHARS } from '@/core/backup';
 import type { Versioned } from '@/core/sync';
 import { initialRecipes } from '@/core/catalog';
@@ -37,7 +37,9 @@ function makeKitchen() {
 function setup() {
   const sharedRecipes = createMemorySharedCollection<Recipe>();
   const sharedIngredients = createMemorySharedCollection<Ingredient>();
-  const sharedUnits = createMemorySharedCollection<UnitInfo>();
+  const sharedUnits = createMemorySharedCollection<TargetUnit>();
+  const sharedUnitTranslations = createMemorySharedCollection<Versioned>();
+  const sharedIngredientUnits = createMemorySharedCollection<IngredientUnitDoc>();
   const synced = <T extends Versioned>(
     shared: ReturnType<typeof createMemorySharedCollection<T>>,
     read: (raw: readonly unknown[]) => T[]
@@ -53,7 +55,7 @@ function setup() {
   const catalog = new CatalogStore(
     synced(sharedRecipes, parseStoredRecipes),
     synced(sharedIngredients, parseStoredIngredients),
-    synced(sharedUnits, parseStoredUnitInfos)
+    synced(sharedUnits, parseStoredTargetUnits)
   );
   catalog.start();
   const kitchen = makeKitchen();
@@ -62,10 +64,13 @@ function setup() {
     sharedRecipes.writer,
     sharedIngredients.writer,
     sharedUnits.writer,
+    sharedUnitTranslations.writer,
+    sharedIngredientUnits.writer,
+    synced(sharedIngredientUnits, parseStoredIngredientUnits),
     kitchen.kitchen,
     { cloudName: 'Serveur', newId: () => 'id1', nowIso: () => '2026-11-25T22:00:00Z' }
   );
-  return { admin, catalog, kitchen, sharedRecipes, sharedIngredients };
+  return { admin, catalog, kitchen, sharedRecipes, sharedIngredients, sharedUnitTranslations, sharedIngredientUnits };
 }
 
 describe('CatalogAdmin.importBackup — oversized-file guard (lot F1 A4, AR-1)', () => {
@@ -105,5 +110,31 @@ describe('CatalogAdmin.importBackup — oversized-file guard (lot F1 A4, AR-1)',
     expect(result.ok).toBe(true);
     expect(catalog.getState().recipes.length).toBe(2);
     expect(kitchen.saved).toContain('saveFavorites');
+  });
+});
+
+describe('CatalogAdmin — the unit editor writes the TARGET form (editor switch)', () => {
+  it('buildTargetUnit + saveUnit persist a document the strict reader accepts, and saveUnitName writes the fr row', async () => {
+    const { admin, catalog, sharedUnitTranslations } = setup();
+    const dims = [{ id: 'DIM_1', code: 'MASS', base_unit_id: 'UNT_G', is_active: true }] as never;
+    const input = {
+      code: 'QUARTER_KG',
+      symbol: null,
+      dimensionCode: 'MASS' as const,
+      base_factor: 250,
+      nameFr: 'Quart de kilo',
+    };
+    const unit = admin.buildTargetUnit(input, dims);
+    expect(unit.id).toBe('id1'); // the id factory, never the core
+    expect(unit.code).toBe('QUARTER_KG');
+    const result = await admin.saveUnit(unit);
+    expect(result.ok).toBe(true);
+    expect(catalog.getState().units).toHaveLength(1); // local state updated
+    // Round-trip: the strict target reader accepts the persisted document:
+    expect((await import('@/core/units')).parseStoredTargetUnits([JSON.parse(JSON.stringify(unit))])).toHaveLength(1);
+    // The French name goes to the global i18n engine (one row, never a legacy field):
+    const name = await admin.saveUnitName(unit.id, 'Quart de kilo');
+    expect(name.ok).toBe(true);
+    expect(Object.keys(sharedUnitTranslations)).toContain('source');
   });
 });

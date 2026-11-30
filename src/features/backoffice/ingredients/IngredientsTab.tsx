@@ -4,6 +4,7 @@ import { Pencil, Plus, Search } from 'lucide-react';
 import {
   countIngredientUsage,
   hasImplausibleUnitPrice,
+  ingredientPurchaseUnitLabel,
   type Ingredient,
   type PriceRange,
   type Recipe,
@@ -82,7 +83,8 @@ function IngredientList({ ingredients, recipes, infoOf }: IngredientListProps) {
     'fixed-price': (i) => i.price_min_tnd === i.price_max_tnd,
     unused: (i) => !usage.get(i.id),
     // Price that cannot be for one such unit (e.g. "g" with a pack price): costs ignore it until fixed
-    'unit-check': (i) => hasImplausibleUnitPrice(i),
+    'unit-check': (i) =>
+      hasImplausibleUnitPrice({ unit: ingredientPurchaseUnitLabel(i), price_max_tnd: i.price_max_tnd }),
   };
   const filtered = ingredients
     .filter((i) => !inCategory || inCategory.has(i.category))
@@ -127,7 +129,8 @@ function IngredientList({ ingredients, recipes, infoOf }: IngredientListProps) {
               <CompletenessMeter kind="ingredient" result={info.completeness} />
             </div>
             <p className="text-[11px] text-slate-400 truncate">
-              {categoryNames.path(ing.category) || ing.category} · {format(b.ingUnit, { unit: ing.unit_default })} ·{' '}
+              {categoryNames.path(ing.category) || ing.category} ·{' '}
+              {format(b.ingUnit, { unit: ingredientPurchaseUnitLabel(ing) })} ·{' '}
               {usage.get(ing.id) ? format(b.ingUsedIn, { count: usage.get(ing.id)! }) : b.ingNoRecipe}
             </p>
           </div>

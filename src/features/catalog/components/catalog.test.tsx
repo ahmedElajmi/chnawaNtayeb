@@ -19,10 +19,14 @@ const prefs: UserPreferences = {
   dietary_filter: 'all',
 };
 
-vi.mock('@/app/ContainerContext', () => ({
+vi.mock('@/app/ContainerContext', async (importOriginal) => ({
+  ...(await importOriginal()),
   useContainer: () => ({
     preferences: { load: () => prefs, save: (p: Partial<UserPreferences>) => Object.assign(prefs, p) },
+    // No i18n store in this test: the transitional fallback (embedded fields) stands.
+    i18n: { textsOf: () => ({}), rowsOf: () => [] },
   }),
+  useStore: () => undefined,
 }));
 
 function renderWithLanguage(ui: React.ReactElement, language: Language = 'fr'): { root: Root; container: HTMLElement } {

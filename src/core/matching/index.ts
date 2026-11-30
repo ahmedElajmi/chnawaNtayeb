@@ -10,3 +10,4 @@ export * from './engine';
 export * from './scenarios';
 export * from './scenarioSchema';
 export * from './display';
+export * from './quantitative';

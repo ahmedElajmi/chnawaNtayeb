@@ -101,13 +101,13 @@ describe('data endpoints over HTTP', () => {
   it('writes many documents in batches and replaces a whole collection', async () => {
     const batch = await post(
       '/api/data/ingredients',
-      { docs: [{ id: 'i1', name_fr: 'Tomate', unit_default: 'pièce' }] },
+      { docs: [{ id: 'i1', name_fr: 'Tomate', default_purchase_unit_id: 'pièce' }] },
       admin()
     );
     expect(((await batch.json()) as { written: number }).written).toBe(1);
     const replaced = await post(
       '/api/data/ingredients/replace',
-      { docs: [{ id: 'i9', name_fr: 'Ail', unit_default: 'g' }] },
+      { docs: [{ id: 'i9', name_fr: 'Ail', default_purchase_unit_id: 'g' }] },
       admin()
     );
     const data = (await replaced.json()) as { ok: boolean; removed: number };

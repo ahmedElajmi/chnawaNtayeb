@@ -77,6 +77,32 @@ describe('parseBackup', () => {
     expect(parsed?.groceryList).toEqual([]);
     expect(parsed?.skipped).toBe(4);
   });
+
+  it('reads a backup written before the M2 rename: the model converges, nothing is lost', () => {
+    // A saved file still carrying the legacy `unit_default` (before lot F2-L2-a2): the
+    // ingredient stays readable, the label resolves to the registry id and is preserved
+    // verbatim in the legacy field — the legacy name is never re-emitted as the id.
+    const legacyIngredient = JSON.parse(JSON.stringify(initialIngredients[0]));
+    legacyIngredient.unit_default = legacyIngredient.default_purchase_unit_legacy_label;
+    delete legacyIngredient.default_purchase_unit_id;
+    delete legacyIngredient.default_purchase_unit_legacy_label;
+    const parsed = parseBackup({ ingredients: [legacyIngredient] });
+    const restored = parsed?.ingredients?.[0] as Record<string, unknown> | undefined;
+    expect(restored?.default_purchase_unit_id).toBe('kg'); // resolved to the registry id
+    expect(restored?.default_purchase_unit_legacy_label).toBe(legacyIngredient.unit_default); // verbatim
+    expect('unit_default' in (restored ?? {})).toBe(false);
+  });
+
+  it('reads an unresolved purchase unit as presence only (null id, label preserved verbatim)', () => {
+    const legacyIngredient = JSON.parse(JSON.stringify(initialIngredients[0]));
+    legacyIngredient.unit_default = 'c.à.s / L'; // the ambiguous label is never a unit
+    delete legacyIngredient.default_purchase_unit_id;
+    delete legacyIngredient.default_purchase_unit_legacy_label;
+    const parsed = parseBackup({ ingredients: [legacyIngredient] });
+    const restored = parsed?.ingredients?.[0] as Record<string, unknown> | undefined;
+    expect(restored?.default_purchase_unit_id).toBeNull();
+    expect(restored?.default_purchase_unit_legacy_label).toBe('c.à.s / L');
+  });
 });
 
 describe('createBackup', () => {

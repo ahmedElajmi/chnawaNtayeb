@@ -156,6 +156,8 @@ export const editorsTexts = defineTexts(
     edErrPriceMax: 'Le prix maximum doit être supérieur ou égal au prix minimum.',
     edErrUnitPrice:
       "Ce prix ne peut pas être celui d'un seul « {unit} » : indiquez l'unité d'achat réelle (ex. 100 g, 250 g, kg, paquet (500 g)).",
+    edErrUnitUnknown:
+      "Unité « {unit} » inconnue du registre central : enregistrez d'abord l'unité (administrateur › Ingrédients › Unités).",
     edErrPhoto: 'Le lien de la photo doit être une adresse complète commençant par https://',
   },
   {
@@ -305,6 +307,8 @@ export const editorsTexts = defineTexts(
       edErrPriceMax: 'Akther soum lezem ykoun akther walla ysawi a9al soum.',
       edErrUnitPrice:
         'El soum hedha ma ynajemch ykoun mta3 « {unit} » wa7ed : ekteb unité el chra el 7a9i9iya (mathalan 100 g, 250 g, kg, paquet (500 g)).',
+      edErrUnitUnknown:
+        'Unité « {unit} » ma3roufch fel registre el markazi : sejel el unité 9bal (administrateur › Ingrédients › Unités).',
       edErrPhoto: 'Lien el taswira lezem ykoun adresse kemla tebda b https://',
     },
     ar: {
@@ -451,6 +455,7 @@ export const editorsTexts = defineTexts(
       edErrPriceMax: 'يجب أن يكون أعلى سعر أكبر من أدنى سعر أو مساويًا له.',
       edErrUnitPrice:
         'لا يمكن أن يكون هذا السعر لـ«{unit}» واحد: أدخل وحدة الشراء الحقيقية (مثل 100 g، 250 g، kg، علبة (500 g)).',
+      edErrUnitUnknown: 'الوحدة «{unit}» غير معروفة في السجل المركزي: سجّل الوحدة أولًا (المدير › المكونات › الوحدات).',
       edErrPhoto: 'يجب أن يكون رابط الصورة عنوانًا كاملًا يبدأ بـ https://',
     },
     derja_ar: {
@@ -597,6 +602,7 @@ export const editorsTexts = defineTexts(
       edErrPriceMax: 'أكثر سوم لازمو يكون أكثر ولّا يساوي أقل سوم.',
       edErrUnitPrice:
         'السوم هذا ما ينجمش يكون متاع «{unit}» واحد: اكتب وحدة الشرا الحقيقية (مثلًا 100 g، 250 g، kg، باكو (500 g)).',
+      edErrUnitUnknown: 'الوحدة «{unit}» معروفةش في السجل المركزي: سجّل الوحدة قبل (المدير › المكونات › الوحدات).',
       edErrPhoto: 'رابط التصويرة لازمو يكون عنوان كامل يبدا بـ https://',
     },
   }

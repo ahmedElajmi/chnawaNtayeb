@@ -131,7 +131,7 @@ export function IngredientSearch({
                   {[getSecondaryName(ingredient), categoryNames.name(ingredient.category)].filter(Boolean).join(' · ')}
                 </span>
               </span>
-              <span className="text-[10px] text-ink-muted shrink-0">{ingredient.unit_default}</span>
+              <span className="text-[10px] text-ink-muted shrink-0">{ingredient.default_purchase_unit_id}</span>
             </li>
           ))}
         </ul>

@@ -3,7 +3,13 @@ export type AccountType = 'client' | 'employee';
 
 import type { Versioned } from '../sync';
 
-/** A region of a country (a Tunisian governorate for TN), bilingual: derja falls back to the Arabic name. */
+/**
+ * A region of a country (a Tunisian governorate for TN), bilingual: derja falls back to the
+ * Arabic name. The id is GLOBALLY unique across every country (chef decision 26/11,
+ * Option 2): one region identity everywhere — model, i18n tables, adapters, SQL target —
+ * and the region-country relation stays explicit (the region belongs to exactly one
+ * country; the SQL table `region_translations` references that country as well).
+ */
 export interface Region {
   id: string;
   name_fr: string;

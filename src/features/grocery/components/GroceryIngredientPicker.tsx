@@ -8,7 +8,7 @@ import { useSearchMatches, useUnitOptions } from '@/app/ContainerContext';
 import { useLanguage } from '@/app/providers/LanguageContext';
 import { useCategoryNames } from '@/shared/i18n/useCategoryNames';
 import { formatPriceRange } from '@/shared/i18n/formatPrice';
-import { ingredientPriceRange } from '@/core/catalog';
+import { ingredientPriceRange, ingredientPurchaseUnitLabel } from '@/core/catalog';
 import { IngredientThumb } from '@/shared/ui/IngredientThumb';
 import { UnitInfo } from '@/shared/ui/UnitInfo';
 
@@ -252,7 +252,7 @@ export const GroceryIngredientPicker: React.FC<GroceryIngredientPickerProps> = (
                               <span className="min-w-0 flex-1">
                                 <span className="block text-sm font-semibold text-ink truncate">{name}</span>
                                 <span className="block text-xs text-slate-500 truncate">
-                                  <UnitInfo unit={ing.unit_default} />
+                                  <UnitInfo unit={ingredientPurchaseUnitLabel(ing)} />
                                 </span>
                               </span>
                               {inList(ing) && (

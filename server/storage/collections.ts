@@ -3,6 +3,8 @@ import { parseStoredCountry, resolveUserProfile } from '../../src/core/accounts'
 import { parseScenario } from '../../src/core/matching';
 import { parseStoredIngredient, parseStoredRecipe } from '../../src/core/catalog';
 import { parseStoredUnitInfo } from '../../src/core/units';
+import { parseStoredIngredientUnit, parseStoredUnitDimension } from '../../src/core/units';
+import { parseStoredLanguageRegistryDoc, parseStoredTranslationDoc } from '../../src/core/i18n';
 import { parseTeamMember, parseWorkCopy, type ReviewKind } from '../../src/core/review';
 import type { ParseDoc } from './types';
 
@@ -122,13 +124,120 @@ export const COLLECTIONS: Readonly<Record<string, CollectionSpec>> = {
     parse: (r) => parseStoredCountry(r) as Record<string, unknown> | null,
   },
   // Unit descriptions ("c.à.s" → "Cuillère à soupe…"): public read, publisher write; the id is
-  // the slugified unit label (unitIdFromLabel, checked by UNIT_ID_PATTERN)
+  // the slugified unit label (unitIdFromLabel, checked by UNIT_ID_PATTERN). Lot F2-L2-a: the
+  // document also carries the central registry fields (dimension, factor_to_base, active) —
+  // the parser re-reads them and drops the inconsistent ones (C3).
   units: {
     name: 'units',
     read: 'public',
     write: 'publisher',
     pageLimit: 300,
     parse: (r) => parseStoredUnitInfo(r) as Record<string, unknown> | null,
+  },
+  // The registry's physical dimensions (mass, volume): tiny seeded taxonomy, never a
+  // "count" dimension (chef correction). Public read, publisher write.
+  unit_dimensions: {
+    name: 'unit_dimensions',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredUnitDimension(r) as Record<string, unknown> | null,
+  },
+  // Per-ingredient unit configuration (lot F2-L2-a): one document per (ingredient, unit)
+  // couple (deterministic id), optional equivalence towards the ingredient's reference —
+  // presence alone when absent, never a quantity. Public read (the matching engine),
+  // publisher write.
+  ingredient_units: {
+    name: 'ingredient_units',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredIngredientUnit(r) as Record<string, unknown> | null,
+  },
+  // Global i18n (lot i18n-dynamique, chef decision 26/11): one TRANSLATION COLLECTION per
+  // localizable entity — one row per (entity, language), typed columns — never a universal
+  // table, never a JSON column. Public read (every interface language), publisher write.
+  // The logical key is (entity_id, language); the physical id is deterministic
+  // (TRA_<entityId>-<language>). The pending model may still rename the physical ids
+  // (TRA_ prefix not yet validated, § 13.3).
+  recipe_translations: {
+    name: 'recipe_translations',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredTranslationDoc('recipe', r) as unknown as Record<string, unknown> | null,
+  },
+  recipe_step_translations: {
+    name: 'recipe_step_translations',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredTranslationDoc('recipeStep', r) as unknown as Record<string, unknown> | null,
+  },
+  ingredient_translations: {
+    name: 'ingredient_translations',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredTranslationDoc('ingredient', r) as unknown as Record<string, unknown> | null,
+  },
+  category_translations: {
+    name: 'category_translations',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredTranslationDoc('category', r) as unknown as Record<string, unknown> | null,
+  },
+  unit_translations: {
+    name: 'unit_translations',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredTranslationDoc('unit', r) as unknown as Record<string, unknown> | null,
+  },
+  region_translations: {
+    name: 'region_translations',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredTranslationDoc('region', r) as unknown as Record<string, unknown> | null,
+  },
+  // Migration bookkeeping of the region ids' GLOBAL uniqueness (chef Option 2): the
+  // explicit old_id → new_id correspondence, persisted once, reused on resumption.
+  // Admin read, publisher write — never exposed publicly.
+  migration_region_ids: {
+    name: 'migration_region_ids',
+    read: 'admin',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) =>
+      r && typeof r === 'object' && typeof (r as Record<string, unknown>).id === 'string'
+        ? (r as Record<string, unknown>)
+        : null,
+  },
+  // Migration bookkeeping of the unit registry (M4 — chef order 26/11): the durable
+  // old_id → new_id correspondence (legacy slug → UNT_/DIM_ id), persisted once, reused
+  // on every re-run — a migrated unit is NEVER given a new id. Admin read, publisher
+  // write — never exposed publicly.
+  migration_unit_ids: {
+    name: 'migration_unit_ids',
+    read: 'admin',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) =>
+      r && typeof r === 'object' && typeof (r as Record<string, unknown>).id === 'string'
+        ? (r as Record<string, unknown>)
+        : null,
+  },
+  // Languages registry: one row per interface/content language (code = physical id),
+  // driving the active language list and the writing direction. Public read,
+  // publisher write.
+  languages: {
+    name: 'languages',
+    read: 'public',
+    write: 'publisher',
+    pageLimit: 300,
+    parse: (r) => parseStoredLanguageRegistryDoc(r) as unknown as Record<string, unknown> | null,
   },
   recipes_workspace: {
     name: 'recipes_workspace',

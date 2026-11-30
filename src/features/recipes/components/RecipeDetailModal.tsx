@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { X, Clock, Coins, Users, Heart, Share2, CheckCircle2, Lightbulb, ShoppingBag, ChefHat } from 'lucide-react';
 import { Recipe, Ingredient } from '@/core/catalog';
 import type { NewGroceryItem } from '@/core/grocery';
 import { useLanguage } from '@/app/providers/LanguageContext';
-import { scaleIngredients, analyzeRecipe, type MatchingConfig } from '@/core/matching';
+import { scaleIngredients, analyzeRecipe, engineStockView, type MatchingConfig } from '@/core/matching';
+import type { IngredientUnitDoc } from '@/core/units';
+import { useContainer, useKitchen, useStore, useUnitRegistryLookup } from '@/app/ContainerContext';
 import { RecipeBadges } from '@/features/recipes/components/RecipeBadges';
 import { RecipeVideo } from '@/features/recipes/components/RecipeVideo';
 import { MissingIngredientsPicker } from '@/features/recipes/components/MissingIngredientsPicker';
@@ -50,6 +52,24 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
   matchingConfig,
 }) => {
   const { t, language, getRecipeName, getRecipeDesc, getIngredientName, getStepText, getChefTip } = useLanguage();
+  // The quantitative layer (F2): live conversion knowledge + F1 stock, recomputed when the
+  // modal opens (the store subscriptions keep it fresh while it stays open).
+  const container = useContainer();
+  useStore(container.unitRegistry);
+  const lookup = useUnitRegistryLookup();
+  const { kitchen } = useKitchen();
+  // `isOpen`/`recipe.id` re-derive the view per open (the lint flags them as non-reactive
+  // on purpose: the kitchen read is imperative — a fresh projection per open is the goal).
+  const stockView = useMemo(
+    () => engineStockView(kitchen.stock()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [isOpen, recipe?.id]
+  );
+  const unitDocs = useMemo(
+    () => container.unitRegistry.getState().ingredientUnits.filter((row) => row.deleted !== true),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [container.unitRegistry, isOpen, recipe?.id]
+  ) as IngredientUnitDoc[];
   const [servings, setServings] = useState<number>(recipe?.base_servings || 4);
   const [addedGroceryToast, setAddedGroceryToast] = useState(false);
   // With several shopping lists, the target one is asked before the add; the chosen items
@@ -71,7 +91,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
   const scaledList = scaleIngredients(recipe, servings);
   const name = getRecipeName(recipe);
   const desc = getRecipeDesc(recipe);
-  const tip = getChefTip(recipe.chef_tip);
+  const tip = getChefTip(recipe);
   // Names in the other languages, shown once under the title (never the title again)
   const otherNames = [language !== 'derja' && recipe.name_derja, language !== 'ar' && recipe.name_ar]
     .filter((n): n is string => !!n && !!n.trim() && n.trim() !== name)
@@ -82,6 +102,12 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
     pantryIds,
     catalog: allIngredients,
     config: matchingConfig,
+    // The quantitative layer (F2): live conversion knowledge + F1 stock, as on the
+    // suggestions (same inputs, same honest verdicts).
+    stock: stockView.entries,
+    exhaustedIds: stockView.exhaustedIds,
+    unitDocs,
+    lookup,
   });
   const missingKeySet = new Set(analysis.missingKey);
   const cost = getRecipeCost(recipe, allIngredients);

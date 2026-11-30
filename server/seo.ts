@@ -1,4 +1,4 @@
-import type { Recipe, Ingredient } from '../src/core/catalog';
+import { type Recipe, type Ingredient, ingredientPurchaseUnitLabel } from '../src/core/catalog';
 import {
   ingredientPriceRange,
   initialIngredients,
@@ -386,7 +386,7 @@ ${pagerNav(PATHS.suggestions, list)}`),
 function ingredientLine(i: Ingredient): string {
   const ar = i.name_ar && i.name_ar !== i.name_fr ? ` <span lang="ar" dir="rtl">${esc(i.name_ar)}</span>` : '';
   const price = formatPriceRange(ingredientPriceRange(i), FR.currency);
-  return `<li>${esc(i.name_fr)}${ar} : ${esc(price)} / ${esc(i.unit_default)}</li>`;
+  return `<li>${esc(i.name_fr)}${ar} : ${esc(price)} / ${esc(ingredientPurchaseUnitLabel(i))}</li>`;
 }
 
 function fridgePage({ base, catalog, page }: PageContext): SeoPage | null {

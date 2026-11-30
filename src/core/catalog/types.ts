@@ -35,7 +35,29 @@ export interface Ingredient {
   /** Id of its category (managed in the backoffice, see @/core/categories) */
   category: IngredientCategory;
   icon?: string;
-  unit_default: string;
+  /** Unit the market price refers to — **the id of a central-registry unit**, or null.
+   *  Renamed from the legacy `unit_default` (lot F2-L2-a2, migration M2 v2, chef-validated:
+   *  this field holds ONLY a genuine registry unit id or null — a historical label never
+   *  poses as an id). The written form of every value that was a label is preserved
+   *  verbatim in `default_purchase_unit_legacy_label`; null = the label is unresolved
+   *  (presence only, until a manual determination — never matched approximately). */
+  default_purchase_unit_id: string | null;
+  /** Explicit transitional field (lot F2-L2-a2 v2, chef-validated): the historical
+   *  label preserved verbatim when migration M2 writes a registry unit id (or parks the
+   *  unresolved label) into `default_purchase_unit_id`. NEVER interpreted, NEVER
+   *  converted, never invented; written only by the migration or the audit application. */
+  default_purchase_unit_legacy_label?: string;
+  /** Unit every equivalence of this ingredient is relative to (central registry, lot
+   *  F2-L2-a1). Absent = no quantitative availability analysis for this ingredient
+   *  (presence only) until the chef validates the reference audit — NEVER deduced from
+   *  `default_purchase_unit_id`, never initialized with an invented value. */
+  conversion_reference_unit_id?: string;
+  /** Per-ingredient written-form aliases (D5 N3, chef arbitrage 28/11): a recipe-line
+   *  form this ingredient is known under, resolved to an existing registry unit id —
+   *  e.g. `"baguette": "piece"`. NEVER a global alias, NEVER a factor, never a new unit:
+   *  the target must be an existing unit (validated in the backoffice against the live
+   *  registry). Absent = no per-ingredient form. */
+  written_unit_aliases?: Record<string, string>;
   /** Market prices vary: lowest and highest price of one purchase unit, in DT (min <= max) */
   price_min_tnd: number;
   price_max_tnd: number;
@@ -69,6 +91,9 @@ export interface RecipeIngredient {
 }
 
 export interface RecipeStep {
+  /** Stable technical id, OPTIONAL for the legacy steps (the global i18n sweep assigns it
+   *  before migrating the instructions — additive evolution, old data stays readable). */
+  id?: string;
   step_number: number;
   instruction_fr: string;
   instruction_derja: string;

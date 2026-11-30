@@ -5,10 +5,12 @@ import {
   findDuplicateIngredient,
   parseImageUrl,
   validateIngredient,
+  ingredientPurchaseUnitLabel,
   type Ingredient,
   type CheckedField,
   type IngredientCategory,
 } from '@/core/catalog';
+import { unitDisplayLabel } from '@/core/units';
 import { useLanguage } from '@/app/providers/LanguageContext';
 import { useCloseOnBack } from '@/shared/hooks/useCloseOnBack';
 import { useGuardedClose } from '@/shared/hooks/useGuardedClose';
@@ -16,6 +18,7 @@ import { ModalShell } from '@/shared/ui/ModalShell';
 import { IngredientThumb } from '@/shared/ui/IngredientThumb';
 import { LocalizedField } from '@/features/backoffice/ui/LocalizedField';
 import { useIngredientCategories } from '@/shared/i18n/useCategoryNames';
+import { useUnitRegistryLookup } from '@/app/ContainerContext';
 import { format, type BackofficeTexts } from '../i18n/backofficeTexts';
 import { useBackofficeText } from '../i18n/useBackofficeText';
 
@@ -29,7 +32,7 @@ export const NEW_INGREDIENT: Ingredient = {
   name_derja: '',
   name_ar: '',
   category: 'vegetables',
-  unit_default: 'kg',
+  default_purchase_unit_id: 'kg',
   price_min_tnd: 1,
   price_max_tnd: 2,
 };
@@ -51,9 +54,11 @@ function errorMessage(field: CheckedField | undefined, checked: Ingredient, b: B
     case 'name':
       return b.edErrIngredientName;
     case 'unit':
-      return checked.unit_default.trim()
-        ? format(b.edErrUnitPrice, { unit: checked.unit_default.trim() })
+      return ingredientPurchaseUnitLabel(checked).trim()
+        ? format(b.edErrUnitPrice, { unit: ingredientPurchaseUnitLabel(checked).trim() })
         : b.edErrUnitRequired;
+    case 'unit-unknown':
+      return format(b.edErrUnitUnknown, { unit: (checked.default_purchase_unit_id ?? '').trim() });
     case 'price':
       return Number.isFinite(checked.price_min_tnd) && checked.price_min_tnd >= 0 ? b.edErrPriceMax : b.edErrPriceMin;
     default:
@@ -68,15 +73,23 @@ function errorMessage(field: CheckedField | undefined, checked: Ingredient, b: B
 export function IngredientEditorModal({ ingredient, catalog, onSave, onClose }: IngredientEditorModalProps) {
   const { getIngredientName } = useLanguage();
   const b = useBackofficeText();
+  // The live central registry (the target-form `units` + the global i18n names): custom
+  // units resolve (F2-L2-c). The legacy `unit_aliases` structure was removed (27/11).
+  const unitLookup = useUnitRegistryLookup();
   const categories = useIngredientCategories();
   const isNew = !ingredient.id;
-  const [draft, setDraft] = useState<Ingredient>(ingredient);
+  // The editor draft carries the WRITTEN form of the purchase unit (the label the chef
+  // types and sees); validateIngredient resolves it to the registry id (M2 v2 model).
+  const writtenUnit =
+    ingredient.default_purchase_unit_legacy_label ?? unitDisplayLabel(ingredient.default_purchase_unit_id);
+  const baseline: Ingredient = { ...ingredient, default_purchase_unit_id: writtenUnit };
+  const [draft, setDraft] = useState<Ingredient>(baseline);
   const [minText, setMinText] = useState(String(ingredient.price_min_tnd));
   const [maxText, setMaxText] = useState(String(ingredient.price_max_tnd));
   const [error, setError] = useState<string | null>(null);
   useCloseOnBack(true, onClose);
   const dirty =
-    JSON.stringify(draft) !== JSON.stringify(ingredient) ||
+    JSON.stringify(draft) !== JSON.stringify(baseline) ||
     minText !== String(ingredient.price_min_tnd) ||
     maxText !== String(ingredient.price_max_tnd);
   const dismiss = useGuardedClose(dirty, onClose, b.edDiscardIngredient);
@@ -91,7 +104,7 @@ export function IngredientEditorModal({ ingredient, catalog, onSave, onClose }: 
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const typed: Ingredient = { ...draft, price_min_tnd: priceInput(minText), price_max_tnd: priceInput(maxText) };
-    const checked = validateIngredient(typed);
+    const checked = validateIngredient(typed, unitLookup);
     if (!checked.ok) setError(errorMessage(checked.field, typed, b));
     else if (duplicate) setError(format(b.edIngredientExists, { name: getIngredientName(duplicate) }));
     else onSave(checked.value);
@@ -152,8 +165,8 @@ export function IngredientEditorModal({ ingredient, catalog, onSave, onClose }: 
               {b.edPurchaseUnit}
               <input
                 type="text"
-                value={draft.unit_default}
-                onChange={(e) => set({ unit_default: e.target.value })}
+                value={draft.default_purchase_unit_id ?? ''}
+                onChange={(e) => set({ default_purchase_unit_id: e.target.value })}
                 placeholder={b.edUnitPlaceholder}
                 className={INPUT}
                 required

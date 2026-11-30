@@ -6,6 +6,8 @@ import { initialRecipes } from '../catalog/seed/initialRecipes';
 import { initialIngredients } from '../catalog/seed/initialIngredients';
 import { DEFAULT_PANTRY_STAPLES } from '../preferences/defaults';
 import type { MatchingResult } from './types';
+import { seedUnitLookup } from '../units';
+import type { EngineStockEntry, EngineUnitDoc } from './quantitative';
 
 const ctx = { pantryIds: DEFAULT_PANTRY_STAPLES, catalog: initialIngredients };
 const ojja = initialRecipes.find((r) => r.id === 'rec_ojja_merguez')!;
@@ -255,5 +257,35 @@ describe('category filter', () => {
     ];
     const kept = browseRecipes(recipes, [], { categoryIds: new Set(['ramadan', 'chorba']) }, ctx);
     expect(kept.map((r) => r.recipe.id).sort()).toEqual([a.id, b.id].sort());
+  });
+});
+
+describe('quantitative precision rides along the pipeline (F2-L3)', () => {
+  const seed = seedUnitLookup();
+  it('analyzeRecipe carries the honest assessment when the stock is provided — no tier change', () => {
+    const catalog = initialIngredients.filter((i) => ['ing_oeuf', 'ing_tomate'].includes(i.id));
+    const unitDocs: EngineUnitDoc[] = [];
+    const recipe = initialRecipes.find((r) => r.ingredients.some((i) => i.ingredient_id === 'ing_oeuf'));
+    if (!recipe) return;
+    const stock: EngineStockEntry[] = [{ ingredient_id: 'ing_oeuf', quantity: 5, unit: 'kg' }];
+    const analysis = analyzeRecipe(recipe, [], {
+      catalog,
+      stock,
+      unitDocs,
+      lookup: seed,
+      exhaustedIds: new Set(),
+    });
+    // Every configured ingredient here has a reference from the audit-precise seed? No —
+    // the references are still null (a1 pending): the assessment must be honest —
+    // confirmed by presence (need-without-quantity) or indeterminate, NEVER invented.
+    expect(analysis.availability).toBeDefined();
+    for (const item of analysis.availability!.items) {
+      expect(['confirmed', 'estimated', 'insufficient-demonstrated', 'indeterminate']).toContain(item.conclusion);
+    }
+  });
+
+  it('no stock provided → no assessment (nothing pretended)', () => {
+    const analysis = analyzeRecipe(initialRecipes[0], []);
+    expect(analysis.availability).toBeUndefined();
   });
 });

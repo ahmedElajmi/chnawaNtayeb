@@ -8,6 +8,7 @@ import { getAdminFirestore } from './firebaseAdmin';
 import type { DataStore } from './storage/types';
 import { contractEmployeeRights, createIdentityResolver, type IdentityResolver } from './storage/identity';
 import { contractPublishedCatalog } from './storage/publishedCatalog';
+import { seedUnitRegistry } from './storage/unitRegistrySeed';
 import { parseStoredCountries, type CountryRecord } from '../src/core/accounts';
 import type { BackofficeAuthConfig } from './backofficeAuth';
 import type { VisionProvider } from './vision/visionProvider';
@@ -48,11 +49,18 @@ async function createDataStore(): Promise<DataStore | null> {
       if (!path) throw new Error('DATA_STORE=sql needs SQLITE_PATH (a local SQLite file for tests)');
       const db = createSqliteKnex(path);
       await ensureSchema(db);
-      return createSqlStore(db);
+      const store = createSqlStore(db);
+      // Migration M1 (lot F2-L2-a): seed the central unit registry (idempotent, re-runnable).
+      await seedUnitRegistry(store);
+      return store;
     }
     default: {
       const adminDb = getAdminFirestore();
-      return adminDb ? createFirestoreStore(adminDb) : null;
+      if (!adminDb) return null;
+      const store = createFirestoreStore(adminDb);
+      // Migration M1 (lot F2-L2-a): seed the central unit registry (idempotent, re-runnable).
+      await seedUnitRegistry(store);
+      return store;
     }
   }
 }
