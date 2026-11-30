@@ -990,6 +990,169 @@ jamais touchées. Rapport : `preuves/sweep-categories-optiona-rapport-2026-11-28
   arbres réels (sous décision d'accès), soit par un contrôle étendu à la base réelle
   (décision explicite du chef, lecture seule garantie). La garde m7 demeure la garantie
   permanente à l'écriture, quel que soit l'état des données existantes.
+
+### 11.23 Répétition T1/T2 sur émulateur — procédures validées, défaut d'intégration trouvé et corrigé (28/11/2026, soir)
+
+**Objectif** : valider les procédures T1 (références d'ingrédient) et T2 (équivalences
+`ingredient_units`) par une répétition complète sur un espace émulateur **isolé et jetable**
+(`demo-chnawa-f2-conversions-rehearsal`), **sans aucune application en base réelle** (GO du
+chef : répétition autorisée, application suspendue aux arbitrages métier et autorisations
+d'écriture distinctes).
+
+**Dispositif** : script `.vitest/audit-t1t2-rehearsal-2026-11-28/t1t2-rehearsal.ts` — espace
+piné obligatoirement à la valeur répétition (garde en tête de script : hôte local uniquement,
+espace différent des trois espaces de référence), inventaire des espaces de référence relu en
+lecture seule en fin de course, valeurs d'équivalence étiquetées « REHEARSAL TEST VALUE »
+(jeu de test, jamais une décision métier), données d'amorçage limitées au registre validé
+(35 unités + 2 dimensions, seed puis M4) et à 4 ingrédients de test (poulet, œuf, lait,
+farine).
+
+**Résultats** (rapport daté : `preuves/t1t2-repetition-2026-11-28.md` ; sorties brutes :
+`t1-report.json`, `t2-report.json`, `engine-verdicts.json`, `rehearsal-OK.json`) :
+
+- **T1** : 4 références `conversion_reference_unit_id` écrites (put entier, doc relue et
+  validée par `parseStoredIngredient`).
+- **T2** : 1 équivalence `ingredient_units` (`iu_ing_oeuf_piece`, 1 pièce ≈ 60 g, estimated,
+  étiquetée) écrite, relue et validée par `parseStoredIngredientUnit`.
+- **Moteur, verdicts réels** (`assessAvailabilityItem` via le contexte construit par
+  `buildConversionContexts`) : lait 1 L besoin / 1,5 L stock → `confirmed/exact-sufficient` ;
+  œuf 2 pièces besoin / 180 g stock → `estimated/estimated-sufficient` ; farine 1 kg besoin /
+  500 g stock → `insufficient-demonstrated/exact-insufficient` — les trois statuts attendus,
+  jamais de fausse précision.
+
+**Deux constats de procédure consignés** (matière pour D2 et pour les procédures réelles) :
+
+1. **Référence comptée = comparaison identique exacte** : quand la référence d'un ingrédient
+   est l'unité comptée elle-même (œuf → pièce), une équivalence pièce→pièce est une identité ;
+   le moteur l'écarte à raison. Le **schéma D2 réel** pour une unité d'achat comptée est :
+   référence de masse (g) + équivalence pièce→g estimée. Les tableaux D2 à remplir doivent
+   exprimer chaque valeur dans **l'unité de référence** de l'ingrédient.
+2. **Le contexte du moteur doit être construit par `buildConversionContexts`** : la forme
+   stockée (`parseStoredIngredientUnit`) met l'unité au niveau de la **ligne** (`doc.unit_id`)
+   ; un contexte assemblé à la main avec l'équivalence brute perd silencieusement la
+   correspondance.
+
+**Défaut d'intégration trouvé et corrigé** (c'est exactement le rôle de la répétition) :
+`ingredientConversionContextOf`/`asEquivalence` lisait l'unité de l'équivalence **dans
+l'objet équivalence** (`equivalence.unitId ?? equivalence.unit_id`) — or les lignes stockées
+réelles n'ont jamais cette clé (l'unité est au niveau de la ligne) : **toute équivalence réelle
+était silencieusement perdue**, chaque conversion spécifique serait passée en
+`impossible/no-equivalence` et toute disponibilité en `indeterminate`. Le défaut était
+**latent** (aucun appelant de production ne fournit encore `unitDocs`) et **non couvert par les
+tests** (les lignes de test embarquaient `unit_id` dans l'objet équivalence, forme que le
+stockage réel ne produit jamais). Correction minimale : l'unité de la ligne est passée en
+repli à `asEquivalence` + un test de la forme stockée réelle. **Portée** : appliquée dans les
+deux arbres de travail (D : `src/core/matching/quantitative.ts` + `.test.ts`, non commité ;
+C : mêmes deux fichiers, non commité) — commit sous périmètre et GO distincts ; réconciliation
+prévue à l'intégration des branches.
+
+**Contrôles après correction** : D — unitaire 1359 passés / 1 échec préexistant
+(`unitAliasesRemoval`, artefact absent) / 7 sautés, émulateur 54/54, tsc 1 erreur (DT-01
+gelée) ; C — unitaire 1371 passés / même échec préexistant / 7 sautés, émulateur 54/54, tsc 1
+erreur (DT-01). Anomalie sans impact consignée : un lancement **mono-fichier** de
+`firestoreStore.test.ts` a échoué une fois (`Transaction is invalid or closed`), non
+reproductible ensuite ni dans D ni dans C (raté intermittent de l'émulateur, aucune relation
+avec la correction du core) ; les suites complètes restent 54/54 sur les deux arbres.
+
+**Limites** : la répétition ne remplace pas l'application réelle (T1/T2 attendent les GO) ;
+l'espace répétition reste jetable (état cohérent pour relance : registre + 4 ingrédients + 1
+équivalence étiquetée).
+### 11.24 Arbitrages métier D1–D4 validés, D5 appliqué, backoffice des équivalences livré (28/11/2026, soir)
+
+**Décisions validées (chef, exécution sans nouveau GO)** : D1 — les 62 références validées
+(application en base au lot d'application, procédure prouvée par la répétition T1/T2) ;
+D2 lot 1 — œuf 50 g/pièce, citron 58 g/pièce (chair), thon 165 g/boîte égouttée, tomate
+concentrée **17 g/c.à.s** (l'unité retenue est la cuillère, pas la boîte), yaourt 110 g/pot,
+miel **21 g/c.à.s** (le pot reste sans équivalence) — toutes `estimated` ; D3 — c.à.s = 15 ml,
+c.à.c = 5 ml (facteurs de volume standard, exacts, initialisation du registre modifiable au
+backoffice), conversions massiques **par ingrédient** : farine 7,5 g/c.à.s et 2,5 g/c.à.c,
+sucre blanc 12,5 et 4,2, cacao 5,4 et 1,8, miel 21 g/c.à.s — **aucune conversion massique
+universelle des cuillères** ; D4 — référence de l'huile d'olive = **L** (conversions
+L/ml/cuillères uniquement, jamais de grammes automatiques) ; D5 — traitée selon les
+recommandations du dossier (N1/N2 règle de lecture, N3 alias `gousse` + rattachement
+`baguette`→`pièce` par ingrédient, N4 unité comptée `jaune` sans facteur).
+
+**Code livré (arbre C, non commité sauf mention contraire)** : registre — facteurs standard
+des cuillères 15/5 (D3), unité `jaune` et variantes écrites (`gousse`→`gousses`,
+`pièces`→`pièce`, `jaunes`→`jaune`) (D5) ; résolution — `stripUnitQualifier` (qualificatif
+entre parenthèses en FIN de forme = descripteur, jamais une unité ; les libellés composés
+réels type « boîte (400 ml) » restent résolus verbatim d'abord) + `written_unit_aliases`
+par ingrédient (D5 N3 : rattachement par ingrédient, jamais global) + `active?: boolean`
+sur `ingredient_units` (désactivation explicite, ligne gardée, moteur inerte) ; moteur —
+`engineStockView` (projection F1 → entrées + épuisés) et `unitAliases` porté par le contexte ;
+**backoffice** — page `/admin › Moteur › Équivalences` (référence par ingrédient, lignes
+d'équivalence : ajout, modification, activation/désactivation, suppression ; textes en 4
+langues ; écritures persistées via le mécanisme de sync, effet immédiat sur le moteur) ;
+**interface** — couche quantitative branchée sur les suggestions et la fiche recette
+(stock + `unitDocs` + lookup du registre, relecture en direct).
+
+**Contrôles (28/11, 23:52)** : C unitaire 1378 passés / 7 sautés / 1 échec préexistant
+(`unitAliasesRemoval`) ; émulateur 54/54 (raté intermittent d'état déjà documenté) ; tsc 1
+erreur (DT-01 gelée) ; oxlint 0 sur le périmètre modifié.
+
+**Reste à arbitrer (propositions sourcées présentées au chef)** : D2 lots 2–3 (33 lignes) et
+D3 (15 ingrédients cuillères restants : 5 c.à.s — câpres, harissa, menthe séchée, pesto, rob —
+et 10 c.à.c — cannelle, cumin, curcuma, curry, graines de coriandre, moutarde, origan,
+paprika, piment moulu, tabel & karwiya). L'application des valeurs en base reste soumise à
+l'autorisation d'écriture distincte (règle permanente), au plus tôt quand ces arbitrages sont
+rendus.
+### 11.25 Convention des identifiants d'unité : bascule vers les ids techniques `UNT_…` (28/11, nuit)
+
+**Décision du chef (29/11)** : les ids du seed ne sont pas une convention durable pour
+`ingredient_units.unit_id`, `conversion_reference_unit_id` et les alias D5 — l'architecture
+cible porte les **ids techniques du registre central** (`UNT_…`). La répétition antérieure
+prouvait la mécanique, pas la conformité de la convention.
+
+**Cause racine (analysée)** : `UnitRegistryStore.registryLookup()` fusionnait les records
+du seed et les vues cibles, mais ne construisait ses **alias** qu'à partir du seed — toute
+forme écrite (« pièce », « c.à.s »…) se résolvait donc vers l'ids seed, et les équivalences,
+clées sur ces ids, ne pouvaient pas porter des `UNT_…`.
+
+**Correction livrée (arbre C, non commité)** : `composeRuntimeLookup` (core, source unique
+utilisée par le store et les scripts) — **cible d'abord** : chaque forme écrite (id technique,
+CODE fonctionnel, symbole, nom localisé dans les 4 langues) se résout vers le record `UNT_…` ;
+le jumeau seed d'une unité couverte par la cible **disparaît totalement** (`byId` seed = null,
+aucun repli silencieux) ; le seed ne sert que les unités (et jetons) que la cible ne porte pas
+(démarrage à froid, unité retirée par l'admin). Données de la vague réécrites en **codes
+fonctionnels** (identité stable de `UNIT_CORRESPONDENCE`) — le script d'application résout
+code → `UNT_…` **depuis le registre propre à chaque espace** (jamais de mapping stocké).
+Page backoffice : affichage par les noms du registre (`unitName`), plus les libellés seed.
+
+**Preuves (artefacts `.vitest/audit-vague1-2026-11-28/`)** : `vague1-unt-rehearsal.ts` —
+l'espace répétition jetable réécrit en ids `UNT_…` (112 références + alias baguette + 55
+lignes, anciennes lignes seed supprimées dans cet espace jetable) ; **0 fuite seed**
+(`unit_id`/références tous `UNT_…`, `byId(seed)` = null) ; **les 10 contrôles moteurs rejoués
+verts** (baguette `estimated` conformément à la correction, 4 conditionnements exacts, huile
+D4, harissa suspendue sans contexte). Préflight adapté au nouvel espace dédié
+`demo-chnawa-f2-wave1` (paramétrable, contrôles UNT ajoutés) — rejoué vert en lecture seule
+sur l'espace répétition : 55 lignes déjà en `UNT_…`, 0 conflit, cohérence 4 exact / 51
+estimated, backup par espace sur disque.
+
+**Contrôles** : C unitaire **1380 passés** (+2 tests de résolution) / 1 échec préexistant
+(`unitAliasesRemoval`) / 7 sautés ; émulateur 54/54 ; tsc 1 erreur (DT-01 gelée). Le commit
+du lot convention `UNT_…` (targetModel, UnitRegistryStore + tests, EquivalencesPage) attend
+le GO du chef — rien n'est commité, aucune écriture hors espace jetable.
+### 11.26 Arbitrage pesto (29/11) — ancrage de l'équivalence D3, préflight wave1 GO
+
+**Décision du chef (option b)** : `ing_pesto` — classé ambigu dans l'audit 118, porteur
+d'une ligne d'équivalence sans ancre — reçoit la référence `g` ; l'équivalence
+`TABLESPOON = 16 g (estimated, note « pâte ≈ 1,05 g/ml — acceptée ») est conservée.
+Complément d'ancrage d'une équivalence D3 déjà validée : aucune nouvelle valeur métier.
+
+**Effet sur le plan vague 1** : 113 ingrédients (bootstrap + références : 62 D1 + 51
+D2/D3/D4), 55 lignes (toutes ancrées), 2 facteurs registre D3, 0 suppression. Données
+mises à jour (`vague1-data.json` : `ing_pesto` dans le groupe D2/D3 g).
+
+**Ancrage vérifié** (lecture seule, registre m4-legacy comme stand-in sémantique) :
+doc parse ✓, ligne `validateIngredientUnit` ✓, moteur : 2 c.à.s vs 100 g →
+estimated/estimated-sufficient ; vs 30 g → indeterminate/estimated-insufficient
+(verdict conçu — une estimation ne démontre jamais une insuffisance) ; vs 32 g →
+estimated/estimated-sufficient.
+
+**Préflight wave1 rejoué vert** (`preuves/wave1-preflight-espace-dedie-2026-11-29.md`,
+§ 7) : D1 62/62, 0 doublon, 0 fuite seed, isolation byte-stable des 4 espaces,
+wave1 toujours à 0 collection. **Verdict GO** — l'initialisation (rejeu M1+M4) et
+l'application restent subordonnées à l'autorisation d'écriture distincte du chef.
 ### 11.27 Wave 1 appliquée sur `demo-chnawa-f2-wave1` (29/11, GO du chef)
 
 **Exécution de bout en bout** (rapport : `preuves/wave1-application-2026-11-29.md`) :
@@ -1016,6 +1179,7 @@ métier (puts entiers → reconvergence de la reprise).
 `demo-chnawa-f2-wave1` porte désormais le registre cible en ids techniques `UNT_…` et les
 données de conversion complètes. Restent sous GO distincts : commit documentaire, T7
 (campagne finale), T8 (intégration).
+
 ### 11.28 Campagne finale T7 exécutée et clôturée (29/11/2026, GO du chef)
 
 T7 a été exécutée sur l'état de code C `f9c6a96` sous GO explicite, après revue préalable
