@@ -1,0 +1,107 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><title>F2 — Dossier d'arbitrage final</title><style>
+body{font-family:var(--font-sans,system-ui);margin:0;padding:20px;color:var(--foreground,inherit)}
+h1{font-size:20px;margin:0 0 2px}p.lead{color:var(--muted-foreground,#666);font-size:13px;margin:0 0 14px}
+h2{font-size:15px;margin:18px 0 6px}
+.card{border:1px solid var(--border,#ddd);border-radius:var(--radius,8px);padding:10px 14px;margin-bottom:10px}
+.card h3{font-size:14px;margin:0 0 6px}
+.tag{display:inline-block;border-radius:999px;padding:1px 10px;font-size:11px;color:#fff;margin-left:6px}
+.rec{background:var(--success,#16a34a)}.chg{background:var(--warning,#d97706)}.wait{background:var(--destructive,#dc2626)}
+table{border-collapse:collapse;width:100%;font-size:12px;margin:4px 0}
+th{background:var(--secondary,#f5f5f5);text-align:left;padding:4px 8px;border:1px solid var(--border,#ddd)}
+td{padding:4px 8px;border:1px solid var(--border,#e5e5e5);vertical-align:top}
+.k{color:var(--muted-foreground,#888);font-size:11px}
+input[type=text]{width:95%;border:1px solid var(--border,#ccc);border-radius:4px;padding:3px 6px;font-size:12px}
+</style></head><body>
+<h1>F2 — Dossier d'arbitrage final <span class="k">(28/11/2026 — aucune donnée modifiée)</span></h1>
+<p class="lead">Chaque décision : recommandation, preuves, conséquences, risques, et ce qui exige votre choix. Support ligne à ligne : <code>b-tableau-consolide-final-2026-11-28.html</code>. Dossier complet : <code>f2-dossier-arbitrage-final-2026-11-28.md</code>.</p>
+
+<h2>Les 7 décisions</h2>
+<div class="card"><h3>D1 — 62 références candidates <span class="tag rec">GO unique possible</span></h3>
+<p class="k">Recommandation : valider la liste en bloc (facteurs exacts du code, aucune ambiguïté). Risque faible, réversible. L'écriture en base reste une autorisation distincte.</p>
+<p><b>Votre choix :</b> <label><input type="checkbox"> Valider les 62 en bloc</label> &nbsp; <label>Retraits à nommer : <input type="text" placeholder="(aucun)"></label></p></div>
+
+<div class="card"><h3>D2 — 39 équivalences spécifiques (comptées) <span class="tag chg">Valeurs à déclarer</span></h3>
+<p class="k"><b>Schéma validé (répétition T1/T2 du 28/11) :</b> référence de masse <b>g</b> pour les achats à l'unité comptée (référence <b>ml</b> proposée pour les liquides conditionnés quand elle est plus pertinente) ; équivalence déclarée par ingrédient, valeur exprimée dans la référence choisie ; <b>exact/estimated selon la fiabilité réelle</b> (exact uniquement pour un poids d'emballage fiable et stable ; estimated ⇒ couverture « estimated », jamais « confirmed ») ; <b>« sans conversion » explicite</b> = présence seule, état légitime. Une référence comptée (pièce) annulerait l'équivalence (identité exacte — constat de la répétition). Aucune valeur préremplie.</p>
+<p class="k">Lot 1 — usage quantitatif élevé (6) · Lot 2 — légumes/fruits/herbes et pain à l'unité ou à la botte (16) · Lot 3 — conditionnés et cas limites (17). Tableau complet ligne à ligne : <code>f2-dossier-arbitrage-final-2026-11-28.md</code> (section D2).</p>
+<table><tr><th>Ingrédient</th><th>id</th><th>Unité</th><th>Référence proposée</th><th>1 unité = ? (valeur)</th><th>exact/estimated</th><th>sans conversion</th></tr>
+<tr><td colspan="7" style="background:var(--secondary,#f5f5f5)"><b>Lot 1</b></td></tr>
+<tr><td>Œuf</td><td class="k">ing_oeuf</td><td>pièce</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Citron</td><td class="k">ing_citron</td><td>pièce</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Thon en boîte</td><td class="k">ing_thon_boite</td><td>boîte</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Tomate concentrée</td><td class="k">ing_tomate_concentree</td><td>boîte</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Yaourt nature</td><td class="k">ing_yaourt</td><td>pot</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Miel</td><td class="k">ing_miel</td><td>pot</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td colspan="7" style="background:var(--secondary,#f5f5f5)"><b>Lot 2</b></td></tr>
+<tr><td>Ail</td><td class="k">ing_ail</td><td>tête</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Artichaut</td><td class="k">ing_artichaut</td><td>pièce</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Avocat</td><td class="k">ing_avocat</td><td>pièce</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Basilic</td><td class="k">ing_basilic</td><td>botte</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Betterave</td><td class="k">ing_betterave</td><td>pièce</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Blettes / Épinards</td><td class="k">ing_blette</td><td>botte</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Céleri</td><td class="k">ing_celeri</td><td>botte</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Chou</td><td class="k">ing_chou</td><td>pièce</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Citron vert</td><td class="k">ing_citron_vert</td><td>pièce</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Coriandre fraîche</td><td class="k">ing_coriandre</td><td>botte</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Épinards</td><td class="k">ing_epinards</td><td>botte</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Laitue</td><td class="k">ing_laitue</td><td>pièce</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Pak choï</td><td class="k">ing_pak_choi</td><td>pièce</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Pain / Baguette</td><td class="k">ing_pain_baguette</td><td>pièce</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Persil</td><td class="k">ing_persil</td><td>botte</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Tortillas de blé</td><td class="k">ing_tortilla</td><td>pièce</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td colspan="7" style="background:var(--secondary,#f5f5f5)"><b>Lot 3</b></td></tr>
+<tr><td>Eau de fleur d'oranger</td><td class="k">ing_fleur_oranger</td><td>bouteille</td><td>ml</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Feuilles de Brick / Malsouka</td><td class="k">ing_malsouka</td><td>paquet (10 pcs)</td><td>g (ou pièce après D5)</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Jambon de dinde</td><td class="k">ing_jambon</td><td>tranche</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Levure boulangère</td><td class="k">ing_levure</td><td>sachet</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Maïs doux</td><td class="k">ing_mais</td><td>boîte</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Maïzena / Fécule</td><td class="k">ing_maizena</td><td>boîte</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Nwasser (Carrés de pâte)</td><td class="k">ing_nwasser</td><td>paquet</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Pain de mie</td><td class="k">ing_toast</td><td>tranche</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Pâte à pizza</td><td class="k">ing_pate_pizza</td><td>boule</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Pâte brisée</td><td class="k">ing_pate_brisee</td><td>rouleau</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Pâte feuilletée</td><td class="k">ing_pate_feuilletee</td><td>rouleau</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Poudre de Mloukhiya</td><td class="k">ing_mloukhiya_poudre</td><td>sachet</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Ricotta / Sicilien</td><td class="k">ing_ricotta</td><td>pot</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Sauce soja</td><td class="k">ing_sauce_soja</td><td>bouteille</td><td>ml</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Sel & Poivre</td><td class="k">ing_sel_poivre</td><td>pincée</td><td>g (pertinence douteuse)</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Tahina (crème de sésame)</td><td class="k">ing_tahina</td><td>pot</td><td>g</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+<tr><td>Vinaigre</td><td class="k">ing_vinaigre</td><td>bouteille</td><td>ml</td><td><input type="text"></td><td><input type="text" placeholder="exact / estimated"></td><td><input type="checkbox"></td></tr>
+</table>
+<p class="k">Notes : <code>ing_sel_poivre</code> (pincée) — équivalence probablement sans objet, « sans conversion » attendu ; <code>ing_malsouka</code> — si D5 retient l'alias <code>pièce</code> par ingrédient, l'équivalence pourra viser la pièce plutôt que le paquet ; références proposées modifiables — seule compte la cohérence référence/valeur. Les 16 « ambigus » (cuillères, D3 voie B) rejoignent ce tableau avec <code>c-a-s</code>/<code>c-a-c</code> comme unités autorisées.</p></div>
+
+<div class="card"><h3>D3 — Cuillères (16 : c.à.s ×6, c.à.c ×10) <span class="tag chg">Choix binaire</span></h3>
+<p class="k">Recommandation : <b>voie B (par ingrédient)</b> — une valeur universelle (voie A) attribuerait le même facteur à cacao et harissa : faux sentiment d'exactitude sur des épices. Voie A possible si vous déclarez la valeur standard (décision explicite, registre). Aucun facteur inventé de mon côté, dans les deux cas.</p>
+<p><b>Votre choix :</b> <label><input type="radio" name="d3"> Voie A — facteur standard : <input type="text" placeholder="valeur à déclarer"></label> &nbsp; <label><input type="radio" name="d3" checked> Voie B — par ingrédient (rejoint D2)</label></p></div>
+
+<div class="card"><h3>D4 — « c.à.s / L » (huile d'olive) <span class="tag rec">GO simple</span></h3>
+<p class="k">Recommandation : référence = <b>L</b> (facteur 1000 ml établi ; l'huile se vend au litre ; la seule ligne de recette du corpus est « L (friture) »). La forme historique reste préservée, jamais réécrite.</p>
+<p><b>Votre choix :</b> <label><input type="radio" name="d4" checked> L</label> <label><input type="radio" name="d4"> c.à.s + équivalence à déclarer</label></p></div>
+
+<div class="card"><h3>D5 — 11 formes de recette non reconnues <span class="tag rec">Par classe</span></h3>
+<table><tr><th>Classe</th><th>Formes</th><th>Recommandation</th><th>Votre choix</th></tr>
+<tr><td>N1/N2 (7)</td><td>« g (blanc ou cuisse) », « g (trempés) », « L (friture) », « pièces (durs) », « pièce (dur) », « pièce (frites) », « pièce (frite en petits dés) »</td><td>règle de lecture : qualificateurs entre parenthèses ignorés par le résolveur, descripteur affiché tel quel — aucun effet quantitatif nouveau</td><td><input type="checkbox"> valider</td></tr>
+<tr><td>N3 (2)</td><td>« gousse » (ail), « baguette(s rassis) » (pain)</td><td>alias <b>gousse → gousses</b> (registre) ; <b>baguette → pièce</b> rattachement PAR INGRÉDIENT (jamais d'alias global)</td><td><input type="checkbox"> valider</td></tr>
+<tr><td>N4 (1)</td><td>« jaunes » (jaune d'œuf)</td><td>nouvelle unité comptée <b>jaune</b> sans facteur (sémantique préservée) — alternatives : sous-ingrédient / parking</td><td><input type="text" placeholder="unité / sous-ingrédient / parking"></td></tr>
+<tr><td>N5</td><td>toutes les comptées</td><td>rappel : après normalisation, restent SANS conversion quantitative</td><td>—</td></tr>
+</table></div>
+
+<div class="card"><h3>D6 — 2 fichiers C supersédés (worktree D) <span class="tag rec">GO simple</span></h3>
+<p class="k">Recommandation : <b>abandonner</b> (git checkout des 2 fichiers) — supersédés par <code>5176021</code>+<code>f0fdae8</code> (mêmes règles, structure refactorée, 1 370 tests verts). Le worktree D redevient purument documentaire.</p>
+<p><b>Votre choix :</b> <label><input type="checkbox"> GO d'abandon</label></p></div>
+
+<div class="card"><h3>D7 — Unicité des catégories <span class="tag rec">ARBITRÉE (chef)</span></h3>
+<p class="k"><b>Décision du chef :</b> application presque vide — aucun export représentatif n'existe, aucun export artificiel ne sera créé. <b>(1)</b> Le sweep option A valide le mécanisme m7 (garde, détection, restauration) ; <b>(2)</b> l'absence de collisions dans les données historiques réelles n'est PAS déclarée démontrée ; <b>(3)</b> l'audit global est reporté à l'enrichissement progressif ; <b>(4)</b> contrôles d'unicité actifs à chaque création/modification ; <b>(5)</b> contrôles d'intégrité périodiques accompagnant chaque lot de données ; <b>(6)</b> aucun export artificiel ni accès production. Tracé : « mécanisme validé, audit global reporté faute de volume de données représentatif ».</p></div>
+
+<h2>Finalisation technique</h2>
+<table><tr><th>#</th><th>Tâche</th><th>Dépendance</th><th>Parallèle ?</th></tr>
+<tr><td>T1</td><td>Écriture des 62 références (répétition émulateur → base réelle)</td><td>GO D1 + autorisation distincte</td><td>oui (procédure)</td></tr>
+<tr><td>T2</td><td>Écriture des équivalences (ingredient_units)</td><td>vos valeurs (D2/D3-B/D4)</td><td>oui (procédure)</td></tr>
+<tr><td>T3</td><td>Code de normalisation (D5)</td><td>GO D5</td><td>oui</td></tr>
+<tr><td>T4</td><td>reporté au plan d'enrichissement progressif (D7 arbitrée) : contrôle unicité+intégrité à chaque lot de données, preuve à chaque enrichissement</td><td>—</td><td>—</td></tr>
+<tr><td>T5</td><td>Nettoyage worktree D (D6)</td><td>GO D6</td><td>immédiat</td></tr>
+<tr><td>T6</td><td>npm run check complet (branches C et D ; gelés documentés)</td><td>—</td><td>oui</td></tr>
+<tr><td>T7</td><td>Campagne F2 finale (unitaire + émulateur, rapports datés)</td><td>T1–T4 appliqués ou reportés</td><td>après</td></tr>
+<tr><td>T8</td><td>Intégration des branches (PR → develop, merge commits)</td><td>T7 vert + votre GO</td><td>après</td></tr>
+</table>
+<p class="k">Critères de clôture F2 (adaptés à l'application presque vide, enrichissement progressif) : 7 décisions arbituées et tracées (D7 arbitrée) · applications sous GO ou reportées avec décision · check vert (gelés documentés) · campagne finale PASSED sur le code livré — la pauvreté des données ne bloque pas la clôture du code · aucune divergence ouverte · docs alignées · branches intégrées (autorisation distincte) · <b>plan d'enrichissement progressif consigné</b> : chaque lot (référentiels/traductions, ingrédients/unités, équivalences validées, catégories, recettes) avec validations automatiques, contrôles d'unicité et d'intégrité, répétition émulateur + backup, preuve datée — aucune donnée fictive.</p>
+</body></html>
