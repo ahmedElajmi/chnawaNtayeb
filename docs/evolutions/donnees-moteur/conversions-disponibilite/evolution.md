@@ -1016,3 +1016,54 @@ métier (puts entiers → reconvergence de la reprise).
 `demo-chnawa-f2-wave1` porte désormais le registre cible en ids techniques `UNT_…` et les
 données de conversion complètes. Restent sous GO distincts : commit documentaire, T7
 (campagne finale), T8 (intégration).
+### 11.28 Campagne finale T7 exécutée et clôturée (29/11/2026, GO du chef)
+
+T7 a été exécutée sur l'état de code C `f9c6a96` sous GO explicite, après revue préalable
+du garde et du script de rejeu. **Bilan : 5 contrôles conformes sur 7 ; 2 contrôles
+qualité en échec (Oxlint et Prettier)** — jamais présentés comme résolus ni masqués :
+
+- ✅ unitaire **1 380 passés / 7 sautés / 1 échec gelé** (`unitAliasesRemoval`, anomalie
+  historique distincte) ; émulateur **54/54** exclusivement sur le project ID jetable
+  `t7-emulator-suite` (garde de process `t7-guard.cjs` validée 8/8, modes
+  `emulator-suite`/`readonly-verdicts`, quatre espaces strictement protégés jamais
+  ciblés, variables de routage alternatif refusées) ;
+- ✅ rejeu des **11 verdicts moteur strictement en lecture seule** sur `demo-chnawa-f2-wave1`,
+  identiques à `wave1-OK.json` (volumes exacts 71/4/35/113/55) ; `tsc` = **DT-01 seule**
+  (anomalie gelée) ; les **5 espaces restés byte-stables** avant/après la campagne ;
+- ❌ **DT-02** (Oxlint : 2 erreurs sur code committé — introductions démontrées
+  `f9c6a96` et `4c5fa97`) et **DT-03** (Prettier : 24 fichiers committés non conformes,
+  dette de formatage préexistante, non imputable à `f9c6a96`) — consignées dans la
+  roadmap et **reportées à une campagne dédiée de résorption de la dette technique**,
+  après la finalisation fonctionnelle de F2 ; aucune correction engagée.
+
+Le moteur de conversion, la disponibilité quantitative, la persistance du registre et
+l'isolation des espaces sont validés. T7 est techniquement clôturée. Rapport complet :
+`preuves/t7-campagne-2026-11-29.md` ; artefacts : `.vitest/audit-t7-2026-11-29/`
+(arbre C, ignorés par Git). Restent sous GO distincts : T8 (intégration), résorption de
+la dette technique (DT-01/DT-02/DT-03).
+
+### 11.29 Clôture fonctionnelle F2 (29/11/2026, GO du chef)
+
+**Statut retenu** : « F2 — périmètre fonctionnel implémenté et validé sur l'environnement
+de stabilisation ; points complémentaires et intégration T8 suivis séparément. » — F2
+n'est ni globalement intégrée ni livrée.
+
+- **Implémenté et validé** : registre cible des unités (lecture stricte cible d'abord,
+  ids `UNT_…` par espace, aucun repli seed) ; moteur de conversion et disponibilité
+  quantitative (quatre conclusions, couverture prouvée avant contribution impossible) ;
+  backoffice des équivalences ; décisions D1–D5 + pesto vérifiées **appliquées** en
+  données et en code (contrôles T7 lecture seule) ; vague 1 sur l'espace de
+  stabilisation `demo-chnawa-f2-wave1` (354 docs, idempotence, intégrité, 11/11
+  verdicts) ; T7 bilan **5 contrôles conformes sur 7** ; 5 espaces byte-stables.
+- **Non conformes — jamais masqués** : Oxlint (DT-02) et Prettier (DT-03) en échec sur
+  l'arbre committé ; DT-01 (1 erreur TS restante, 8 historiques conservés) et l'échec
+  historique `unitAliasesRemoval` maintenus distincts — **DT-01/DT-02/DT-03 reportées à
+  une campagne dédiée de résorption de la dette technique** (aucune correction engagée).
+- **Vérifications complémentaires encore nécessaires** : collisions de catégories sur
+  les **arbres réels** du chef (limite assumée du sweep représentatif) ; forme d'achat
+  « c.à.s / L » (id `null`, détermination manuelle attendue).
+- **Livraison éventuelle sur d'autres espaces** : sous décision explicite, jamais
+  réclamée ; la vague n'existe que sur l'espace de stabilisation.
+- **T8 (intégration des branches B/C/D dans `develop`)** : sous autorisation distincte.
+
+Bilan complet : `preuves/f2-cloture-fonctionnelle-2026-11-29.md`.
