@@ -192,19 +192,6 @@ export const unitOptionsFromInfos = (infos: readonly UnitInfo[]): Array<{ label:
     }))
     .sort(compareOptions);
 
-/**
- * Index of the unit descriptions by label and id (case/trim-insensitive): the front office
- * asks it for the unit written on an ingredient or an item.
- */
-export function unitDescriptionIndex(units: readonly UnitInfo[]): ReadonlyMap<string, UnitInfo> {
-  const index = new Map<string, UnitInfo>();
-  for (const unit of units) {
-    index.set(lookupKey(unit.label), unit);
-    index.set(lookupKey(unit.id), unit);
-  }
-  return index;
-}
-
 export type UnitInfoProblem =
   | 'id-invalid'
   | 'label-required'

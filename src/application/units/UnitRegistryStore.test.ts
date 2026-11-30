@@ -69,6 +69,8 @@ function setup() {
     shared,
     unitTranslations,
     putUnit: (u: TargetUnit) => shared.units.writer.put(u as unknown as Versioned),
+    putName: (unitId: string, language: string, name: string) =>
+      unitTranslations.writer.put(nameRow(unitId, language, name) as unknown as Versioned),
   };
 }
 
@@ -168,6 +170,32 @@ describe('UnitRegistryStore — strict target-form reading (chef switch 27/11)',
     await putUnit(targetUnit({ id: 'UNT_KG', code: 'KILOGRAM', dimension_id: 'DIM_1', base_factor: 999 }));
     await settle();
     expect(store.registryLookup().standardFactor('UNT_KG', 'g')).toEqual({ factor: 999 });
+  });
+
+  it('the registry lookup resolves the LOCALIZED names as written forms (audit D m5)', async () => {
+    const { store, putUnit, putName } = setup();
+    await putUnit(targetUnit({ id: 'UNT_1', code: 'KILOGRAM' }));
+    await putName('UNT_1', 'fr', 'Kilogramme');
+    await settle();
+    // The written form the app displays (an editor draft, a stock entry) validates:
+    expect(store.registryLookup().byToken('Kilogramme')?.id).toBe('UNT_1');
+    expect(store.registryLookup().byToken('kilogramme')?.id).toBe('UNT_1');
+    // An unknown written form resolves to nothing (never invented):
+    expect(store.registryLookup().byToken('livre')).toBeNull();
+  });
+
+  it('unitName resolves the stored name by id and code; nothing is invented (C contract)', async () => {
+    const { store, putUnit, putName } = setup();
+    await putUnit(targetUnit({ id: 'UNT_1', code: 'KILOGRAM' }));
+    await putName('UNT_1', 'fr', 'Kilogramme');
+    await settle();
+    expect(store.unitName('UNT_1', 'fr')).toBe('Kilogramme');
+    expect(store.unitName('KILOGRAM', 'fr')).toBe('Kilogramme'); // by code too
+    expect(store.unitName('UNT_missing', 'fr')).toBe('UNT_missing'); // unresolved → verbatim, never invented
+    // A known unit WITHOUT a stored name echoes the value verbatim (never invented):
+    await putUnit(targetUnit({ id: 'UNT_2', code: 'PIECE' }));
+    await settle();
+    expect(store.unitName('UNT_2', 'fr')).toBe('UNT_2');
   });
 
   it('a legacy-form document is INVISIBLE (no silent fallback, no dual read)', async () => {

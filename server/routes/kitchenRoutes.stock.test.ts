@@ -480,14 +480,22 @@ describe('lot F1 step 1 — the stock section of /api/kitchen (server)', () => {
     expect(((await refused.json()) as { reason?: string }).reason).toBe('unknown-unit');
     // A built-in unit is always known (the registry of the core)
     expect((await putSections(token, { stock: section(withUnit('kg'), 2000) })).status).toBe(200);
-    // A configured unit added to the catalog is accepted through the cache-less re-read
-    await store.put('units', 'bol', {
-      id: 'bol',
-      label: 'bol',
-      kind: 'other',
-      description_fr: 'Bol',
-      description_derja: '',
-      description_ar: '',
+    // A registry unit added by the super admin is accepted through the cache-less re-read:
+    // the TARGET form (strict switch, audit D M2) — the written form « bol » resolves
+    // through the unit's LOCALIZED NAME (unit_translations), not a legacy label field.
+    const bowlId = 'UNT_01634445288239516286';
+    await store.put('units', bowlId, {
+      id: bowlId,
+      code: 'BOWL',
+      dimension_id: null,
+      base_factor: null,
+      is_active: true,
+    });
+    await store.put('unit_translations', `TRA_${bowlId}-fr`, {
+      id: `TRA_${bowlId}-fr`,
+      entity_id: bowlId,
+      language: 'fr',
+      name: 'bol',
     });
     const accepted = await putSections(token, { stock: section(withUnit('bol'), 3000) });
     expect(accepted.status).toBe(200);

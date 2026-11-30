@@ -112,6 +112,20 @@ describe('category checks', () => {
     expect(validateCategory({ ...cat('x', 'cuisine'), name_fr: 'ramadan' }, list)).toEqual([]);
   });
 
+  it('the id must not exist in the OTHER tree (global uniqueness, audit D m7)', () => {
+    // Same name in both trees is legitimate (different ids):
+    expect(validateCategory(cat('x', null), list, [cat('ramadan')])).toEqual([]);
+    // Same id in the other tree is refused — the shared translation table keys by id alone:
+    expect(validateCategory(cat('ramadan', null), list, [cat('ramadan')])).toContainEqual({
+      field: 'id',
+      problem: 'id-taken',
+    });
+    // A deleted other-tree doc does not block the id (a re-use stays possible):
+    expect(validateCategory(cat('ramadan', null), list, [{ ...cat('ramadan'), deleted: true }])).toEqual([]);
+    // Without the other tree (single-tree callers), nothing changes:
+    expect(validateCategory(cat('ramadan', null), list)).toEqual([]);
+  });
+
   it('refuses a loop, an unknown parent and a branch too deep', () => {
     expect(validateCategory(cat('occasions', 'chorba'), list)).toContainEqual({
       field: 'parent',

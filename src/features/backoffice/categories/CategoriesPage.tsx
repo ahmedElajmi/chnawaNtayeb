@@ -50,6 +50,7 @@ const INPUT = 'w-full px-3 py-2 text-xs rounded-lg bg-card border border-line';
 
 const PROBLEM: Record<CategoryProblem, (b: BackofficeTexts) => string> = {
   'id-invalid': (b) => b.catErrorId,
+  'id-taken': (b) => b.catErrorIdTaken,
   'name-required': (b) => b.catErrorName,
   'name-taken': (b) => b.catErrorNameTaken,
   'parent-unknown': (b) => b.catErrorParent,

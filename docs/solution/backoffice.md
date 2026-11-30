@@ -158,24 +158,29 @@ fourchette (min ≤ max) avant d'écrire quoi que ce soit. **Filtres** : ce qu'i
 (Sans photo, Prix fixe min = max, Dans aucune recette, avec leur nombre) et catégories ; le nombre
 d'ingrédients affichés est indiqué.
 
-**Descriptions d'unités** (`ingredients/UnitsSection.tsx`, bas de l'onglet Ingrédients) : la section
-**Unités** gère les infobulles expliquées au public (« c.à.s » → « Cuillère à soupe… »), sur la
-collection partagée `units` (suivie comme le catalogue, voir [05](donnees-sync.md)) :
+**Registre des unités** (`ingredients/UnitsSection.tsx`, bas de l'onglet Ingrédients) : la section
+**Unités** gère le registre central **en forme cible** (modèle validé par le chef, 26/11 ; bascule
+stricte côté client **et** serveur — 27–28/11), sur la collection partagée `units` (suivie comme le
+catalogue, voir [05](donnees-sync.md)) :
 
-- ajouter ou modifier une unité : **libellé exact** tel qu'écrit sur les ingrédients et les articles
-  (l'id est créé en le slugifiant : « c.à.s » → `c-a-s` ; suggestions des unités courantes pas encore
-  décrites, `BUILTIN_UNIT_OPTIONS`), le **kind** — ce que mesure l'unité : masse, volume, comptée,
-  autre — en quatre boutons radio, **prérempli d'après le libellé** (`inferUnitKind`, recalculé tant
-  que le super admin n'a pas choisi lui-même) et modifiable, avec son explication sous les boutons ;
-  et **description dans chaque langue et variante** (`LocalizedField`, le français est obligatoire) ;
-  validé par `validateUnitInfo` (libellé unique — « KG » et « kg » sont le même —, kind requis,
-  description française requise) ;
-- suppression avec confirmation (marque de suppression) ; chaque écriture passe par
-  `CatalogAdmin.saveUnit` / `deleteUnit` : affichée tout de suite sur l'appareil, écrite en base,
-  arrivée en direct ailleurs ;
-- le public voit la description en infobulle (`UnitInfo`) partout où l'unité est affichée ; sans
-  description configurée, l'unité reste nue (rien n'est écrit dans le code). Les règles Firestore du
-  bloc `units` doivent être déployées (`npm run deploy:rules`) pour que les écritures passent.
+- ajouter ou modifier une unité : le **code fonctionnel** anglais (`KILOGRAM`, `PIECE`… — l'identité
+  durable, unique dans le registre), le **symbole vrai** facultatif (`kg`, `g`, `L`, `ml` — jamais
+  une description commerciale), la **dimension** (masse ou volume, ou aucune pour une unité
+  comptée) et le **facteur exact** vers la base (g ou ml ; jamais inventé — les cuillères restent
+  sans facteur tant que le super admin ne l'établit pas) ; le **nom français** est obligatoire et va
+  à l'engin i18n global (une ligne `unit_translations` écrite à l'enregistrement — jamais un champ
+  embarqué) ; les noms dans les autres langues se gèrent comme toute entité localisable ; validé
+  par `validateTargetUnitInput` (code unique, symbole sans espaces, facteur positif lié à une
+  dimension) ;
+- suppression avec confirmation (marque de suppression ; les unités référencées restent résolubles,
+  C4) ; chaque écriture passe par `CatalogAdmin.saveUnit` / `deleteUnit` : affichée tout de suite
+  sur l'appareil, écrite en base, arrivée en direct ailleurs ;
+- le public voit le **nom résolu** (i18n, chaîne de repli partagée) partout où l'unité est affichée
+  et la description en infobulle (`useUnitDescription`) ; sans nom ni description enregistrés,
+  l'unité reste nue ou montrée verbatim (rien n'est inventé dans le code). Les règles Firestore des
+  blocs `units` / `unit_dimensions` / `unit_translations` doivent être déployées (`npm run
+  deploy:rules`) pour que les écritures passent ; **précondition** : la migration M4 doit avoir
+  tourné sur l'espace avant que cette bascule serve ses écritures.
 
 **Restauration d'une sauvegarde** (onglet Données) : relue par `parseBackup` ; le message indique le
 nombre de recettes et d'ingrédients restaurés et les éléments illisibles ignorés, et rappelle

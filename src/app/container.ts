@@ -255,7 +255,8 @@ export function createContainer() {
   const categoryStore = (
     kind: CategoryKind,
     adapter: { source: typeof recipeCategoriesCloud.source; writer: typeof recipeCategoriesCloud.writer },
-    name: 'recipe_categories' | 'ingredient_categories'
+    name: 'recipe_categories' | 'ingredient_categories',
+    otherCategories: () => readonly ContentCategory[] = () => []
   ) =>
     new CategoryStore(
       new SyncedCollectionStore<ContentCategory>({
@@ -268,7 +269,8 @@ export function createContainer() {
       }),
       adapter.writer,
       canPublish,
-      BUILT_IN_CATEGORIES[kind]
+      BUILT_IN_CATEGORIES[kind],
+      otherCategories
     );
   // Countries: public, followed like the catalog; enabled/edited by an account allowed to publish
   const countriesCollection = new SyncedCollectionStore<CountryRecord>({
@@ -285,10 +287,24 @@ export function createContainer() {
 
   const recipeCategoriesCloud = createHttpSharedCollection<ContentCategory>('recipe_categories');
   const ingredientCategoriesCloud = createHttpSharedCollection<ContentCategory>('ingredient_categories');
+  // The two trees check each other's ids (global uniqueness, audit D m7): lazy getters —
+  // each store is built before the other, the reference resolves at save time.
+  let otherCategoryStore: { recipe?: CategoryStore; ingredient?: CategoryStore } = {};
   const categories = {
-    recipe: categoryStore('recipe', recipeCategoriesCloud, 'recipe_categories'),
-    ingredient: categoryStore('ingredient', ingredientCategoriesCloud, 'ingredient_categories'),
+    recipe: categoryStore(
+      'recipe',
+      recipeCategoriesCloud,
+      'recipe_categories',
+      () => otherCategoryStore.ingredient?.getState().categories ?? []
+    ),
+    ingredient: categoryStore(
+      'ingredient',
+      ingredientCategoriesCloud,
+      'ingredient_categories',
+      () => otherCategoryStore.recipe?.getState().categories ?? []
+    ),
   };
+  otherCategoryStore = categories;
   // The kitchen of the signed-in account: one local document per uid ('local' for a device
   // used without an account), synced with the server by KitchenSync — a debounced push
   // after every change, a pull at sign-in, at start-up and when the page becomes visible

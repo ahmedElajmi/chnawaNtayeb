@@ -93,10 +93,9 @@ service cloud.firestore {
       allow delete: if canPublish() && isValidId(categoryId);
     }
 
-    // Unit descriptions shown as tooltips on the site ("c.à.s" → "Cuillère à soupe…"),
-    // managed in the backoffice like the categories; the id is the slugified unit label.
-    // Lot F2-L2-a: the document also carries the central registry fields (dimension,
-    // factor_to_base, active) — coherence is re-checked by the domain parser.
+    // Central unit registry documents (TARGET form): id, functional code, optional true
+    // symbol, dimension, factor, is_active — the id is the generated identity UNT_…
+    // (migration M4), never a slugified label; public read, publisher write.
     match /units/{unitId} {
       allow read: if true;
       allow create, update: if canPublish() && isValidId(unitId) && isVersionedWrite(request.resource.data);

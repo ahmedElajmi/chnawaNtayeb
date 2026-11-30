@@ -18,6 +18,13 @@
  * is a no-op (same documents, same revisions). Deterministic: the seed ids are slugs of
  * the labels; an existing unit matches by id first, then by normalized label key
  * (arbitrage 3: existing ids and references preserved).
+ *
+ * M4 gate (audit D 28/11, chef GO): once ANY target-form unit (`UNT_…`) lives in the
+ * collection, the space is migrated — or mid-migration, M4 resuming itself. M1 then stays
+ * out of its way entirely: seeding would RESURRECT the legacy documents M4 retired (a
+ * full-document `put` erases their deletion marker) and re-create dimension documents M4
+ * now owns. The gate is durable and idempotent: every restart of a migrated space writes
+ * NOTHING.
  */
 
 import type { DataStore } from './types';
@@ -50,6 +57,15 @@ export async function seedUnitRegistry(store: DataStore): Promise<UnitRegistrySe
     unitsCreated: 0,
     unitsEnriched: 0,
   };
+
+  // M4 gate (audit D 28/11): a live target-form unit means the space belongs to M4 now.
+  // Seeding would resurrect the retired legacy documents and fight the migration's own
+  // resume path — a migrated space stays untouched, run after run.
+  for (const id of await store.ids('units')) {
+    if (!id.startsWith('UNT_')) continue;
+    const doc = (await store.get('units', id)) as Record<string, unknown> | null;
+    if (doc && doc.deleted !== true) return result;
+  }
 
   // 1. Dimensions: created once, never rewritten (the labels may be localized afterwards).
   for (const dimension of DIMENSION_SEED) {

@@ -46,19 +46,30 @@ export interface I18nState {
  * caller decides its fallback (the current embedded fields until the migration phase).
  */
 export class I18nStore extends Store<I18nState> {
+  /** The live rows of every entity, indexed by entity id (audit D m8): ONE pass per change
+   *  replaces the per-call collection filter — a list rendering or a sort no longer scans
+   *  the whole translation collection per item. Invalidated by every source change. */
+  private rowsIndex: Map<LocalizableEntity, Map<string, TranslationDoc<LocalizableEntity>[]>> = new Map();
+  private started = false;
+
   constructor(private readonly deps: I18nDeps) {
     super({ languages: [], registrySynced: false });
     this.refresh();
   }
 
-  /** Follows the registry and every translation collection. Returns the stop function. */
+  /** Follows the registry and every translation collection. Returns the stop function.
+   *  Idempotent (audit D m9): the FIRST caller owns the stop; a second start is a no-op
+   *  (App starts the engine directly AND through the unit registry — one subscription). */
   start(): () => void {
+    if (this.started) return () => undefined;
+    this.started = true;
     const stops = [this.deps.languages.start(), ...Object.values(this.deps.translations).map((s) => s.start())];
     const unsubs = [
       this.deps.languages.subscribe(() => this.refresh()),
       ...Object.values(this.deps.translations).map((store) => store.subscribe(() => this.refresh())),
     ];
     return () => {
+      this.started = false;
       unsubs.forEach((u) => u());
       stops.forEach((stop) => stop());
     };
@@ -73,12 +84,28 @@ export class I18nStore extends Store<I18nState> {
         ? { languages: activeLanguages(docs), registrySynced: this.deps.languages.getState().synced }
         : { languages: [], registrySynced: this.deps.languages.getState().synced }
     );
+    // The index is rebuilt on EVERY source change (one pass per collection, replacing the
+    // per-call filter the consumers used to pay).
+    const index = new Map<LocalizableEntity, Map<string, TranslationDoc<LocalizableEntity>[]>>();
+    for (const [entity, store] of Object.entries(this.deps.translations) as [
+      LocalizableEntity,
+      SyncedCollectionStore<TranslationDoc<LocalizableEntity>>,
+    ][]) {
+      const byId = new Map<string, TranslationDoc<LocalizableEntity>[]>();
+      for (const doc of store.getState().items) {
+        if (doc.deleted === true) continue;
+        const rows = byId.get(doc.entity_id);
+        if (rows) rows.push(doc);
+        else byId.set(doc.entity_id, [doc]);
+      }
+      index.set(entity, byId);
+    }
+    this.rowsIndex = index;
   }
 
   /** The translation rows of one entity instance (every language, live). */
   rowsOf<E extends LocalizableEntity>(entity: E, entityId: string): TranslationDoc<E>[] {
-    const store = this.deps.translations[entity] as unknown as SyncedCollectionStore<TranslationDoc<E>>;
-    return store.getState().items.filter((d) => d.deleted !== true && d.entity_id === entityId);
+    return (this.rowsIndex.get(entity)?.get(entityId) ?? []) as TranslationDoc<E>[];
   }
 
   /** The localized texts of one entity instance in ONE language (shared fallback chain). */

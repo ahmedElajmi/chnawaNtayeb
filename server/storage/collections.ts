@@ -2,8 +2,8 @@ import { parseStoredCategory } from '../../src/core/categories';
 import { parseStoredCountry, resolveUserProfile } from '../../src/core/accounts';
 import { parseScenario } from '../../src/core/matching';
 import { parseStoredIngredient, parseStoredRecipe } from '../../src/core/catalog';
-import { parseStoredUnitInfo } from '../../src/core/units';
-import { parseStoredIngredientUnit, parseStoredUnitDimension } from '../../src/core/units';
+import { parseStoredTargetDimension, parseStoredTargetUnit } from '../../src/core/units';
+import { parseStoredIngredientUnit } from '../../src/core/units';
 import { parseStoredLanguageRegistryDoc, parseStoredTranslationDoc } from '../../src/core/i18n';
 import { parseTeamMember, parseWorkCopy, type ReviewKind } from '../../src/core/review';
 import type { ParseDoc } from './types';
@@ -123,25 +123,30 @@ export const COLLECTIONS: Readonly<Record<string, CollectionSpec>> = {
     pageLimit: 300,
     parse: (r) => parseStoredCountry(r) as Record<string, unknown> | null,
   },
-  // Unit descriptions ("c.à.s" → "Cuillère à soupe…"): public read, publisher write; the id is
-  // the slugified unit label (unitIdFromLabel, checked by UNIT_ID_PATTERN). Lot F2-L2-a: the
-  // document also carries the central registry fields (dimension, factor_to_base, active) —
-  // the parser re-reads them and drops the inconsistent ones (C3).
+  // Central unit registry, TARGET form only (chef decision 27/11, strict reading switch;
+  // server write switch symmetrized on 28/11, audit D/C1): id (UNT_…), functional code,
+  // optional true symbol, dimension_id, base_factor, is_active — no legacy field is read
+  // or written (no dual system). PRECONDITION: migration M4 must have run on the space
+  // BEFORE this switch serves it — a not-yet-migrated space reads an empty registry and
+  // cannot save units through the endpoints until its M4 campaign is done.
+  // Public read, publisher write; the parser re-reads every field and drops the
+  // inconsistent documents (C3 — rejected, never repaired).
   units: {
     name: 'units',
     read: 'public',
     write: 'publisher',
     pageLimit: 300,
-    parse: (r) => parseStoredUnitInfo(r) as Record<string, unknown> | null,
+    parse: (r) => parseStoredTargetUnit(r) as unknown as Record<string, unknown> | null,
   },
-  // The registry's physical dimensions (mass, volume): tiny seeded taxonomy, never a
-  // "count" dimension (chef correction). Public read, publisher write.
+  // The registry's physical dimensions, TARGET form only (same switch and precondition as
+  // `units`): id (DIM_…), code MASS/VOLUME, base_unit_id, is_active — never a "count"
+  // dimension (chef correction). Public read, publisher write.
   unit_dimensions: {
     name: 'unit_dimensions',
     read: 'public',
     write: 'publisher',
     pageLimit: 300,
-    parse: (r) => parseStoredUnitDimension(r) as Record<string, unknown> | null,
+    parse: (r) => parseStoredTargetDimension(r) as unknown as Record<string, unknown> | null,
   },
   // Per-ingredient unit configuration (lot F2-L2-a): one document per (ingredient, unit)
   // couple (deterministic id), optional equivalence towards the ingredient's reference —
@@ -228,6 +233,18 @@ export const COLLECTIONS: Readonly<Record<string, CollectionSpec>> = {
       r && typeof r === 'object' && typeof (r as Record<string, unknown>).id === 'string'
         ? (r as Record<string, unknown>)
         : null,
+  },
+  // The REMOVED alias collection (chef decision 27/11): declared SERVER-only so the
+  // removal migration stays portable to every provider (SQL's `ensureSchema` creates its
+  // table — audit D m10) while /api/data serves it neither for reads nor writes (the
+  // migrations reach it through the storage contract only). Remove this entry when the
+  // removal cycle is over everywhere.
+  unit_aliases: {
+    name: 'unit_aliases',
+    read: 'server',
+    write: 'server',
+    pageLimit: 300,
+    parse: (r) => (r && typeof r === 'object' ? { ...(r as Record<string, unknown>) } : null),
   },
   // Languages registry: one row per interface/content language (code = physical id),
   // driving the active language list and the writing direction. Public read,

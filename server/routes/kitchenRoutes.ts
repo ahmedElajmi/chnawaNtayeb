@@ -28,7 +28,7 @@ import {
   type StockEnvelope,
   type StockValidationContext,
 } from '../../src/core/kitchen';
-import { BUILTIN_UNIT_OPTIONS, parseStoredUnitInfo, unitLookupKey } from '../../src/core/units';
+import { BUILTIN_UNIT_OPTIONS, parseStoredTargetUnit, unitLookupKey } from '../../src/core/units';
 import { parseStoredIngredient } from '../../src/core/catalog';
 import type { DataStore, WriteOp } from '../storage/types';
 import type { BackofficeAuthConfig } from '../backofficeAuth';
@@ -560,16 +560,26 @@ export function kitchenRoutes(
   const REGISTRY_TTL_MS = 60_000;
 
   let unitsCache: { at: number; units: Set<string> } | null = null;
+  // The registry in its TARGET form (strict switch, audit D M2 — chef GO 28/11): a written
+  // unit resolves through its id, its code, its symbol and its LOCALIZED NAMES read from
+  // the global i18n engine (`unit_translations`) — never a legacy field. The built-in
+  // units stay merged in (the seed's labels resolve while the registry loads or a unit is
+  // removed), the same semantics as the client's live lookup.
   const loadUnits = async (bypassCache: boolean): Promise<ReadonlySet<string>> => {
     if (!bypassCache && unitsCache && Date.now() - unitsCache.at < REGISTRY_TTL_MS) return unitsCache.units;
     const units = new Set(BUILTIN_UNIT_OPTIONS.map((option) => unitLookupKey(option.label)));
     const page = await store!.page('units', { where: null, prefix: null, after: null, limit: 300 });
     for (const doc of page.items) {
-      const info = parseStoredUnitInfo(doc);
-      if (info) {
-        units.add(unitLookupKey(info.label));
-        units.add(unitLookupKey(info.id));
-      }
+      const unit = parseStoredTargetUnit(doc);
+      if (!unit) continue;
+      units.add(unitLookupKey(unit.id));
+      units.add(unitLookupKey(unit.code));
+      if (unit.symbol) units.add(unitLookupKey(unit.symbol));
+    }
+    const rows = await store!.page('unit_translations', { where: null, prefix: null, after: null, limit: 300 });
+    for (const row of rows.items) {
+      const name = (row as Record<string, unknown>)['name'];
+      if (typeof name === 'string' && name.trim() !== '') units.add(unitLookupKey(name));
     }
     unitsCache = { at: Date.now(), units };
     return units;

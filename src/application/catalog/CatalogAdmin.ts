@@ -1,4 +1,5 @@
 import { backupImportWithinBound, createBackup, parseBackup } from '@/core/backup';
+import { translationRowDoc } from '@/core/i18n';
 import { initialIngredients, initialRecipes, type Ingredient, type Recipe } from '@/core/catalog';
 import {
   ingredientUnitId,
@@ -78,10 +79,11 @@ export class CatalogAdmin {
   }
 
   /** Writes the French display name of one unit to the global i18n engine (one
-   *  `unit_translations` row, never a duplicate). */
+   *  `unit_translations` row, never a duplicate). The physical id comes from the CORE
+   *  (`translationRowDoc` — audit D m4: the deterministic `TRA_…` format lives in one
+   *  place; the text is trimmed by the core builder). */
   async saveUnitName(unitId: string, nameFr: string): Promise<WriteResult> {
-    const id = `TRA_${unitId}-fr`;
-    return this.unitTranslationsCloud.put({ id, entity_id: unitId, language: 'fr', name: nameFr } as Versioned);
+    return this.unitTranslationsCloud.put(translationRowDoc('unit', unitId, 'fr', { name: nameFr }));
   }
 
   /** Saves one per-ingredient equivalence row (D2/D3 administration): validated by the

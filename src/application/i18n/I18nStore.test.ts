@@ -13,6 +13,10 @@ class FakeCollection<T> extends Store<SyncedCollectionState<T>> {
   constructor(items: T[]) {
     super({ items, loaded: true, synced: true });
   }
+  /** Public trigger of a source change (the real store notifies on its own writes). */
+  changeItems(items: T[]): void {
+    this.setState({ items });
+  }
   start(): () => void {
     return () => {};
   }
@@ -71,6 +75,35 @@ describe('I18nStore — the global translation mechanism', () => {
 
   it('nothing stored = empty texts, never a guessed value', () => {
     expect(makeStore(languages, []).textsOf('recipe', 'REC_1', 'fr')).toEqual({ name: '', description: '', tip: '' });
+  });
+
+  it('start is IDEMPOTENT (audit D m9): a second caller adds no subscription and keeps the first stop', () => {
+    // Exposed fakes: a source change counts the refreshes the subscribers trigger.
+    const languageSource = new FakeCollection(languages);
+    const store = new I18nStore({
+      languages: languageSource as never,
+      translations: {
+        recipe: new FakeCollection(recipeRows) as never,
+        recipeStep: new FakeCollection([]) as never,
+        ingredient: new FakeCollection([]) as never,
+        category: new FakeCollection([]) as never,
+        unit: new FakeCollection([]) as never,
+        region: new FakeCollection([]) as never,
+      } as unknown as TranslationCollections,
+    });
+    let refreshes = 0;
+    store.subscribe(() => refreshes++);
+    const stopFirst = store.start();
+    store.start(); // App also starts the engine through the unit registry — a no-op
+    // One source change = ONE refresh (a double follow would refresh twice):
+    languageSource.changeItems([...languageSource.getState().items]);
+    expect(refreshes).toBe(1);
+    stopFirst();
+    // After the stop, a new start follows again (the guard resets with the stop):
+    const stopSecond = store.start();
+    languageSource.changeItems([]);
+    expect(refreshes).toBe(2);
+    stopSecond();
   });
 });
 
