@@ -74,6 +74,36 @@ describe('ingredientConversionContextOf', () => {
     expect(context?.allowedUnitIds).toEqual(['kg', 'piece']);
   });
 
+  it('a STORED row shape (unit at the row level) keeps its equivalence — the T1/T2 rehearsal finding', () => {
+    // Real storage rows (parseStoredIngredientUnit) hold the unit at doc.unit_id; the
+    // equivalence object itself has none. The builder must inherit the row unit — a row
+    // whose equivalence is dropped would silently turn every conversion impossible.
+    const docs: EngineUnitDoc[] = [
+      {
+        ingredient_id: 'ing_a',
+        unit_id: 'piece',
+        equivalence: { reference_units_per_unit: 60, accuracy: 'estimated' } as unknown as EngineUnitDoc['equivalence'],
+      },
+    ];
+    const context = ingredientConversionContextOf(ingredient('ing_a', 'g'), docs);
+    expect(context?.equivalences).toEqual([{ unitId: 'piece', referenceUnitsPerUnit: 60, accuracy: 'estimated' }]);
+    expect(context?.allowedUnitIds).toEqual(['piece']);
+  });
+
+  it('an explicitly deactivated row is inert (kept for the admin, skipped by the engine)', () => {
+    const docs: EngineUnitDoc[] = [
+      {
+        ingredient_id: 'ing_a',
+        unit_id: 'piece',
+        active: false,
+        equivalence: { reference_units_per_unit: 60, accuracy: 'estimated' } as unknown as EngineUnitDoc['equivalence'],
+      },
+    ];
+    const context = ingredientConversionContextOf(ingredient('ing_a', 'g'), docs);
+    expect(context?.equivalences).toEqual([]);
+    expect(context?.allowedUnitIds).toEqual([]);
+  });
+
   it('an invalid equivalence row is never converted into a factor (no invention)', () => {
     const docs: EngineUnitDoc[] = [
       {
@@ -153,5 +183,33 @@ describe('assessRecipeAvailability — the honest verdict rides along the pipeli
     expect(indexed.get('ing_a')).toEqual([]); // only exhausted: explicit emptiness
     expect(indexed.get('ing_b')).toHaveLength(1); // untouched
     expect(indexed.get('ing_c')).toEqual([]); // absent + exhausted: same bucket
+  });
+
+  it('the mode restricts the index to one stock location (fridge mode drops the pantry entries)', () => {
+    const entries: EngineStockEntry[] = [
+      { ingredient_id: 'ing_a', quantity: 0.5, unit: 'kg', location: 'pantry' },
+      { ingredient_id: 'ing_c', quantity: 150, unit: 'g', location: 'fridge' },
+    ];
+    const fridgeIndex = indexStockEntries(entries, new Set(), 'fridge');
+    expect(fridgeIndex.has('ing_a')).toBe(false); // pantry-only: not in the fridge view
+    expect(fridgeIndex.get('ing_c')).toHaveLength(1);
+    const allIndex = indexStockEntries(entries, new Set(), 'all');
+    expect(allIndex.get('ing_a')).toHaveLength(1);
+    // an unknown location is kept in every mode (never a false absence)
+    const unknownIndex = indexStockEntries([{ ingredient_id: 'ing_x', quantity: 1, unit: 'kg' }], new Set(), 'fridge');
+    expect(unknownIndex.get('ing_x')).toHaveLength(1);
+  });
+
+  it('the recipe assessment respects the mode (pantry stock is not a fridge availability)', () => {
+    const entries: EngineStockEntry[] = [
+      { ingredient_id: 'ing_a', quantity: 0.5, unit: 'kg', location: 'pantry' },
+      { ingredient_id: 'ing_c', quantity: 150, unit: 'g', location: 'pantry' },
+    ];
+    const fridge = assessRecipeAvailability(recipe, entries, contexts, lookup, new Set(), 'fridge');
+    expect(fridge.conclusion).toBe('insufficient-demonstrated');
+    expect(fridge.insufficient).toBe(2); // both absent from the requested view
+    const all = assessRecipeAvailability(recipe, entries, contexts, lookup, new Set(), 'all');
+    expect(all.conclusion).toBe('confirmed');
+    expect(all.confirmed).toBe(2);
   });
 });

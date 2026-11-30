@@ -51,6 +51,24 @@ export interface IngredientConversionContext {
   /** Units allowed for this ingredient; a unit may be allowed without an equivalence
    *  (presence alone, never a quantity). */
   allowedUnitIds?: readonly string[];
+  /** Per-ingredient written-form aliases (D5 N3): lookup key of a recipe-line form → an
+   *  EXISTING registry unit id (e.g. `"baguette": "piece"`). Never a factor, never a new
+   *  unit — the target must exist in the registry (the resolver ignores dead targets). */
+  unitAliases?: Readonly<Record<string, string>>;
+}
+
+/** D5 N1/N2 reading rule (chef arbitrage 28/11): a parenthesised qualifier at the END of a
+ *  written form ("g (blanc ou cuisse)", "pièce (frites)", "L (friture)") is a descriptive
+ *  complement — ignored by the resolver, never converted, never invented into a unit. The
+ *  displayed descriptor stays verbatim in the recipe; only the UNIT resolution strips it. */
+export function stripUnitQualifier(form: string): string {
+  const trimmed = form.trim();
+  const match = /^(.*)\s*\([^()]*\)\s*$/.exec(trimmed);
+  // Only a TRAILING qualifier is descriptive: a form that is entirely parenthesised, or a
+  // real unit id, comes out unchanged (and a stripped empty result is never returned).
+  if (!match) return trimmed;
+  const stripped = match[1].trim();
+  return stripped === '' ? trimmed : stripped;
 }
 
 const isObject = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null;

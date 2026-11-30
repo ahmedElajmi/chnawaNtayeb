@@ -344,6 +344,8 @@ export function createContainer() {
     ingredientsCloud.writer,
     unitsCloud.writer,
     unitTranslationsCloud.writer,
+    ingredientUnitsCloud.writer,
+    ingredientUnits,
     kitchen,
     {
       cloudName: 'Serveur',

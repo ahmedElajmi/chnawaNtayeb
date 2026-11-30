@@ -41,6 +41,19 @@ describe('purchaseUnits', () => {
     expect(purchaseUnits(2, 'c.à.s', 'kg')).toBeNull();
     expect(purchaseUnits(2, 'gousses', 'tête')).toBeNull();
   });
+
+  it('converts the INVERSE direction too (recipe in kg against a g purchase unit, and back)', () => {
+    expect(purchaseUnits(0.5, 'kg', 'g')).toBe(500);
+    expect(purchaseUnits(500, 'g', 'kg')).toBe(0.5);
+    expect(purchaseUnits(1, 'L', 'ml')).toBe(1000);
+    expect(purchaseUnits(1000, 'ml', 'L')).toBe(1);
+  });
+
+  it('never invents a factor: the spoons stay unresolved against any mass unit (both directions)', () => {
+    expect(purchaseUnits(2, 'c.à.s', 'g')).toBeNull();
+    expect(purchaseUnits(2, 'g', 'c.à.s')).toBeNull();
+    expect(purchaseUnits(2, 'c.à.c', 'kg')).toBeNull();
+  });
 });
 
 describe('suggestRecipeCost', () => {
@@ -63,10 +76,13 @@ describe('suggestRecipeCost', () => {
       },
       byId
     );
+    // D3 (28/11): the spoons carry their standard volume factors — « c.à.s » converts to
+    // the litre family, so an oil priced per L is now priced through « c.à.s » (3 c.à.s =
+    // 45 ml = 0.045 L → 0.45..0.45 DT). Mass conversions stay per-ingredient (never universal).
     expect(suggestion).toEqual({
-      range: { min: 2.6, max: 3.1 },
-      priced: 2,
-      unpriced: ['huile', 'inconnu'],
+      range: { min: 3.1, max: 3.6 },
+      priced: 3,
+      unpriced: ['inconnu'],
       suspicious: [],
     });
   });

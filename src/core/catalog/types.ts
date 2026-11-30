@@ -52,6 +52,12 @@ export interface Ingredient {
    *  (presence only) until the chef validates the reference audit — NEVER deduced from
    *  `default_purchase_unit_id`, never initialized with an invented value. */
   conversion_reference_unit_id?: string;
+  /** Per-ingredient written-form aliases (D5 N3, chef arbitrage 28/11): a recipe-line
+   *  form this ingredient is known under, resolved to an existing registry unit id —
+   *  e.g. `"baguette": "piece"`. NEVER a global alias, NEVER a factor, never a new unit:
+   *  the target must be an existing unit (validated in the backoffice against the live
+   *  registry). Absent = no per-ingredient form. */
+  written_unit_aliases?: Record<string, string>;
   /** Market prices vary: lowest and highest price of one purchase unit, in DT (min <= max) */
   price_min_tnd: number;
   price_max_tnd: number;

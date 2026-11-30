@@ -80,6 +80,10 @@ export interface IngredientUnitDoc extends Versioned {
   ingredient_id: string;
   unit_id: string;
   equivalence?: IngredientEquivalenceDoc;
+  /** Explicit activation (backoffice, D2/D3 administration): absent or true = active;
+   *  false = the row is kept for the admin but INERT for the engine (no equivalence,
+   *  unit not allowed). Never inferred — an inert row is an explicit chef choice. */
+  active?: boolean;
 }
 
 /** Deterministic document id of the (ingredient, unit) couple — unique by construction. */
@@ -119,11 +123,13 @@ export function parseStoredIngredientUnit(raw: unknown): IngredientUnitDoc | nul
     if (!parsed) return null;
     equivalence = parsed;
   }
+  if (shape.active !== undefined && typeof shape.active !== 'boolean') return null;
   const doc: IngredientUnitDoc = {
     id: shape.id,
     ingredient_id: ingredientId,
     unit_id: unitId,
     ...(equivalence ? { equivalence } : {}),
+    ...(shape.active === false ? { active: false } : {}),
   };
   if (typeof shape.revision === 'number') doc.revision = shape.revision;
   return doc;
@@ -153,6 +159,9 @@ export function validateIngredientUnit(candidate: IngredientUnitDoc): { field: s
   const errors: { field: string; problem: string }[] = [];
   if (!candidate.ingredient_id.trim()) errors.push({ field: 'ingredient', problem: 'required' });
   if (!UNIT_ID_PATTERN.test(candidate.unit_id)) errors.push({ field: 'unit', problem: 'invalid' });
+  if (candidate.active !== undefined && typeof candidate.active !== 'boolean') {
+    errors.push({ field: 'active', problem: 'invalid' });
+  }
   if (candidate.equivalence) {
     if (!isPositiveFinite(candidate.equivalence.reference_units_per_unit)) {
       errors.push({ field: 'equivalence', problem: 'reference-units-per-unit' });

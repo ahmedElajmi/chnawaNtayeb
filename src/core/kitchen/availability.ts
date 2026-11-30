@@ -27,6 +27,7 @@ import {
   type IngredientConversionContext,
   type RegistryUnitLookup,
 } from '../units';
+import type { StockLocation } from './entries';
 
 /** What one recipe ingredient asks for (`quantity` absent = presence only). */
 export interface AvailabilityNeed {
@@ -36,10 +37,37 @@ export interface AvailabilityNeed {
   unit?: string;
 }
 
-/** One active stock entry for the ingredient (`quantity` absent = presence only). */
+/** One active stock entry for the ingredient (`quantity` absent = presence only).
+ *  `location` is the F1 entry location (fridge or pantry): the F1 parser always sets it,
+ *  so only partial hand-built inputs may leave it unknown. */
 export interface AvailabilityStockEntry {
   quantity?: number;
   unit?: string;
+  location?: StockLocation;
+}
+
+/**
+ * The availability mode (lot F2-C: which stock locations count as available): `all` is
+ * the fridge and the pantry together (the previous behavior, still the default), while
+ * `fridge` and `pantry` restrict the verdict to ONE functional view. The mode is a
+ * caller decision (like the quantitative gate): the core only owns its pure rule.
+ */
+export type AvailabilityLocationMode = 'all' | StockLocation;
+
+/**
+ * The entries that count as available stock in a mode. `all` keeps everything; a
+ * specific location keeps that location's entries — plus the entries whose location is
+ * UNKNOWN (only partial hand-built inputs lack one): they can only help, never be
+ * bounded, so excluding them could produce a false « absent » and a false « missing »
+ * (the C2 invariant outranks a slightly overstated availability). Real F1 entries always
+ * carry a location, so a specific mode stays exact on real data.
+ */
+export function stockEntriesForAvailabilityMode(
+  entries: readonly AvailabilityStockEntry[],
+  mode: AvailabilityLocationMode
+): readonly AvailabilityStockEntry[] {
+  if (mode === 'all') return entries;
+  return entries.filter((entry) => entry.location === undefined || entry.location === mode);
 }
 
 /** One honest item-level verdict. */
@@ -80,6 +108,42 @@ export interface AvailabilityAssessment {
 
 const isKnownQuantity = (v: number | undefined): v is number => typeof v === 'number' && Number.isFinite(v) && v > 0;
 
+/** The honest sum of several stock entries expressed in ONE unit (lot F2-C, extracted
+ *  from the item assessment — same rule, one home): every entry is converted into the
+ *  target unit by the single ingredient-aware service, and the contributions are tracked
+ *  SEPARATELY — only exact knowledge may demonstrate an insufficiency (non-bornes rule).
+ *  `hasUnknown` = at least one presence-only entry (an amount that can only help, never
+ *  be bounded); `hasImpossible` = at least one entry whose conversion is impossible.
+ *  Compatible quantities add up (0.5 kg + 200 g = 700 g); two counted things never mix
+ *  (the service answers `impossible`, nothing is invented). */
+export function sumStockQuantities(
+  entries: readonly AvailabilityStockEntry[],
+  targetUnit: string | undefined,
+  context: IngredientConversionContext,
+  lookup: RegistryUnitLookup
+): { exactSum: number; estimatedSum: number; hasUnknown: boolean; hasImpossible: boolean } {
+  const service = createIngredientConversionService(lookup);
+  let exactSum = 0;
+  let estimatedSum = 0;
+  let hasUnknown = false;
+  let hasImpossible = false;
+  for (const entry of entries) {
+    if (!isKnownQuantity(entry.quantity)) {
+      // A presence-only entry holds an unknown amount: it can only help, never be bounded.
+      hasUnknown = true;
+      continue;
+    }
+    const result = service.convertWithIngredient(entry.quantity, entry.unit ?? '', targetUnit ?? '', context);
+    if (result.verdict === 'impossible') {
+      hasImpossible = true;
+      continue;
+    }
+    if (result.verdict === 'exact') exactSum += result.value;
+    else estimatedSum += result.value;
+  }
+  return { exactSum, estimatedSum, hasUnknown, hasImpossible };
+}
+
 /** Assesses one need against the ingredient's active stock entries. */
 export function assessAvailabilityItem(
   need: AvailabilityNeed,
@@ -90,11 +154,18 @@ export function assessAvailabilityItem(
     lookup: RegistryUnitLookup;
     /** The ingredient has entries that are all exhausted right now (explicit emptiness). */
     exhausted: boolean;
+    /** Which stock locations count (default `all`: fridge + pantry together). */
+    mode?: AvailabilityLocationMode;
   }
 ): AvailabilityItemAssessment {
   const quantitative = options.context !== null && quantitativeAnalysisAllowed(options.context);
+  const mode = options.mode ?? 'all';
+  // The mode narrows the stock FIRST: a presence in another location (pantry against a
+  // fridge verdict) is not a presence in the requested view. Entries with an unknown
+  // location are kept in every mode (they can only help, never demonstrate an absence).
+  const available = stockEntriesForAvailabilityMode(entries, mode);
   // Explicit emptiness or absence is demonstrated, whatever the mode.
-  if (entries.length === 0) {
+  if (available.length === 0) {
     return {
       ingredient_id: need.ingredient_id,
       conclusion: 'insufficient-demonstrated',
@@ -109,31 +180,17 @@ export function assessAvailabilityItem(
     return { ingredient_id: need.ingredient_id, conclusion: 'indeterminate', reason: 'quantitative-not-allowed' };
   }
   const context = options.context as IngredientConversionContext;
-  const service = createIngredientConversionService(options.lookup);
-  // Everything is compared in the NEED's unit. Exact total, estimated total and unknown
-  // (presence-only or impossible) entries are tracked separately: only exact knowledge
-  // may demonstrate insufficiency.
-  let exactTotal = 0;
-  let estimatedTotal = 0;
-  let unknown = false;
-  let impossible = false;
-  for (const entry of entries) {
-    if (!isKnownQuantity(entry.quantity)) {
-      // A presence-only entry holds an unknown amount: it can only help, never be bounded.
-      unknown = true;
-      continue;
-    }
-    const result = service.convertWithIngredient(entry.quantity, entry.unit ?? '', need.unit ?? '', context);
-    if (result.verdict === 'impossible') {
-      impossible = true;
-      continue;
-    }
-    if (result.verdict === 'exact') exactTotal += result.value;
-    else estimatedTotal += result.value;
-  }
-  if (impossible) {
-    return { ingredient_id: need.ingredient_id, conclusion: 'indeterminate', reason: 'conversion-impossible' };
-  }
+  const {
+    exactSum: exactTotal,
+    estimatedSum: estimatedTotal,
+    hasUnknown: unknown,
+    hasImpossible: impossible,
+  } = sumStockQuantities(available, need.unit, context, options.lookup);
+  // Coverage FIRST (asymmetry correction, chef GO 28/11): an impossible entry is a KNOWN
+  // stock amount that cannot be converted into the need's unit — its real contribution is
+  // unknown and can only ADD stock, never remove it. It therefore never invalidates a
+  // coverage that exact (or marked-estimated) knowledge already proves; it only keeps
+  // blocking any demonstrated insufficiency (non-bornes rule, C2 preserved).
   const needQuantity = need.quantity as number;
   if (exactTotal >= needQuantity) {
     return {
@@ -155,7 +212,12 @@ export function assessAvailabilityItem(
       estimatedSum: estimatedTotal,
     };
   }
-  // Below the need: an estimate — and an unknown amount — NEVER demonstrates insufficiency
+  // Below the need: an impossible conversion (unknown contribution) is indeterminate
+  // FIRST — it may cover the shortfall, so « missing » would be a lie (C2, chef-validated).
+  if (impossible) {
+    return { ingredient_id: need.ingredient_id, conclusion: 'indeterminate', reason: 'conversion-impossible' };
+  }
+  // An estimate — and an unknown amount — NEVER demonstrates insufficiency
   // (non-bornes rule): only exact totals below the need with nothing unknown may.
   if (unknown) {
     return { ingredient_id: need.ingredient_id, conclusion: 'indeterminate', reason: 'stock-without-quantity' };
@@ -182,19 +244,22 @@ export function assessAvailabilityItem(
 
 const RANK = { confirmed: 0, estimated: 1, indeterminate: 2, 'insufficient-demonstrated': 3 } as const;
 
-/** Assesses every non-optional need of one recipe: the honest worst item conclusion wins. */
+/** Assesses every non-optional need of one recipe: the honest worst item conclusion wins.
+ *  `mode` restricts the stock considered available (default `all`: fridge + pantry). */
 export function assessAvailability(
   needs: readonly AvailabilityNeed[],
   stock: ReadonlyMap<string, readonly AvailabilityStockEntry[]>,
   exhausted: ReadonlySet<string>,
   contexts: ReadonlyMap<string, IngredientConversionContext>,
-  lookup: RegistryUnitLookup
+  lookup: RegistryUnitLookup,
+  mode: AvailabilityLocationMode = 'all'
 ): AvailabilityAssessment {
   const items = needs.map((need) =>
     assessAvailabilityItem(need, stock.get(need.ingredient_id) ?? [], {
       context: contexts.get(need.ingredient_id) ?? null,
       lookup,
       exhausted: exhausted.has(need.ingredient_id),
+      mode,
     })
   );
   const assessment: AvailabilityAssessment = {

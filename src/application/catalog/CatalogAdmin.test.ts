@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseStoredIngredients, parseStoredRecipes, type Ingredient, type Recipe } from '@/core/catalog';
-import { parseStoredTargetUnits, type TargetUnit } from '@/core/units';
+import { parseStoredIngredientUnits, parseStoredTargetUnits, type IngredientUnitDoc, type TargetUnit } from '@/core/units';
 import { createBackup, BACKUP_IMPORT_MAX_CHARS } from '@/core/backup';
 import type { Versioned } from '@/core/sync';
 import { initialRecipes } from '@/core/catalog';
@@ -39,6 +39,7 @@ function setup() {
   const sharedIngredients = createMemorySharedCollection<Ingredient>();
   const sharedUnits = createMemorySharedCollection<TargetUnit>();
   const sharedUnitTranslations = createMemorySharedCollection<Versioned>();
+  const sharedIngredientUnits = createMemorySharedCollection<IngredientUnitDoc>();
   const synced = <T extends Versioned>(
     shared: ReturnType<typeof createMemorySharedCollection<T>>,
     read: (raw: readonly unknown[]) => T[]
@@ -64,10 +65,12 @@ function setup() {
     sharedIngredients.writer,
     sharedUnits.writer,
     sharedUnitTranslations.writer,
+    sharedIngredientUnits.writer,
+    synced(sharedIngredientUnits, parseStoredIngredientUnits),
     kitchen.kitchen,
     { cloudName: 'Serveur', newId: () => 'id1', nowIso: () => '2026-11-25T22:00:00Z' }
   );
-  return { admin, catalog, kitchen, sharedRecipes, sharedIngredients, sharedUnitTranslations };
+  return { admin, catalog, kitchen, sharedRecipes, sharedIngredients, sharedUnitTranslations, sharedIngredientUnits };
 }
 
 describe('CatalogAdmin.importBackup — oversized-file guard (lot F1 A4, AR-1)', () => {

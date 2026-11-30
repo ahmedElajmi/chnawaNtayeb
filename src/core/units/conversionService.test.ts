@@ -104,6 +104,13 @@ describe('availability guard — conversion never authorizes a quantitative anal
 });
 
 describe('standard conversions — registry factors, then the F2-L1 text mechanics', () => {
+  it('converts through registry factors in BOTH directions (g → kg, ml → L: the inverse exact)', () => {
+    expect(convert(500, 'g', 'kg', tomato)).toEqual({ verdict: 'exact', value: 0.5 });
+    expect(convert(1.5, 'kg', 'g', tomato)).toEqual({ verdict: 'exact', value: 1500 });
+    expect(convert(300, 'ml', 'l', tomato)).toEqual({ verdict: 'exact', value: 0.3 });
+    expect(convert(2, 'l', 'ml', tomato)).toEqual({ verdict: 'exact', value: 2000 });
+  });
+
   it('converts through registry factors (2 kg → g, L → ml, composed purchase unit)', () => {
     expect(convert(2, 'kg', 'g', salt)).toEqual({ verdict: 'exact', value: 2000 });
     expect(convert(1, 'l', 'ml', salt)).toEqual({ verdict: 'exact', value: 1000 });
@@ -175,6 +182,39 @@ describe('specific conversions — equivalences through the ingredient reference
 
   it('rounds composed values to the existing 3-decimal rule', () => {
     expect(convert(1, 'botte', 'pièce', tomato)).toMatchObject({ verdict: 'estimated', value: 4.167 });
+  });
+});
+
+describe('D5 written forms — qualifiers stripped as fallback, per-ingredient aliases', () => {
+  // D5 N1/N2 (28/11): a trailing parenthesised qualifier is a descriptor, never a unit —
+  // resolved as a FALLBACK so composed labels (« boîte (400 ml) ») keep resolving verbatim.
+  it('resolves a recipe form through its stripped qualifier (g (blanc ou cuisse) → g)', () => {
+    expect(convert(300, 'g (blanc ou cuisse)', 'kg', tomato)).toEqual({ verdict: 'exact', value: 0.3 });
+  });
+
+  it('keeps composed labels verbatim-first (boîte (400 ml) → l stays exact standard)', () => {
+    expect(convert(2, 'boîte (400 ml)', 'l', salt)).toEqual({ verdict: 'exact', value: 0.8 });
+  });
+
+  // D5 N3: the per-ingredient written form (« baguette » for the bread ingredient only)
+  // resolves through context.unitAliases — never a global alias, never a new unit.
+  const bread: IngredientConversionContext = {
+    ingredientId: 'ing_pain_baguette',
+    referenceUnitId: 'g',
+    equivalences: [{ unitId: 'piece', referenceUnitsPerUnit: 300, accuracy: 'estimated' }],
+    allowedUnitIds: ['piece'],
+    unitAliases: { baguette: 'piece' },
+  };
+  it('resolves the ingredient written form through its alias (baguette → pièce → g, estimated)', () => {
+    expect(convert(1, 'baguette (s rassis)', 'g', bread)).toEqual({ verdict: 'estimated', value: 300 });
+  });
+
+  it('never leaks a per-ingredient alias to another ingredient (no global alias)', () => {
+    expect(convert(1, 'baguette', 'g', tomato).verdict).toBe('impossible');
+  });
+
+  it('a parenthesised whole form is never stripped away', () => {
+    expect(convert(1, '(pièce)', 'g', tomato).verdict).toBe('impossible');
   });
 });
 

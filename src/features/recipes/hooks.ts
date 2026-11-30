@@ -1,7 +1,23 @@
 import { useCallback, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate, type Location } from 'react-router';
-import { browseRecipes, fridgeSuggestions, type FilterOptions, type MatchingResult } from '@/core/matching';
-import { useCatalog, useCategories, useKitchen, useMatchingSettings, useSearchMatches } from '@/app/ContainerContext';
+import {
+  browseRecipes,
+  engineStockView,
+  fridgeSuggestions,
+  type FilterOptions,
+  type MatchContext,
+  type MatchingResult,
+} from '@/core/matching';
+import {
+  useCatalog,
+  useCategories,
+  useContainer,
+  useKitchen,
+  useMatchingSettings,
+  useSearchMatches,
+  useStore,
+  useUnitRegistryLookup,
+} from '@/app/ContainerContext';
 import { categoryWithDescendants } from '@/core/categories';
 import { recipePath, type RecipeListPath } from '@/shared/paths';
 import { parseRecipeFilters, serializeRecipeFilters, type RecipeFilters } from './recipeFilters';
@@ -35,6 +51,24 @@ function useMatchingInputs(filters: RecipeFilters) {
   const { config } = useMatchingSettings();
   const searchMatches = useSearchMatches('recipes', filters.query ?? '');
   const { tree } = useCategories('recipe');
+  // The quantitative layer (F2): the conversion knowledge is read LIVE from the registry
+  // store (equivalences edited in the backoffice are taken into account immediately, no
+  // redeployment), and the stock is projected from the F1 envelopes on every kitchen change.
+  const container = useContainer();
+  useStore(container.unitRegistry);
+  const lookup = useUnitRegistryLookup();
+  const { kitchen } = useKitchen();
+  // The imperative `kitchen.stock()` read re-derives the projection per visible change of
+  // the lists (fridge/pantry) — the lint flags these deps as non-reactive on purpose.
+  const stockView = useMemo(
+    () => engineStockView(kitchen.stock()),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [fridge, pantry]
+  );
+  const unitDocs = useMemo(
+    () => container.unitRegistry.getState().ingredientUnits.filter((row) => row.deleted !== true),
+    [container.unitRegistry, stockView]
+  );
   // A category also holds the recipes of its sub-categories; an unknown one filters nothing
   const categoryIds = useMemo(
     () =>
@@ -44,9 +78,17 @@ function useMatchingInputs(filters: RecipeFilters) {
   return useMemo(() => {
     const keep = (list: MatchingResult[]) =>
       filters.favoritesOnly ? list.filter((r) => favorites.includes(r.recipe.id)) : list;
-    const ctx = { pantryIds: pantry, catalog: ingredients, config };
+    const ctx: MatchContext = {
+      pantryIds: pantry,
+      catalog: ingredients,
+      config,
+      stock: stockView.entries,
+      exhaustedIds: stockView.exhaustedIds,
+      unitDocs,
+      lookup,
+    };
     return { recipes, fridge, options: toFilterOptions(filters, searchMatches, categoryIds), ctx, keep };
-  }, [recipes, ingredients, fridge, pantry, favorites, filters, config, searchMatches, categoryIds]);
+  }, [recipes, ingredients, fridge, pantry, favorites, filters, config, searchMatches, categoryIds, stockView, unitDocs, lookup]);
 }
 
 /** Recipes the user can cook with their fridge, grouped by tier, with the given filters applied (none when the fridge is empty). */

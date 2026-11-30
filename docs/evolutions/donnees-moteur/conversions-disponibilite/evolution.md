@@ -1231,3 +1231,81 @@ n'est ni globalement intégrée ni livrée.
 - **T8 (intégration des branches B/C/D dans `develop`)** : sous autorisation distincte.
 
 Bilan complet : `preuves/f2-cloture-fonctionnelle-2026-11-29.md`.
+
+### 11.30 Lot F2-C — audit du moteur de conversions/disponibilité et tests transversaux (27/11/2026)
+ Section initialement numérotée § 11.17 sur la voie C (lot F2-C, commit f9c6a96) ; renumérotée à l'intégration pour la collision de numérotation avec le § 11.17 de la voie D (nettoyage des régions).
+
+**Mandat** (branche de travail `feature/conversion-engine-tests` créée depuis
+`feature/f2-conversions-availability` @ `aa14f5a`) : audit de l'implémentation du moteur contre
+les contrats F2 (§ 11.1–11.16), complétion des fonctionnalités indépendantes des références
+métier, tests transversaux. Aucune donnée touchée (aucun espace d'émulateur), aucune référence
+de conversion nouvelle, cuillères = volume sans facteur établi, « c.à.s / L » non résolu.
+
+**Audit (lecture directe de l'arbre) — conforme aux contrats** :
+
+- `verdicts.ts` (F2-L1) : exact / `approximate` **réservé** / impossible typé, mécanique unique
+  (`relateUnits`/`convertQuantities`), garde `invalid-quantity`, balayage exhaustif testé.
+- `conversionTable.ts` : mémoïsation par paire, quantité hors cache (jamais empoisonnée), clés
+  stables sans collision.
+- `conversionContext.ts` (CT-A1) : parse exigeant, équivalences sans référence refusées,
+  `quantitativeAnalysisAllowed` = décision de mode unique.
+- `registry.ts` (CT-A2) : intégrité C3/C4, règle d'identité, cuillères volume-sans-facteur,
+  « c.à.s / L » jamais une unité.
+- `conversionService.ts` (CT-A3) : priorité identité → standard → texte → spécifique →
+  impossible ; propagation de l'estimation ; `no-equivalence` ; deux espaces de noms de cache.
+- `availability.ts` (F2-L2-d) : quatre conclusions jamais fusionnées, règle non-bornes,
+  `confirmed_sum`/`estimated_sum` conformes au cadre § 11.16.7 (l'insuffisance n'est démontrée
+  que par un total exact sous le besoin, sans inconnue ni estimation).
+- `quantitative.ts` (F2-L3) : pont sans changement de décision (tiers = présence seule, F3).
+- Registre cible (`targetModel.ts`, `unitCorrespondence.ts`, `targetMigration.ts`) : forme
+  `TargetUnit`/`TargetDimension` conforme au cadre § 11.15/11.16 (pas de COUNT, symboles
+  véritables seuls, `LITER`, noms via l'i18n global — jamais de champs embarqués, jamais
+  d'alias persisté, jetons dérivés au runtime, aucune invention de facteur).
+- Estimations de coût : `recipeCostRange`/`PriceRange`/`suggestRecipeCost` registry-aware,
+  repli sur l'estimation du chef, garde anti-données incohérentes — déjà testés.
+
+**Complétion (code présent, tests exécutés, non commité)** :
+
+- **Modes de disponibilité (frigo/placard)** : `AvailabilityLocationMode` (`all`/`fridge`/`pantry`),
+  `stockEntriesForAvailabilityMode` (règle pure : une localisation précise garde ses entrées ET
+  les entrées de localisation inconnue — elles ne peuvent qu'aider, jamais démontrer une absence,
+  invariant C2 prioritaire sur une disponibilité légèrement surestimée) ; le filtre de mode
+  précède la confirmation « présence seule » (une présence au placard ne confirme pas un besoin
+  visé frigo) ; `assessAvailabilityItem`/`assessAvailability`/`indexStockEntries`/
+  `assessRecipeAvailability` acceptent le mode (défaut `all`, comportement antérieur inchangé).
+- **Somme de quantités compatibles** : `sumStockQuantities` (extraction de la boucle d'agrégation
+  — même règle, une seule maison) : unités compatibles additionnées après conversion (0,5 kg +
+  200 g = 700 g), contributions exactes/estimées/inconnues/impossibles suivies séparément,
+  deux choses comptées différentes jamais additionnées.
+
+**Tests** (projet `unit` uniquement, aucune suite émulateur) : `availability.test.ts` +15
+(mode pur, sommes compatibles, modes via l'agrégation, conversions inverses),
+`quantitative.test.ts` +2 (index et agrégation sensibles au mode), `conversionService.test.ts`
++1 (standard dans les deux sens g→kg/kg→g, ml→L/L→ml), `costEstimate.test.ts` +2 (unités
+d'achat inverses ; refus propre des cuillères dans les deux sens). Voie unitaire complète :
+**1 360 passés / 7 skips / 1 échec environnemental préexistant** (`unitAliasesRemoval.test.ts`
+attend un artefact `.vitest/` non versionné, absent de ce worktree — anomalie signalée, hors
+périmètre). Avant lot : 1 340/7 sur la même base — aucune régression, +20 tests. tsc = **1
+erreur DT-01** (`lotF1LegacyFixture.test.ts`, gelée — les 8 erreurs documentées au 26/11 ont
+été réduites par les commits des autres chantiers ; aucune nouvelle). oxlint : mes fichiers
+propres (1 erreur préexistante dans `entityId.test.ts`, hors périmètre). Prettier propre sur le
+périmètre. Garde d'architecture 15/15.
+
+**Points ouverts signalés (à arbitrer, rien changé)** :
+
+1. Dans `assessAvailabilityItem`, une conversion impossible d'une entrée **masque** une
+   couverture exacte déjà suffisante (indéterminé l'emporte) — asymétrique avec l'entrée en
+   présence seule, qui ne masque pas. Choix d'implémentation validé au § 11.8, la règle
+   d'ordre n'est écrite nulle part : à arbitrer avant F3.
+2. Dans la branche `confirmed`, `estimatedSum` est rapporté à 0 alors que des contributions
+   estimées peuvent exister (superflues puisque l'exact suffit) — cosmétique, conformé au
+   « confirmed_sum = contributions exactes seulement ».
+3. `unitAliasesRemoval.test.ts` dépend d'un artefact non versionné (`.vitest/`) : fragile pour
+   tout nouveau worktree — à corriger par le chantier propriétaire (donnée de test à versionner
+   ou fixture intégrée).
+4. Suites émulateur non relancées ici (mandat : aucun espace d'émulateur) — le protocole de
+   réchauffement documenté reste la référence.
+
+**Collatéral à restaurer avant commit** : un `npm run format` global a reformaté des fichiers
+hors périmètre (dette Prettier préexistante) ; restauration prévue par `git checkout --` sur la
+liste exacte fournie au chef (aucun contenu modifié hors formatage).

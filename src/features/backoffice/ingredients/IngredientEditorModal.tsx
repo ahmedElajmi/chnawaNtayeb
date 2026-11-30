@@ -79,15 +79,20 @@ export function IngredientEditorModal({ ingredient, catalog, onSave, onClose }: 
   // The RESOLVED name of the purchase unit is what the chef sees and edits (audit D m5):
   // never a raw `UNT_…` id — the registry's i18n name, or the seed's label, or the
   // historical written form when nothing resolves.
-  const { unitRegistry } = useContainer();
+  const { unitRegistry, i18n } = useContainer();
   useStore(unitRegistry);
+  useStore(i18n);
   const categories = useIngredientCategories();
   const isNew = !ingredient.id;
   // The editor draft carries the WRITTEN form of the purchase unit (the label the chef
   // types and sees); validateIngredient resolves it to the registry id (M2 v2 model).
+  // The RESOLVED name of the purchase unit is what the chef sees and edits (audit D m5,
+  // adapted to the C contract 29/11): the registry's i18n name, or the seed's label, or
+  // the historical written form when nothing resolves.
+  const purchaseUnitInfo = unitRegistry.unitOf(ingredient.default_purchase_unit_id ?? '');
   const writtenUnit =
     ingredient.default_purchase_unit_legacy_label ??
-    unitRegistry.resolveName(ingredient.default_purchase_unit_id ?? '', 'fr') ??
+    (purchaseUnitInfo ? i18n.textsOf('unit', purchaseUnitInfo.id, 'fr').name || undefined : undefined) ??
     unitDisplayLabel(ingredient.default_purchase_unit_id);
   const baseline: Ingredient = { ...ingredient, default_purchase_unit_id: writtenUnit };
   const [draft, setDraft] = useState<Ingredient>(baseline);

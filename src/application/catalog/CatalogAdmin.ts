@@ -1,11 +1,20 @@
 import { backupImportWithinBound, createBackup, parseBackup } from '@/core/backup';
 import { translationRowDoc } from '@/core/i18n';
 import { initialIngredients, initialRecipes, type Ingredient, type Recipe } from '@/core/catalog';
-import { targetUnitFromInput, type DimensionCodes, type TargetUnit, type TargetUnitEditorInput } from '@/core/units';
+import {
+  ingredientUnitId,
+  targetUnitFromInput,
+  validateIngredientUnit,
+  type DimensionCodes,
+  type IngredientUnitDoc,
+  type TargetUnit,
+  type TargetUnitEditorInput,
+} from '@/core/units';
 import { DEFAULT_WEEKLY_PLAN, migrateDayPlan, type DayPlan } from '@/core/planning';
 import type { IdFactory } from '@/core/shared';
 import type { Versioned } from '@/core/sync';
 import type { BackupImportResult, CatalogInitStats, SharedCollectionWriter, WriteResult } from '../ports';
+import type { SyncedCollectionStore } from '../sync/SyncedCollectionStore';
 import type { KitchenStore } from '../kitchen/KitchenStore';
 import type { CatalogStore } from './CatalogStore';
 
@@ -30,6 +39,8 @@ export class CatalogAdmin {
     private readonly ingredientsCloud: SharedCollectionWriter<Ingredient>,
     private readonly unitsCloud: SharedCollectionWriter<TargetUnit>,
     private readonly unitTranslationsCloud: SharedCollectionWriter<Versioned>,
+    private readonly ingredientUnitsCloud: SharedCollectionWriter<IngredientUnitDoc>,
+    private readonly ingredientUnitsLocal: SyncedCollectionStore<IngredientUnitDoc>,
     private readonly kitchen: KitchenStore,
     private readonly deps: CatalogAdminDeps
   ) {
@@ -73,6 +84,25 @@ export class CatalogAdmin {
    *  place; the text is trimmed by the core builder). */
   async saveUnitName(unitId: string, nameFr: string): Promise<WriteResult> {
     return this.unitTranslationsCloud.put(translationRowDoc('unit', unitId, 'fr', { name: nameFr }));
+  }
+
+  /** Saves one per-ingredient equivalence row (D2/D3 administration): validated by the
+   *  core, deterministic id `iu_<ingredient>_<unit>` (one row per couple, by construction). */
+  buildIngredientUnit(ingredientId: string, row: Omit<IngredientUnitDoc, 'id'>): IngredientUnitDoc {
+    const doc: IngredientUnitDoc = { ...row, id: ingredientUnitId(ingredientId, row.unit_id) };
+    const problems = validateIngredientUnit(doc);
+    if (problems.length) throw new Error(`invalid ingredient unit: ${problems[0].field} ${problems[0].problem}`);
+    return doc;
+  }
+
+  saveIngredientUnit(row: IngredientUnitDoc): Promise<WriteResult> {
+    this.ingredientUnitsLocal.putLocal(row);
+    return this.ingredientUnitsCloud.put(row);
+  }
+
+  removeIngredientUnit(row: IngredientUnitDoc): Promise<WriteResult> {
+    this.ingredientUnitsLocal.removeLocal(row.id);
+    return this.ingredientUnitsCloud.remove(row.id);
   }
 
   deleteUnit(unitId: string): Promise<WriteResult> {
