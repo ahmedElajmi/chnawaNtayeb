@@ -478,7 +478,10 @@ describe('own-state integrity beyond the caps (lot F1 A4 — chef decision AR-1,
         version(100, 'remote')
       ),
     });
-    const snapshot = { archivedAt: time.value + 5, sections: { stock: { value: repo.loadStock(), updatedAt: time.value } } };
+    const snapshot = {
+      archivedAt: time.value + 5,
+      sections: { stock: { value: repo.loadStock(), updatedAt: time.value } },
+    };
     repo.ledger.archiveUnsyncedChanges(snapshot);
     // The archive lives OUTSIDE the kitchen document: a resetLocal wipe leaves it intact
     repo.resetLocal();

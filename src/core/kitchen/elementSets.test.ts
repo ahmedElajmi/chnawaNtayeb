@@ -200,6 +200,8 @@ describe('parseElementSetUnbounded (own-state read, lot F1 A4 — chef decision 
   it('keeps the shape rules: malformed section or version still refused', () => {
     expect(parseElementSetUnbounded(null)).toBeNull();
     expect(parseElementSetUnbounded({ added: 'nope', removed: {} })).toBeNull();
-    expect(parseElementSetUnbounded({ added: { r1: { physical: -1, counter: 0, device: 'a' } }, removed: {} })).toBeNull();
+    expect(
+      parseElementSetUnbounded({ added: { r1: { physical: -1, counter: 0, device: 'a' } }, removed: {} })
+    ).toBeNull();
   });
 });
