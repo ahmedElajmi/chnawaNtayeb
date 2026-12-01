@@ -18,18 +18,24 @@ describe('migrateUnits — M4 toward the target registry (chef order 26/11)', ()
   // A fully seeded space (M1 first): an undefined correspondence creation NEVER erases the
   // base-unit link established by a converted legacy document (regression of the audit C2).
   it('keeps every base-unit link when M1 seeded the whole registry first', async () => {
-    // The REAL pre-migration state: M1 seeded the whole registry from the code (35 legacy
-    // documents incl. the base units g / ml) — every correspondence line is consumed by a
-    // match, `unusedCorrespondence` is empty. The regression this locks: the
-    // correspondence-creation branch used to overwrite the base links with `undefined`.
+    // The REAL pre-migration state: M1 seeded the whole registry from the code (the 35
+    // correspondence units incl. the base units g / ml, PLUS the D5 N4 written-form unit
+    // « jaune » — counted, without factor, added to the derived seed by f36297a and
+    // deliberately left WITHOUT a correspondence line: its target identity waits for the
+    // chef). Every correspondence line is consumed by a match, `unusedCorrespondence` is
+    // empty. The regression this locks: the correspondence-creation branch used to
+    // overwrite the base links with `undefined`.
     const store = createMemoryDataStore();
     await seedUnitRegistry(store);
     const report = await migrateUnits(store);
-    expect(report.legacyUnitsRead).toBe(35);
-    expect(report.unitsConverted).toBe(35);
+    expect(report.legacyUnitsRead).toBe(36); // 35 correspondence units + « jaune » (D5 N4)
+    expect(report.unitsConverted).toBe(35); // « jaune » is never invented a target identity
+    // « jaune » stays verbatim, unresolvable (no correspondence line — D5 N4, chef 27/11):
+    expect(report.unresolvable).toEqual([
+      { unit_id: 'jaune', label: 'jaune', reason: 'no-correspondence-line' },
+    ]);
     expect(report.legacyDimensionsRemoved).toBe(2); // the M1-era mass/volume docs retire too (m6)
-    expect(report.unresolvable).toEqual([]);
-    expect(report.divergences).toEqual([]);
+    expect(report.divergences).toEqual([]); // « jaune » is not a divergence (never requalified)
     // The integrity gate MUST hold: every dimension link resolvable (C2 fix).
     expect(report.integrityProblems).toEqual([]);
     // The TARGET dimensions are read through the durable correspondence; the legacy

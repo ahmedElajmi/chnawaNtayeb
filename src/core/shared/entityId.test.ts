@@ -37,17 +37,26 @@ describe('technical identifiers (chef-validated frame)', () => {
 
   it('retries on a storage-level collision within a bounded number of attempts', () => {
     let calls = 0;
-    const id = generateUniqueEntityId(ENTITY_ID_PREFIXES.unit, (candidate) => {
-      calls++;
-      return calls <= 2; // collide twice, then free
-    }, () => '00000000000000000000');
+    const id = generateUniqueEntityId(
+      ENTITY_ID_PREFIXES.unit,
+      (candidate) => {
+        calls++;
+        return calls <= 2; // collide twice, then free
+      },
+      () => '00000000000000000000'
+    );
     expect(id).toBe('UNT_00000000000000000000');
     expect(calls).toBe(3);
   });
 
   it('refuses after the bounded attempts (the storage stays consistent, nothing overwrites)', () => {
     expect(() =>
-      generateUniqueEntityId(ENTITY_ID_PREFIXES.unit, () => true, () => '00000000000000000000', 3)
+      generateUniqueEntityId(
+        ENTITY_ID_PREFIXES.unit,
+        () => true,
+        () => '00000000000000000000',
+        3
+      )
     ).toThrow();
   });
 });
