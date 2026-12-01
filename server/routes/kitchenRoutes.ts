@@ -631,39 +631,51 @@ export function kitchenRoutes(
     const now = Date.now();
     const updatedAt = new Date().toISOString();
 
-    // Preload the registry snapshot for every ingredient id the merge may validate: the
-    // incoming stock envelopes and the legacy candidates of the pre-read state (a raced
-    // write adding an unseen id is resolved by the cache-less re-read below, § 4.5).
-    const ingredientIds = new Set<string>();
-    const incomingStock = incoming.stock ? (incoming.stock.value as StockSection) : undefined;
-    if (incomingStock) {
-      for (const envelope of Object.values(incomingStock)) {
-        if (envelope.state === 'active') ingredientIds.add(envelope.entry.ingredient_id);
-      }
-    }
+    // The registries (units page, ingredient gets) are loaded ONLY when this push can
+    // validate stock envelopes: a push carrying a stock section, or one whose merge may
+    // produce stock candidates — which the STORED legacy fridge/pantry cards do even
+    // without any incoming legacy section (they convert at every push). A favorites-only,
+    // plan-only or grocery-only push on an account without stored legacy cards pays zero
+    // registry reads. The stored document is always read first (it drives the decision
+    // and the merge base); only the registry reads are conditional.
     const preDoc = await store.get(KITCHEN, session.sub);
     const preSections =
       preDoc && preDoc.deleted !== true ? (preDoc.sections as Record<string, KitchenSectionPayload>) : undefined;
-    for (const location of ['fridge', 'pantry'] as const) {
-      const storedSection = preSections?.[location];
-      const storedSet = storedSection
-        ? readStoredSet(storedSection.value, storedSection.updated_at)
-        : EMPTY_ELEMENT_SET;
-      const incomingSet = incoming[location] ? (incoming[location].value as ElementSet) : EMPTY_ELEMENT_SET;
-      const mergedLegacy = mergeElementSets(storedSet, incomingSet);
-      for (const id of [...Object.keys(mergedLegacy.added), ...Object.keys(mergedLegacy.removed)]) {
-        ingredientIds.add(id);
-      }
-    }
+    const incomingStock = incoming.stock ? (incoming.stock.value as StockSection) : undefined;
+    const storedTouchesStock =
+      preSections !== undefined && (preSections.fridge !== undefined || preSections.pantry !== undefined);
+    const needsRegistries =
+      incoming.stock !== undefined || incoming.fridge !== undefined || incoming.pantry !== undefined || storedTouchesStock;
+    const ingredientIds = new Set<string>();
     const ingredients = new Map<string, string | null>();
-    for (const id of ingredientIds) ingredients.set(id, await ingredientCategoryOf(id));
+    if (needsRegistries) {
+      if (incomingStock) {
+        for (const envelope of Object.values(incomingStock)) {
+          if (envelope.state === 'active') ingredientIds.add(envelope.entry.ingredient_id);
+        }
+      }
+      for (const location of ['fridge', 'pantry'] as const) {
+        const storedSection = preSections?.[location];
+        const storedSet = storedSection
+          ? readStoredSet(storedSection.value, storedSection.updated_at)
+          : EMPTY_ELEMENT_SET;
+        const incomingSet = incoming[location] ? (incoming[location].value as ElementSet) : EMPTY_ELEMENT_SET;
+        const mergedLegacy = mergeElementSets(storedSet, incomingSet);
+        for (const id of [...Object.keys(mergedLegacy.added), ...Object.keys(mergedLegacy.removed)]) {
+          ingredientIds.add(id);
+        }
+      }
+      for (const id of ingredientIds) ingredients.set(id, await ingredientCategoryOf(id));
+    }
 
     // Two attempts at most: on a reference failure the server re-reads the failing
     // registry data WITHOUT cache once, then retries; a persistent refusal answers 400
-    // without any write (non-destructive, § 4.5).
+    // without any write (non-destructive, § 4.5). The attempt-1 load also covers the rare
+    // race where a concurrent push stored legacy sections after the skip decision: the
+    // re-read brings the registries in before the second validation.
     let failure: { reason: string; detail?: string } | null = null;
     for (let attempt = 0; attempt < 2; attempt++) {
-      const units = await loadUnits(attempt > 0);
+      const units = attempt > 0 || needsRegistries ? await loadUnits(attempt > 0) : new Set<string>();
       const snapshot: RegistrySnapshot = { units, ingredients };
       const result = await store.transact(KITCHEN, session.sub, (current) => {
         const storedSections = current ? (current.sections as Record<string, KitchenSectionPayload>) : undefined;

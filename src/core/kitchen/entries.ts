@@ -330,6 +330,26 @@ export function validateStockEntry(entry: StockEntry, ctx: StockValidationContex
 
 export type Checked<T> = { ok: true; value: T } | { ok: false; error: string };
 
+/** Result of a LOCAL stock write (toggle add/remove through the repository port): ok, or
+ *  refused with a reason the interface translates. A refused write NEVER modifies the
+ *  stored state — the refusal happens before anything is persisted, so the server can
+ *  never be confronted with a push the local rules already knew was illegal. */
+export type StockWriteOutcome = { ok: true } | { ok: false; reason: 'entries-cap' | 'enriched-entry' };
+
+/** True when the entry carries ANY kept optional property (quantity, unit, permanent,
+ *  exhausted_at, note): data a bare-presence write must never replace or destroy. The
+ *  bare-presence shape is exactly { id, ingredient_id, location, origin, added_at } —
+ *  everything else is information the model keeps. */
+export function stockEntryIsEnriched(entry: StockEntry): boolean {
+  return (
+    entry.quantity !== undefined ||
+    entry.unit !== undefined ||
+    entry.permanent !== undefined ||
+    entry.exhausted_at !== undefined ||
+    entry.note !== undefined
+  );
+}
+
 /** Structural validation of a tombstone stub (§ 4.2.1 bis) — structure ONLY: never the
  *  business rules of `StockEntry`, never a registry or a catalog reference (an ingredient
  *  deleted from the catalog between-whiles stays a legal stub reference). */
@@ -612,6 +632,21 @@ export function stockSectionCounts(stock: StockSection): {
     else tombstones += 1;
   }
   return { active, tombstones };
+}
+
+/** True when the ACTIVE entries of ONE location stay within the cap (§ 10). Only this
+ *  location is checked: a stock already over the cap at the other location (legacy data
+ *  restored from a backup) must never block the writes of this one — a refusal that
+ *  bricks every action is not a guard. The tombstone bound is deliberately NOT checked
+ *  here: the deterministic presence ids cannot accumulate tombstones (a re-add replaces
+ *  the tombstone at the same key), so only an over-cap legacy stock could reach it, and
+ *  refusing removals because of old tombstones would brick the interface. */
+export function stockLocationWithinEntriesCap(stock: StockSection, location: StockLocation): boolean {
+  let active = 0;
+  for (const envelope of Object.values(stock)) {
+    if (envelope.state === 'active' && envelope.entry.location === location) active += 1;
+  }
+  return active <= STOCK_LIMITS.entries;
 }
 
 /** True when the section respects every volume bound (§ 10). */

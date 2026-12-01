@@ -7,6 +7,7 @@ import {
   PERMANENT_STOCK_CATEGORIES,
   STOCK_LIMITS,
   STOCK_LOCATIONS,
+  activeEnvelope,
   checkStockEntryStructure,
   convertLegacyElementSet,
   decodePresenceEntryId,
@@ -27,7 +28,10 @@ import {
   stubOfTombstone,
   stockDerivedPresence,
   stockRemovalTarget,
+  stockEntryIsEnriched,
+  stockLocationWithinEntriesCap,
   presenceEnvelope,
+  tombstoneEnvelope,
   stockSectionCounts,
   tombstonedFromEntry,
   tombstoneStockLocation,
@@ -535,6 +539,58 @@ describe('purgeStockTombstones', () => {
 /* ------------------------------------------------------------------ */
 /* § 6.1 — derived presence                                             */
 /* ------------------------------------------------------------------ */
+
+describe('stockEntryIsEnriched (kept optional properties are information)', () => {
+  it('a bare presence entry is not enriched', () => {
+    expect(stockEntryIsEnriched(entry())).toBe(false);
+  });
+  it('every kept optional property makes the entry enriched', () => {
+    expect(stockEntryIsEnriched(entry({ quantity: 2, unit: 'kg' }))).toBe(true);
+    expect(stockEntryIsEnriched(entry({ quantity: 2 }))).toBe(true);
+    expect(stockEntryIsEnriched(entry({ permanent: true }))).toBe(true);
+    expect(stockEntryIsEnriched(entry({ permanent: true, exhausted_at: '2026-11-20' }))).toBe(true);
+    expect(stockEntryIsEnriched(entry({ note: 'x' }))).toBe(true);
+  });
+});
+
+describe('stockLocationWithinEntriesCap (one location at a time)', () => {
+  it('stays under the cap', () => {
+    const stock: StockSection = {
+      k1: activeEnvelope(entry(), ver(1)),
+      k2: activeEnvelope(entry({ id: 'st_fridge_ing2', ingredient_id: 'ing2' }), ver(2)),
+    };
+    expect(stockLocationWithinEntriesCap(stock, 'fridge')).toBe(true);
+  });
+  it('refuses when the location reaches the cap', () => {
+    const stock: StockSection = {};
+    for (let i = 0; i < STOCK_LIMITS.entries; i++) {
+      stock[`k${i}`] = activeEnvelope(entry({ id: `st_fridge_ing${i}`, ingredient_id: `ing${i}` }), ver(i + 1));
+    }
+    expect(stockLocationWithinEntriesCap(stock, 'fridge')).toBe(true);
+    stock.extra = activeEnvelope(entry({ id: 'st_fridge_more', ingredient_id: 'more' }), ver(999));
+    expect(stockLocationWithinEntriesCap(stock, 'fridge')).toBe(false);
+  });
+  it('ignores the other location: an over-cap pantry never blocks the fridge', () => {
+    const stock: StockSection = {};
+    for (let i = 0; i < STOCK_LIMITS.entries + 5; i++) {
+      stock[`p${i}`] = activeEnvelope(
+        entry({ id: `st_pantry_ing${i}`, ingredient_id: `ing${i}`, location: 'pantry' }),
+        ver(i + 1)
+      );
+    }
+    expect(stockLocationWithinEntriesCap(stock, 'fridge')).toBe(true);
+  });
+  it('counts tombstones nowhere: they never block a location write', () => {
+    const stock: StockSection = {};
+    for (let i = 0; i < STOCK_LIMITS.tombstones + 5; i++) {
+      stock[`t${i}`] = tombstoneEnvelope(
+        { id: `st_pantry_ing${i}`, ingredient_id: `ing${i}`, location: 'pantry' },
+        ver(i + 1)
+      );
+    }
+    expect(stockLocationWithinEntriesCap(stock, 'pantry')).toBe(true);
+  });
+});
 
 describe('stockDerivedPresence (presence first, permanent exhausted excluded)', () => {
   it('lists the ACTIVE ingredient ids of the location, deduplicated, other location excluded', () => {

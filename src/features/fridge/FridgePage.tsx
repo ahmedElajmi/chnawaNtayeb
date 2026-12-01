@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { X } from 'lucide-react';
 import { getUsedIngredientIds } from '@/core/catalog';
 import type { NewGroceryItem } from '@/core/grocery';
 import { useLanguage } from '@/app/providers/LanguageContext';
@@ -23,6 +24,20 @@ export function FridgePage() {
   const { recipes, ingredients } = useCatalog();
   const { fridge, pantry, groceryLists, kitchen } = useKitchen();
   const [pendingAdd, setPendingAdd] = useState<PendingAdd | null>(null);
+  // A refused stock write (local guards): the state was not touched, the reason is shown
+  // until the user dismisses the notice. 'enriched-entry' and 'entries-cap' are the two
+  // reasons the core produces; any future reason falls back to the stock notice.
+  const [refusal, setRefusal] = useState<'entries-cap' | 'enriched-entry' | null>(null);
+
+  const toggleIngredient = (id: string) => {
+    const outcome = kitchen.toggleFridgeItem(id);
+    if (!outcome.ok) setRefusal(outcome.reason);
+  };
+
+  const togglePantry = (id: string) => {
+    const outcome = kitchen.togglePantryItem(id);
+    if (!outcome.ok) setRefusal(outcome.reason);
+  };
   // Ingredients used by at least one published recipe, directly or as a substitute
   const usedIngredientIds = useMemo(() => getUsedIngredientIds(recipes), [recipes]);
 
@@ -78,13 +93,32 @@ export function FridgePage() {
         <GroceryListChip />
       </div>
 
+      {refusal && (
+        <div
+          role="alert"
+          className="p-3 rounded-2xl bg-card border border-line shadow-xs flex items-center justify-between gap-3"
+        >
+          <p className="text-xs text-ink">
+            {refusal === 'enriched-entry' ? t.stockProtectedNotice : t.stockLimitNotice}
+          </p>
+          <button
+            type="button"
+            onClick={() => setRefusal(null)}
+            aria-label={t.settingsClose}
+            className="shrink-0 inline-flex items-center justify-center w-8 h-8 rounded-full text-slate-500 hover:text-accent-text transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
       <FridgeSelector
         allIngredients={ingredients}
         selectedIds={fridge}
         pantryIds={pantry}
-        onTogglePantry={(id) => kitchen.togglePantryItem(id)}
+        onTogglePantry={togglePantry}
         usedIngredientIds={usedIngredientIds}
-        onToggleIngredient={(id) => kitchen.toggleFridgeItem(id)}
+        onToggleIngredient={toggleIngredient}
         onClearAll={() => kitchen.clearFridge()}
         onSearchRecipes={() => navigate(suggestionsHref())}
         onAddToGrocery={handleAddToGrocery}

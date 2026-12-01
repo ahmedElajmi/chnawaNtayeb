@@ -2,7 +2,7 @@ import type { DayPlan } from '@/core/planning';
 import type { AccountSummary, PasswordPolicy, RegistrationInput, UserProfile } from '@/core/accounts';
 
 export type { PasswordPolicy };
-import type { ElementSet, SetSectionName, StockLocation, StockSection } from '@/core/kitchen';
+import type { ElementSet, SetSectionName, StockLocation, StockSection, StockWriteOutcome } from '@/core/kitchen';
 import type { GroceryHistoryEntry, GroceryList } from '@/core/grocery';
 import type { MatchingConfig, MatchingScenario } from '@/core/matching';
 import type { UserPreferences } from '@/core/preferences';
@@ -97,9 +97,14 @@ export interface SearchEngine {
 /** The user's own kitchen data. */
 export interface KitchenRepository {
   loadFridge(): string[];
-  saveFridge(ids: string[]): void;
+  /** Saves the fridge list as a diff against the stock: each added ingredient re-creates
+   *  its presence entry, each removed one is tombstoned. Refused (nothing written) when
+   *  the write would exceed the entry cap of the location or destroy a KEPT property of
+   *  an enriched entry (quantity, unit, permanent, exhausted_at, note). */
+  saveFridge(ids: string[]): StockWriteOutcome;
   loadPantry(): string[];
-  savePantry(ids: string[]): void;
+  /** Same rules as `saveFridge`, for the pantry. */
+  savePantry(ids: string[]): StockWriteOutcome;
   loadFavorites(): string[];
   saveFavorites(ids: string[]): void;
   /** Element-set bookkeeping of one set section (added/removed versions per id, @/core/kitchen). */

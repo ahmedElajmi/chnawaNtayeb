@@ -21,6 +21,7 @@ import {
   type StockEnvelope,
   type StockLocation,
   type StockSection,
+  type StockWriteOutcome,
 } from '@/core/kitchen';
 import type { DayId } from '@/core/planning';
 import type { GroceryList } from '@/core/grocery';
@@ -171,9 +172,9 @@ function makeHarness(initial?: Partial<Record<SectionName, unknown>>): Harness {
 
   /** A local fridge/pantry save: the diff becomes stock envelopes (lot F1, like the real
    * repository records them) — the change is marked pending as the 'stock' section. */
-  const saveStockList = (location: StockLocation, ids: string[]): void => {
+  const saveStockList = (location: StockLocation, ids: string[]): StockWriteOutcome => {
     const before = presence(location);
-    if (before.length === ids.length && before.every((id, i) => id === ids[i])) return;
+    if (before.length === ids.length && before.every((id, i) => id === ids[i])) return { ok: true };
     const physical = Math.max(deviceClock.physical + 1, time.value);
     deviceClock = { physical, counter: 0, device: 'test' };
     const version = { ...deviceClock };
@@ -193,6 +194,7 @@ function makeHarness(initial?: Partial<Record<SectionName, unknown>>): Harness {
       ledgerData.times.stock = time.value;
     }
     refreshDerived();
+    return { ok: true };
   };
 
   const repo: KitchenRepository = {
