@@ -115,7 +115,11 @@ describe('seedUnitRegistry — M4 gate (audit D 28/11)', () => {
     };
     const unitsAfterM4 = await liveIdsOf('units');
     expect(unitsAfterM4.length).toBeGreaterThan(0);
-    expect(unitsAfterM4.every((id) => id.startsWith('UNT_'))).toBe(true);
+    // Every live unit is target-form (UNT_) — EXCEPT the documented unresolvable custom
+    // unit « jaune » (D5 N4, added to the derived seed by f36297a, kept verbatim without
+    // a correspondence line: its target identity waits for the chef — M4 never invents one).
+    const unresolvableLive = unitsAfterM4.filter((id) => !id.startsWith('UNT_'));
+    expect(unresolvableLive, 'only « jaune » may stay live under its legacy id').toEqual(['jaune']);
 
     // Three simulated server restarts: each one runs M1 again (createDataStore does).
     for (let restart = 0; restart < 3; restart++) {
@@ -123,9 +127,9 @@ describe('seedUnitRegistry — M4 gate (audit D 28/11)', () => {
       expect(result).toEqual({ dimensionsCreated: 0, unitsCreated: 0, unitsEnriched: 0 });
       expect(await liveIdsOf('units')).toEqual(unitsAfterM4);
     }
-    // Every legacy tombstone M4 wrote keeps its deletion marker (never overwritten):
+    // Every RETIRED legacy document keeps its deletion marker (never overwritten):
     for (const id of await gated.ids('units')) {
-      if (id.startsWith('UNT_')) continue;
+      if (id.startsWith('UNT_') || unresolvableLive.includes(id)) continue;
       const doc = (await gated.get('units', id)) as Record<string, unknown> | null;
       expect(doc?.deleted, id).toBe(true);
     }
