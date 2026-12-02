@@ -21,6 +21,8 @@ import {
   SET_SECTIONS,
   STOCK_LOCATIONS,
   stockDerivedPresence,
+  stockEntryIsEnriched,
+  stockLocationWithinEntriesCap,
   stockRemovalTarget,
   tickClock,
   tombstonedFromEntry,
@@ -32,6 +34,7 @@ import {
   type SetSectionName,
   type StockLocation,
   type StockSection,
+  type StockWriteOutcome,
 } from '@/core/kitchen';
 import { type StoredGroceryLists, type StoredKitchenDoc, storage } from '@/infrastructure/local/storage';
 
@@ -272,24 +275,51 @@ export function createLocalKitchenRepository(
    * each removed one tombstones the entry E3 targets (deterministic presence entry first,
    * else the newest `added_at` — one entry per action, never all). One clock tick per
    * change: the whole diff carries the same version (one user action).
+   *
+   * The change is validated BEFORE anything is written (nothing is persisted on a
+   * refusal, the state stays exactly as it was):
+   * - `enriched-entry` — a removal would tombstone an ACTIVE entry carrying KEPT optional
+   *   properties (quantity, unit, permanent, exhausted_at, note): the toggle pipeline
+   *   only speaks presence and would silently destroy that data (a tombstone carries no
+   *   business data). The whole operation is refused; removing a BARE entry stays
+   *   immediate.
+   * - `entries-cap` — the addition would exceed the entry cap of the location. Checked
+   *   only when the operation ADDS at least one entry: a removal always stays possible,
+   *   so a stock already over the cap (legacy data) stays reducible.
    */
   const withListChangeToStock = (
     current: StoredKitchenDoc,
     location: StockLocation,
     after: string[]
-  ): StoredKitchenDoc => {
-    const before = stockDerivedPresence(current.stock ?? {}, location);
+  ): StoredKitchenDoc | Extract<StockWriteOutcome, { ok: false }> => {
+    const stockBefore = current.stock ?? {};
+    const before = stockDerivedPresence(stockBefore, location);
     if (before.length === after.length && before.every((id, i) => id === after[i])) return current;
+    const adds = after.filter((id) => !before.includes(id));
+    // Enrichment guard first (more specific reason), computed on the CURRENT stock: the
+    // removal targets do not depend on the adds (they are other ingredients' entries).
+    for (const id of before) {
+      if (after.includes(id)) continue;
+      const target = stockRemovalTarget(stockBefore, location, id);
+      if (!target) continue;
+      const envelope = stockBefore[target];
+      if (envelope?.state === 'active' && stockEntryIsEnriched(envelope.entry)) {
+        return { ok: false, reason: 'enriched-entry' };
+      }
+    }
     const tick = tickClock(clock(current), now());
-    let stock = current.stock ?? {};
-    for (const id of after) {
-      if (!before.includes(id)) stock = reAddPresence(stock, location, id, tick.version);
+    let stock = stockBefore;
+    for (const id of adds) {
+      stock = reAddPresence(stock, location, id, tick.version);
     }
     for (const id of before) {
       if (after.includes(id)) continue;
       const target = stockRemovalTarget(stock, location, id);
       if (!target) continue;
       stock = { ...stock, [target]: tombstonedFromEntry(stock[target], tick.version) };
+    }
+    if (adds.length > 0 && !stockLocationWithinEntriesCap(stock, location)) {
+      return { ok: false, reason: 'entries-cap' };
     }
     return withStockApplied({ ...current, deviceClock: tick.clock, stock }, now());
   };
@@ -317,9 +347,19 @@ export function createLocalKitchenRepository(
 
   const repository = {
     loadFridge: () => stockDerivedPresence(doc().stock ?? {}, 'fridge'),
-    saveFridge: (ids: string[]) => withDoc((d) => withListChangeToStock(d, 'fridge', ids)),
+    saveFridge: (ids: string[]): StockWriteOutcome => {
+      const next = withListChangeToStock(doc(), 'fridge', ids);
+      if ('reason' in next) return next; // refused: nothing was written, nothing to mark
+      storage.saveKitchenDoc(key(), next);
+      return { ok: true };
+    },
     loadPantry: () => stockDerivedPresence(doc().stock ?? {}, 'pantry'),
-    savePantry: (ids: string[]) => withDoc((d) => withListChangeToStock(d, 'pantry', ids)),
+    savePantry: (ids: string[]): StockWriteOutcome => {
+      const next = withListChangeToStock(doc(), 'pantry', ids);
+      if ('reason' in next) return next; // refused: nothing was written, nothing to mark
+      storage.saveKitchenDoc(key(), next);
+      return { ok: true };
+    },
     loadFavorites: () => doc().favorites,
     saveFavorites: (ids: string[]) => withDoc((d) => withListChange(d, 'favorites', ids)),
     loadWeeklyPlan: () => doc().weeklyPlan,

@@ -265,10 +265,21 @@ describe('the local stock of entries (lot F1, client)', () => {
     expect(repo.loadFridge()).toEqual([]);
   });
 
-  it('re-adding after the removal creates a fresh bare entry: enriched data never comes back', () => {
+  it('the removal of an enriched entry is refused: kept data never leaves silently (L2)', () => {
     const { repo } = makeRepo();
     repo.saveStock(enriched('fridge', 'ing1', 2, 'g')); // an enriched entry (quantity + note)
-    repo.saveFridge([]); // the removal tombstones the enriched entry (stub from the real entry)
+    const key = presenceEntryId('fridge', 'ing1');
+    // The toggle pipeline only speaks presence: a removal would tombstone the entry and
+    // a tombstone carries no business data, so the write is refused BEFORE anything
+    expect(repo.saveFridge([])).toEqual({ ok: false, reason: 'enriched-entry' });
+    expect(repo.loadStock()[key].state).toBe('active'); // intact, nothing written
+    expect(repo.loadFridge()).toEqual(['ing1']);
+  });
+
+  it('re-adding after the removal of a BARE entry creates a fresh bare entry', () => {
+    const { repo } = makeRepo();
+    repo.saveFridge(['ing1']);
+    repo.saveFridge([]); // the removal tombstones the bare entry
     const key = presenceEntryId('fridge', 'ing1');
     expect(repo.loadStock()[key].state).toBe('tombstoned');
     repo.saveFridge(['ing1']); // the re-add is a legitimate new event: bare presence, new version
@@ -371,7 +382,7 @@ describe('the local stock of entries (lot F1, client)', () => {
     expect(repo.loadFridge()).toEqual(['ing1']);
   });
 
-  it('the removal of an ingredient holding two entries targets ONE entry (E3): the ingredient stays present', () => {
+  it('the removal of an ingredient holding two entries targets ONE entry (E3): the bare one first', () => {
     const { repo } = makeRepo();
     const key1 = presenceEntryId('fridge', 'ing1'); // the deterministic presence entry (bare)
     const extra = 'st_fridge_ing1_x2'; // a second, enriched entry of the same ingredient
@@ -398,10 +409,11 @@ describe('the local stock of entries (lot F1, client)', () => {
     expect(stock[key1].state).toBe('tombstoned');
     expect(stock[extra].state).toBe('active'); // the enriched entry survives untouched
     expect(repo.loadFridge()).toEqual(['ing1']); // still present: the contract's behavior
-    // A second removal targets the enriched entry now: the ingredient really leaves
-    repo.saveFridge([]);
-    expect(repo.loadStock()[extra].state).toBe('tombstoned');
-    expect(repo.loadFridge()).toEqual([]);
+    // A second removal would target the enriched entry: REFUSED (L2 — the toggle only
+    // speaks presence, it must never destroy kept data); the ingredient stays present
+    expect(repo.saveFridge([])).toEqual({ ok: false, reason: 'enriched-entry' });
+    expect(repo.loadStock()[extra].state).toBe('active');
+    expect(repo.loadFridge()).toEqual(['ing1']);
   });
 
   it('the ledger counts stock entries the visible lists exclude (permanent exhausted)', () => {

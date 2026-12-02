@@ -27,6 +27,9 @@ export interface TranslationDictionary {
   clearSelection: string;
   addBtn: string;
   cookNowAction: string;
+  // Stock write refusals (the local guards, shown on the fridge page)
+  stockLimitNotice: string;
+  stockProtectedNotice: string;
   // Categories
   // Match Tiers
   tierReadyTitle: string;
@@ -475,6 +478,8 @@ export const translations = {
     searchPlaceholder: 'Lawwej 3la ingrédient (tmatem, 3dham, batata...)',
     selectedCount: 'ingrédient ekhtarthom',
     clearSelection: 'Fasakh el kol',
+    stockLimitNotice: 'El stock houni 3emmer : limit fel blasa hedhi.',
+    stockProtectedNotice: "Hedha l'ingrédient 3andou détail (quantité, unité...) : suppression m7foudha bech ma yokhser chay.",
     addBtn: 'Zid',
     cookNowAction: 'Warrini chnowa ntayeb !',
     tierReadyTitle: 'Njem ntayebha tawa !',
@@ -894,6 +899,8 @@ export const translations = {
     searchPlaceholder: 'Rechercher un ingrédient (tomates, œufs, oignons...)',
     selectedCount: 'ingrédients sélectionnés',
     clearSelection: 'Tout effacer',
+    stockLimitNotice: 'Le stock est plein à cet emplacement : retirez un ingrédient avant d\'en ajouter.',
+    stockProtectedNotice: 'Cet ingrédient a une fiche détaillée (quantité, unité...) : la suppression est bloquée pour ne rien perdre.',
     addBtn: 'Ajouter',
     cookNowAction: 'Trouver mes recettes !',
     tierReadyTitle: 'Je peux cuisiner tout de suite !',
@@ -1316,6 +1323,8 @@ export const translations = {
     searchPlaceholder: 'ابحث عن مكوّن (طماطم، بيض، بصل...)',
     selectedCount: 'مكوّنات مختارة',
     clearSelection: 'مسح الكل',
+    stockLimitNotice: 'المخزون ممتلئ في هذا المكان: احذف مكوّناً قبل إضافة آخر.',
+    stockProtectedNotice: 'هذا المكوّن له بطاقة مفصّلة (كمية، وحدة...) : الحذف محجوز حتى لا يُفقد شيء.',
     addBtn: 'إضافة',
     cookNowAction: 'اعثر على وصفاتي!',
     tierReadyTitle: 'يمكنني الطهي الآن!',

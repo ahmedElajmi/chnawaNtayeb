@@ -217,8 +217,12 @@ le « plus récent » strict. Le serveur horodate lui-même la section qu'il cr�
 ou projection à l'horloge de la requête (jamais 0), et le client n'envoie jamais d'horodatage
 0 (0 = « jamais écrite » → horloge courante). Les plafonds de la section vivent dans le core
 (`STOCK_LIMITS` : 300 entrées actives par emplacement, 2 000 tombstones) ; une section
-invalide refuse le push en entier, jamais de troncature silencieuse. La sauvegarde JSON
-embarque le stock complet (voir « Fichiers JSON »).
+invalide refuse le push en entier, jamais de troncature silencieuse. **Côté appareil, la
+même garde s'applique avant l'écriture** : un toggle qui dépasserait le plafond
+d'emplacement est refusé sans rien modifier (retour explicite traduit), et un toggle qui
+détruirait les propriétés conservées d'une entrée enrichie (quantité, unité, `permanent`,
+`exhausted_at`, note) est refusé de la même façon — le retrait d'une entrée nue reste
+immédiat. La sauvegarde JSON embarque le stock complet (voir « Fichiers JSON »).
 
 **Scopage par uid** : la clé locale porte l'uid (`chnowa_kitchen_<uid>_v1`) ; à la connexion d'un
 compte différent, l'appareil recharge les données de ce compte. **Migration montante** : à la

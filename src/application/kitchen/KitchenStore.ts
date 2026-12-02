@@ -20,7 +20,12 @@ import {
   updateGroceryItemQuantity,
 } from '@/core/grocery';
 import { createId, toggleInList } from '@/core/shared';
-import { type ElementSet, type SetSectionName, type StockSection } from '@/core/kitchen';
+import {
+  type ElementSet,
+  type SetSectionName,
+  type StockSection,
+  type StockWriteOutcome,
+} from '@/core/kitchen';
 import type { KitchenRepository } from '../ports';
 import { Store } from '../store';
 
@@ -74,8 +79,13 @@ export class KitchenStore extends Store<KitchenState> {
   // envelopes by the repository (§ 4.1) and the state is re-read from it (the recomputed
   // presence is authoritative — with several entries for the same ingredient, the removal
   // targets ONE entry and the ingredient may stay present, the contract's behavior).
-  toggleFridgeItem(id: string): void {
-    this.updateFridge(toggleInList(this.getState().fridge, id));
+  // The repository validates the change BEFORE anything is written: a refused toggle
+  // ('entries-cap', 'enriched-entry') leaves the state untouched and its reason travels
+  // back to the interface, which translates it.
+  toggleFridgeItem(id: string): StockWriteOutcome {
+    const outcome = this.repo.saveFridge(toggleInList(this.getState().fridge, id));
+    if (outcome.ok) this.setState({ fridge: this.repo.loadFridge() });
+    return outcome;
   }
 
   clearFridge(): void {
@@ -85,18 +95,10 @@ export class KitchenStore extends Store<KitchenState> {
     this.setState({ fridge: this.repo.loadFridge() });
   }
 
-  togglePantryItem(id: string): void {
-    this.updatePantry(toggleInList(this.getState().pantry, id));
-  }
-
-  private updateFridge(fridge: string[]): void {
-    this.repo.saveFridge(fridge);
-    this.setState({ fridge: this.repo.loadFridge() });
-  }
-
-  private updatePantry(pantry: string[]): void {
-    this.repo.savePantry(pantry);
-    this.setState({ pantry: this.repo.loadPantry() });
+  togglePantryItem(id: string): StockWriteOutcome {
+    const outcome = this.repo.savePantry(toggleInList(this.getState().pantry, id));
+    if (outcome.ok) this.setState({ pantry: this.repo.loadPantry() });
+    return outcome;
   }
 
   // --- Stock of entries (lot F1) ---

@@ -25,6 +25,8 @@ export const DERJA_ARABIC: TranslationDictionary = {
   searchPlaceholder: 'لوّج على مكوّن (طماطم، عظم، بطاطا...)',
   selectedCount: 'مكوّن اخترتهم',
   clearSelection: 'فسّخ الكل',
+  stockLimitNotice: 'الستوك هوني عمّر : الحدّ في البلاصة هذي.',
+  stockProtectedNotice: 'المكوّن هذّا عندو تفصيل (كمية، وحدة...) : الحذف محجوز باش ما يوخرش شي.',
   addBtn: 'زيد',
   tierReadyTitle: 'تنجم تطيبها توّا !',
   tierReadyDesc: 'عندك المكونات الكل اللازمة في الدار',
