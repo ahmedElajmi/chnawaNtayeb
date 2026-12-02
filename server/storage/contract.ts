@@ -209,12 +209,15 @@ export function describeDataStore(name: string, create: () => DataStore): void {
         const doc = current as Record<string, unknown>;
         const sections = doc.sections as Record<string, unknown>;
         return {
-          next: { ...doc, sections: { ...sections, pantry: { updated_at: 20, value: ['i1'] } } },
+          next: { ...doc, sections: { ...sections, groceryLists: { updated_at: 20, value: ['i1'] } } },
           result: null,
         };
       });
       expect(await store.get('kitchen', 'u1')).toMatchObject({
-        sections: { favorites: { updated_at: 10, value: ['r1'] }, pantry: { updated_at: 20, value: ['i1'] } },
+        sections: {
+          favorites: { updated_at: 10, value: ['r1'] },
+          groceryLists: { updated_at: 20, value: ['i1'] },
+        },
       });
 
       // Returning the current reference writes nothing (no revision bump)
@@ -295,24 +298,25 @@ export function describeDataStore(name: string, create: () => DataStore): void {
       const store = create();
       // The same shape two devices pushing different sections at once produce: each transact
       // merges its own section over whatever the previous one wrote
-      const pushes = ['favorites', 'fridge', 'pantry', 'weeklyPlan', 'groceryList', 'groceryMeta'].map((section, i) =>
-        store.transact('kitchen', 'u1', (current) => {
-          const sections = (current?.sections as Record<string, unknown> | undefined) ?? {};
-          return {
-            next: { ...current, sections: { ...sections, [section]: { updated_at: 100 + i, value: [section] } } },
-            result: section,
-          };
-        })
+      const pushes = ['favorites', 'stock', 'weeklyPlan', 'groceryLists', 'groceryList', 'groceryMeta'].map(
+        (section, i) =>
+          store.transact('kitchen', 'u1', (current) => {
+            const sections = (current?.sections as Record<string, unknown> | undefined) ?? {};
+            return {
+              next: { ...current, sections: { ...sections, [section]: { updated_at: 100 + i, value: [section] } } },
+              result: section,
+            };
+          })
       );
       const results = await Promise.all(pushes);
       expect(results).toHaveLength(6);
       const merged = (await store.get('kitchen', 'u1'))!.sections as Record<string, unknown>;
       expect(Object.keys(merged).sort()).toEqual([
         'favorites',
-        'fridge',
         'groceryList',
+        'groceryLists',
         'groceryMeta',
-        'pantry',
+        'stock',
         'weeklyPlan',
       ]);
     }, 15_000);

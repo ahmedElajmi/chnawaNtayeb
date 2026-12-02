@@ -94,7 +94,7 @@ function contentionScenarios(
     });
 
     it('serialises concurrent transacts across two connections: no lost section', async () => {
-      const sections = ['favorites', 'fridge', 'pantry', 'weeklyPlan'];
+      const sections = ['favorites', 'stock', 'weeklyPlan', 'groceryLists'];
       const pushes = sections.map((section, i) =>
         (i % 2 === 0 ? ctx.storeA : ctx.storeB).transact('kitchen', 'u1', (current) => {
           const s = (current?.sections as Record<string, unknown> | undefined) ?? {};
