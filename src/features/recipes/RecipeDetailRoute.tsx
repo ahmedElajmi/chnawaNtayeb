@@ -16,7 +16,7 @@ export function RecipeDetailRoute({ slug }: { slug: string }) {
   const navigate = useNavigate();
   const location = useLocation();
   const { catalog, ingredients, remoteChecked } = useCatalog();
-  const { fridge, pantry, favorites, groceryLists, kitchen } = useKitchen();
+  const { presence, favorites, groceryLists, kitchen } = useKitchen();
   const { config } = useMatchingSettings();
   const { getRecipeName } = useLanguage();
   const recipe = catalog.findPublishedBySlug(slug);
@@ -44,8 +44,7 @@ export function RecipeDetailRoute({ slug }: { slug: string }) {
       isFavorite={favorites.includes(recipe.id)}
       onToggleFavorite={(id) => kitchen.toggleFavorite(id)}
       allIngredients={ingredients}
-      selectedFridgeIds={fridge}
-      pantryIds={pantry}
+      selectedFridgeIds={presence}
       // Items carry ingredient_id and category so the grocery list merges them by ingredient
       // and shows them in their aisle; `category` rides along for the aisle grouping.
       // A new list is created (and made active) first, then the items go into it.

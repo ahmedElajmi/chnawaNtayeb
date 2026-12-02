@@ -515,7 +515,6 @@ export function RecipeEditorModal({
           onToggleFavorite={() => {}}
           allIngredients={ingredients}
           selectedFridgeIds={[]}
-          pantryIds={[]}
           onAddMissingToGrocery={() => {}}
         />
       )}

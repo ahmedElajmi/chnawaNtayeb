@@ -22,7 +22,7 @@ export function FridgePage() {
   const navigate = useNavigate();
   const suggestionsHref = useRecipesHref(PATHS.suggestions);
   const { recipes, ingredients } = useCatalog();
-  const { fridge, pantry, groceryLists, kitchen } = useKitchen();
+  const { presence, groceryLists, kitchen } = useKitchen();
   const [pendingAdd, setPendingAdd] = useState<PendingAdd | null>(null);
   // A refused stock write (local guards): the state was not touched, the reason is shown
   // until the user dismisses the notice. 'enriched-entry' and 'entries-cap' are the two
@@ -30,12 +30,7 @@ export function FridgePage() {
   const [refusal, setRefusal] = useState<'entries-cap' | 'enriched-entry' | null>(null);
 
   const toggleIngredient = (id: string) => {
-    const outcome = kitchen.toggleFridgeItem(id);
-    if (!outcome.ok) setRefusal(outcome.reason);
-  };
-
-  const togglePantry = (id: string) => {
-    const outcome = kitchen.togglePantryItem(id);
+    const outcome = kitchen.toggleStockItem(id);
     if (!outcome.ok) setRefusal(outcome.reason);
   };
   // Ingredients used by at least one published recipe, directly or as a substitute
@@ -114,12 +109,10 @@ export function FridgePage() {
 
       <FridgeSelector
         allIngredients={ingredients}
-        selectedIds={fridge}
-        pantryIds={pantry}
-        onTogglePantry={togglePantry}
+        selectedIds={presence}
         usedIngredientIds={usedIngredientIds}
         onToggleIngredient={toggleIngredient}
-        onClearAll={() => kitchen.clearFridge()}
+        onClearAll={() => kitchen.clearStock()}
         onSearchRecipes={() => navigate(suggestionsHref())}
         onAddToGrocery={handleAddToGrocery}
       />

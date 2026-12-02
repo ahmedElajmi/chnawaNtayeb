@@ -16,14 +16,14 @@ import {
 /**
  * Behaviour every KitchenRepository adapter must have, whatever the storage. A new adapter
  * runs this suite in its own test file:
- *   describeKitchenRepository('my adapter', () => createMyAdapter());
+ * describeKitchenRepository('my adapter', () => createMyAdapter());
  *
  * The factory must hand back a FRESH state every call (an empty stock, no leftovers from
  * the previous test): the contract is written instance-scoped, persistence across
  * instances belongs to each adapter's own tests.
  *
  * The stock rules asserted here mirror the core contract (src/core/kitchen/entries):
- * deterministic presence entries, one active entry per (location, ingredient), caps
+ * deterministic presence entries (one active entry per ingredient, no location), caps
  * checked before anything is written, enriched entries never destroyed by the toggle
  * pipeline, deletions travelling as tombstones, malformed external data never stored.
  */
@@ -40,10 +40,9 @@ export function describeKitchenRepository(name: string, create: () => KitchenRep
       device,
     });
 
-    const bareEntry = (location: 'fridge' | 'pantry', ingredientId: string, physical: number): StockEntry => ({
-      id: presenceEntryId(location, ingredientId),
+    const bareEntry = (ingredientId: string, physical: number): StockEntry => ({
+      id: presenceEntryId(ingredientId),
       ingredient_id: ingredientId,
-      location,
       origin: 'manual',
       added_at: new Date(physical).toISOString(),
     });
@@ -51,9 +50,8 @@ export function describeKitchenRepository(name: string, create: () => KitchenRep
     const sectionOf = (...entries: [string, StockSection[string]][]): StockSection =>
       Object.fromEntries(entries) as StockSection;
 
-    it('starts empty (no stock, no lists, one grocery list)', () => {
-      expect(repo.loadFridge()).toEqual([]);
-      expect(repo.loadPantry()).toEqual([]);
+    it('starts empty (no stock, no presence list, one grocery list)', () => {
+      expect(repo.loadPresence()).toEqual([]);
       expect(repo.loadFavorites()).toEqual([]);
       expect(Object.keys(repo.loadStock())).toEqual([]);
       expect(repo.loadWeeklyPlan()).toEqual(expect.any(Array));
@@ -61,35 +59,32 @@ export function describeKitchenRepository(name: string, create: () => KitchenRep
       expect(grocery.lists.length).toBeGreaterThanOrEqual(1);
     });
 
-    it('saves and re-reads the fridge and the pantry lists', () => {
-      expect(repo.saveFridge(['ing1', 'ing2'])).toEqual({ ok: true });
-      expect(repo.savePantry(['ing3'])).toEqual({ ok: true });
-      expect(repo.loadFridge()).toEqual(['ing1', 'ing2']);
-      expect(repo.loadPantry()).toEqual(['ing3']);
+    it('saves and re-reads the presence list', () => {
+      expect(repo.savePresence(['ing1', 'ing2'])).toEqual({ ok: true });
+      expect(repo.loadPresence()).toEqual(['ing1', 'ing2']);
       // Removing an ingredient: the list reflects it, the stock keeps a tombstone
-      expect(repo.saveFridge(['ing1'])).toEqual({ ok: true });
-      expect(repo.loadFridge()).toEqual(['ing1']);
-      const tombstoned = repo.loadStock()[presenceEntryId('fridge', 'ing2')];
+      expect(repo.savePresence(['ing1'])).toEqual({ ok: true });
+      expect(repo.loadPresence()).toEqual(['ing1']);
+      const tombstoned = repo.loadStock()[presenceEntryId('ing2')];
       expect(tombstoned?.state).toBe('tombstoned');
     });
 
-    it('stores one deterministic bare presence entry per (location, ingredient)', () => {
-      repo.saveFridge(['ing1']);
-      const envelope = repo.loadStock()[presenceEntryId('fridge', 'ing1')];
+    it('stores one deterministic bare presence entry per ingredient', () => {
+      repo.savePresence(['ing1']);
+      const envelope = repo.loadStock()[presenceEntryId('ing1')];
       expect(envelope?.state).toBe('active');
       if (envelope?.state !== 'active') return;
       expect(envelope.entry.ingredient_id).toBe('ing1');
-      expect(envelope.entry.location).toBe('fridge');
       expect(envelope.entry.origin).toBe('manual');
       expect(envelope.entry.quantity).toBeUndefined(); // presence first, nothing invented
     });
 
     it('re-adds a removed ingredient as a fresh bare active entry', () => {
-      repo.saveFridge(['ing1']);
-      repo.saveFridge([]);
-      expect(repo.loadFridge()).toEqual([]);
-      expect(repo.saveFridge(['ing1'])).toEqual({ ok: true });
-      const envelope = repo.loadStock()[presenceEntryId('fridge', 'ing1')];
+      repo.savePresence(['ing1']);
+      repo.savePresence([]);
+      expect(repo.loadPresence()).toEqual([]);
+      expect(repo.savePresence(['ing1'])).toEqual({ ok: true });
+      const envelope = repo.loadStock()[presenceEntryId('ing1')];
       expect(envelope?.state).toBe('active');
       if (envelope?.state !== 'active') return;
       expect(envelope.entry.quantity).toBeUndefined();
@@ -97,13 +92,13 @@ export function describeKitchenRepository(name: string, create: () => KitchenRep
     });
 
     it('preserves every kept property of an enriched entry on a presence add', () => {
-      const key = presenceEntryId('pantry', 'ing9');
+      const key = presenceEntryId('ing9');
       repo.saveStock(
         sectionOf([
           key,
           activeEnvelope(
             {
-              ...bareEntry('pantry', 'ing9', 5_000),
+              ...bareEntry('ing9', 5_000),
               quantity: 2,
               unit: 'kg',
               note: 'paquet entamé',
@@ -112,7 +107,7 @@ export function describeKitchenRepository(name: string, create: () => KitchenRep
           ),
         ])
       );
-      expect(repo.savePantry(['ing3', 'ing9'])).toEqual({ ok: true });
+      expect(repo.savePresence(['ing3', 'ing9'])).toEqual({ ok: true });
       const envelope = repo.loadStock()[key];
       expect(envelope?.state).toBe('active');
       if (envelope?.state !== 'active') return;
@@ -121,129 +116,98 @@ export function describeKitchenRepository(name: string, create: () => KitchenRep
       expect(envelope.entry.note).toBe('paquet entamé');
       // The derived list follows the stock's insertion order (the enriched entry was
       // seeded first, the bare add is appended), never the argument order
-      expect(repo.loadPantry()).toEqual(['ing9', 'ing3']);
+      expect(repo.loadPresence()).toEqual(['ing9', 'ing3']);
     });
 
     it('refuses the removal of an enriched entry and writes nothing', () => {
-      const key = presenceEntryId('pantry', 'ing9');
-      const enriched = activeEnvelope(
-        { ...bareEntry('pantry', 'ing9', 5_000), quantity: 2, unit: 'kg' },
-        version(5_000)
-      );
+      const key = presenceEntryId('ing9');
+      const enriched = activeEnvelope({ ...bareEntry('ing9', 5_000), quantity: 2, unit: 'kg' }, version(5_000));
       repo.saveStock(sectionOf([key, enriched]));
-      expect(repo.loadPantry()).toEqual(['ing9']);
-      const outcome = repo.savePantry([]);
+      expect(repo.loadPresence()).toEqual(['ing9']);
+      const outcome = repo.savePresence([]);
       expect(outcome).toEqual({ ok: false, reason: 'enriched-entry' });
       // The state is exactly as it was: the list still shows the ingredient, the entry
       // keeps its data, no tombstone was written.
-      expect(repo.loadPantry()).toEqual(['ing9']);
+      expect(repo.loadPresence()).toEqual(['ing9']);
       expect(repo.loadStock()[key]).toEqual(enriched);
     });
 
-    it('refuses an addition beyond the entry cap of the location and writes nothing', () => {
+    it('refuses an addition beyond the global entry cap and writes nothing', () => {
       const stock: StockSection = {};
       const ids: string[] = [];
       for (let i = 0; i < STOCK_LIMITS.entries; i++) {
         const id = `ing${i}`;
         ids.push(id);
-        stock[presenceEntryId('fridge', id)] = activeEnvelope(bareEntry('fridge', id, i + 1), version(i + 1));
+        stock[presenceEntryId(id)] = activeEnvelope(bareEntry(id, i + 1), version(i + 1));
       }
       repo.saveStock(stock);
-      expect(repo.loadFridge()).toHaveLength(STOCK_LIMITS.entries);
+      expect(repo.loadPresence()).toHaveLength(STOCK_LIMITS.entries);
       const before = repo.loadStock();
-      expect(repo.saveFridge([...ids, 'extra'])).toEqual({ ok: false, reason: 'entries-cap' });
-      expect(repo.loadFridge()).toHaveLength(STOCK_LIMITS.entries);
+      expect(repo.savePresence([...ids, 'extra'])).toEqual({ ok: false, reason: 'entries-cap' });
+      expect(repo.loadPresence()).toHaveLength(STOCK_LIMITS.entries);
       expect(repo.loadStock()).toEqual(before);
       // A removal always stays possible: an over-cap stock stays reducible
-      expect(repo.saveFridge(ids.slice(1))).toEqual({ ok: true });
-      expect(repo.loadFridge()).toHaveLength(STOCK_LIMITS.entries - 1);
+      expect(repo.savePresence(ids.slice(1))).toEqual({ ok: true });
+      expect(repo.loadPresence()).toHaveLength(STOCK_LIMITS.entries - 1);
     });
 
-    it('clears one location only', () => {
-      repo.saveFridge(['ing1']);
-      repo.savePantry(['ing3']);
-      repo.clearStockLocation('fridge');
-      expect(repo.loadFridge()).toEqual([]);
-      expect(repo.loadPantry()).toEqual(['ing3']);
-      expect(stockDerivedPresence(repo.loadStock(), 'pantry')).toEqual(['ing3']);
+    it('clears the whole stock', () => {
+      repo.savePresence(['ing1', 'ing3']);
+      repo.clearStock();
+      expect(repo.loadPresence()).toEqual([]);
+      expect(stockDerivedPresence(repo.loadStock())).toEqual([]);
     });
 
     it('merges a remote stock: the newer version wins, deletions travel', () => {
-      const key = presenceEntryId('fridge', 'ing1');
-      repo.saveStock(sectionOf([key, activeEnvelope(bareEntry('fridge', 'ing1', 1_000), version(1_000))]));
+      const key = presenceEntryId('ing1');
+      repo.saveStock(sectionOf([key, activeEnvelope(bareEntry('ing1', 1_000), version(1_000))]));
       // A newer remote write replaces the local envelope entirely (whole writes, no fusion)
       repo.mergeStock(
-        sectionOf([
-          key,
-          activeEnvelope({ ...bareEntry('fridge', 'ing1', 2_000), quantity: 3, unit: 'kg' }, version(2_000)),
-        ])
+        sectionOf([key, activeEnvelope({ ...bareEntry('ing1', 2_000), quantity: 3, unit: 'kg' }, version(2_000))])
       );
       const envelope = repo.loadStock()[key];
       expect(envelope?.state).toBe('active');
       if (envelope?.state !== 'active') return;
       expect(envelope.entry.quantity).toBe(3);
       // An older remote write loses: the newer envelope is still the one stored
-      repo.mergeStock(sectionOf([key, activeEnvelope(bareEntry('fridge', 'ing1', 500), version(500))]));
+      repo.mergeStock(sectionOf([key, activeEnvelope(bareEntry('ing1', 500), version(500))]));
       expect(repo.loadStock()[key]).toEqual(envelope);
       // A second ingredient arrives through a merge too (saveStock REPLACES the whole
       // section: it is the backup-restore path, not an incremental add)
-      const other = presenceEntryId('fridge', 'ing2');
-      repo.mergeStock(sectionOf([other, activeEnvelope(bareEntry('fridge', 'ing2', 3_000), version(3_000))]));
-      expect(repo.loadFridge()).toEqual(['ing1', 'ing2']);
+      const other = presenceEntryId('ing2');
+      repo.mergeStock(sectionOf([other, activeEnvelope(bareEntry('ing2', 3_000), version(3_000))]));
+      expect(repo.loadPresence()).toEqual(['ing1', 'ing2']);
       // A remote deletion propagates through its tombstone
-      repo.mergeStock(
-        sectionOf([
-          other,
-          tombstoneEnvelope({ id: other, ingredient_id: 'ing2', location: 'fridge' }, version(4_000)),
-        ])
-      );
-      expect(repo.loadFridge()).toEqual(['ing1']);
+      repo.mergeStock(sectionOf([other, tombstoneEnvelope({ id: other, ingredient_id: 'ing2' }, version(4_000))]));
+      expect(repo.loadPresence()).toEqual(['ing1']);
     });
 
-    it('never lets a legacy bare candidate impoverish a stored enriched entry', () => {
-      const key = presenceEntryId('pantry', 'ing9');
-      const enriched = activeEnvelope(
-        { ...bareEntry('pantry', 'ing9', 9_000), quantity: 4, unit: 'l' },
-        version(9_000)
-      );
-      repo.saveStock(sectionOf([key, enriched]));
-      // A legacy element set re-adding the same ingredient (older version) must not
-      // replace the business data with a bare presence entry
-      repo.mergeElementSet('pantry', { added: { ing9: version(1_000) }, removed: {} });
-      const envelope = repo.loadStock()[key];
-      expect(envelope?.state).toBe('active');
-      if (envelope?.state !== 'active') return;
-      expect(envelope.entry.quantity).toBe(4);
-      expect(repo.loadPantry()).toEqual(['ing9']);
-    });
-
-    it('propagates a remote element-set deletion to the stock and the list', () => {
-      repo.saveFridge(['ing1']);
+    it('propagates a remote element-set deletion to the favorites list', () => {
+      repo.saveFavorites(['r1']);
       // The remote tombstone must be NEWER than the local entry (issued by the device clock)
-      repo.mergeElementSet('fridge', {
+      repo.mergeElementSet('favorites', {
         added: {},
-        removed: { ing1: version(1_800_000_000_000, 'remote') },
+        removed: { r1: version(1_800_000_000_000, 'remote') },
       });
-      expect(repo.loadFridge()).toEqual([]);
-      expect(repo.loadStock()[presenceEntryId('fridge', 'ing1')]?.state).toBe('tombstoned');
+      expect(repo.loadFavorites()).toEqual([]);
     });
 
     it('ignores malformed external data without storing anything', () => {
-      repo.saveFridge(['ing1']);
+      repo.savePresence(['ing1']);
       const before = repo.loadStock();
       repo.mergeStock({ garbage: true } as never);
-      repo.mergeElementSet('fridge', 'not-a-set' as never);
+      repo.mergeElementSet('favorites', 'not-a-set' as never);
       expect(repo.loadStock()).toEqual(before);
-      expect(repo.loadFridge()).toEqual(['ing1']);
+      expect(repo.loadPresence()).toEqual(['ing1']);
     });
 
     it('restores a whole stock through saveStock, every kept property included', () => {
-      const keyA = presenceEntryId('fridge', 'ing1');
-      const keyB = presenceEntryId('pantry', 'ing2');
+      const keyA = presenceEntryId('ing1');
+      const keyB = presenceEntryId('ing2');
       const restored: StockSection = {
-        [keyA]: activeEnvelope({ ...bareEntry('fridge', 'ing1', 1_000), note: 'x' }, version(1_000)),
+        [keyA]: activeEnvelope({ ...bareEntry('ing1', 1_000), note: 'x' }, version(1_000)),
         [keyB]: activeEnvelope(
-          { ...bareEntry('pantry', 'ing2', 2_000), permanent: true, exhausted_at: '2026-11-20' },
+          { ...bareEntry('ing2', 2_000), permanent: true, exhausted_at: '2026-11-20' },
           version(2_000)
         ),
       };
@@ -259,19 +223,18 @@ export function describeKitchenRepository(name: string, create: () => KitchenRep
     });
 
     it('refuses a malformed saveStock and keeps the stored stock', () => {
-      repo.saveFridge(['ing1']);
+      repo.savePresence(['ing1']);
       const before = repo.loadStock();
       repo.saveStock('not-a-section' as never);
       expect(repo.loadStock()).toEqual(before);
     });
 
     it('resets the whole kitchen state', () => {
-      repo.saveFridge(['ing1']);
+      repo.savePresence(['ing1']);
       repo.saveFavorites(['r1']);
       repo.saveWeeklyPlan([]);
       repo.resetLocal();
-      expect(repo.loadFridge()).toEqual([]);
-      expect(repo.loadPantry()).toEqual([]);
+      expect(repo.loadPresence()).toEqual([]);
       expect(Object.keys(repo.loadStock())).toEqual([]);
       expect(repo.loadFavorites()).toEqual([]);
       expect(repo.loadWeeklyPlan()).toEqual([]);

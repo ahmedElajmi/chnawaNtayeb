@@ -284,7 +284,6 @@ function ReviewPage<K extends ReviewKind>({ view }: { view: KindView<K> }) {
           onToggleFavorite={() => {}}
           allIngredients={ingredients}
           selectedFridgeIds={[]}
-          pantryIds={[]}
           onAddMissingToGrocery={() => {}}
         />
       )}

@@ -12,7 +12,7 @@ function comparatorFor(criterion: RankingCriterion, boost: BoostLookup): Compara
     case 'boost':
       return (a, b) => boost(b.recipe.id) - boost(a.recipe.id);
     case 'fridgeUsed':
-      return (a, b) => b.fridge_used - a.fridge_used;
+      return (a, b) => b.present_used - a.present_used;
     case 'score':
       return (a, b) => b.score - a.score;
     case 'toBuy':

@@ -122,14 +122,13 @@ describe('createBackup', () => {
   });
 
   it('keeps the full stock envelopes through an export / import round trip (lot F1 § 13-B)', () => {
-    const key = presenceEntryId('fridge', 'tomate');
-    const tombKey = presenceEntryId('pantry', 'sel');
+    const key = presenceEntryId('tomate');
+    const tombKey = presenceEntryId('sel');
     const stock = {
       [key]: activeEnvelope(
         {
           id: key,
           ingredient_id: 'tomate',
-          location: 'fridge',
           origin: 'manual' as const,
           added_at: '2026-01-01T10:00:00Z',
           quantity: 2,
@@ -139,7 +138,7 @@ describe('createBackup', () => {
         { physical: 500, counter: 0, device: 'devA' }
       ),
       [tombKey]: tombstoneEnvelope(
-        { id: tombKey, ingredient_id: 'sel', location: 'pantry' },
+        { id: tombKey, ingredient_id: 'sel' },
         { physical: 600, counter: 0, device: 'devB' }
       ),
     };
@@ -175,7 +174,6 @@ describe('backup restore integrity (lot F1 A4 — chef decision AR-1, option α)
         entry: {
           id: `st_fridge_i${i}`,
           ingredient_id: `i${i}`,
-          location: 'fridge',
           origin: 'manual',
           added_at: '2026-01-01T10:00:00Z',
           quantity: 1,

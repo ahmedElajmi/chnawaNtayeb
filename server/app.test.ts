@@ -12,9 +12,7 @@ import { resetWatermarks } from './storage/watermark';
 import {
   activeEnvelope,
   presenceEntryId,
-  projectStockToLegacy,
   tombstoneEnvelope,
-  type ElementSet,
   type ElementVersion,
   type StockEntry,
   type StockSection,
@@ -149,14 +147,13 @@ const A1_INGREDIENT = (i: number): string => (i < 8 ? `perm${i}` : `ing${String(
 let a1Now = 0;
 const a1Version = (age: number, counter = 0): ElementVersion => ({ physical: a1Now - age, counter, device: 'a1' });
 
-function a1ActiveStock(location: 'fridge' | 'pantry', count: number, firstIngredient: number): StockSection {
+function a1ActiveStock(count: number, firstIngredient: number): StockSection {
   const section: StockSection = {};
   for (let i = 0; i < count; i++) {
     const ingredientId = A1_INGREDIENT(firstIngredient + i);
     const entry: StockEntry = {
-      id: presenceEntryId(location, ingredientId),
+      id: presenceEntryId(ingredientId),
       ingredient_id: ingredientId,
-      location,
       origin: 'manual',
       added_at: new Date(a1Now - i * 1_000).toISOString(),
       quantity: 2_000 - i,
@@ -168,24 +165,14 @@ function a1ActiveStock(location: 'fridge' | 'pantry', count: number, firstIngred
   return section;
 }
 
-function a1Tombstones(location: 'fridge' | 'pantry', count: number, firstIngredient: number): StockSection {
+function a1Tombstones(count: number, firstIngredient: number): StockSection {
   const section: StockSection = {};
   for (let i = 0; i < count; i++) {
     const ingredientId = A1_INGREDIENT(firstIngredient + i);
-    const stub = { id: presenceEntryId(location, ingredientId), ingredient_id: ingredientId, location };
+    const stub = { id: presenceEntryId(ingredientId), ingredient_id: ingredientId };
     section[stub.id] = tombstoneEnvelope(stub, a1Version(i * 1_000));
   }
   return section;
-}
-
-function a1ElementSet(prefix: string, added: number, removed: number): ElementSet {
-  const addedMap: Record<string, ElementVersion> = {};
-  for (let i = 0; i < added; i++) addedMap[`${prefix}${String(i).padStart(4, '0')}`] = a1Version(i * 1_000);
-  const removedMap: Record<string, ElementVersion> = {};
-  for (let i = 0; i < removed; i++) {
-    removedMap[`${prefix}${String(added + i).padStart(4, '0')}`] = a1Version(i * 1_000);
-  }
-  return { added: addedMap, removed: removedMap };
 }
 
 function a1GroceryItem(i: number): Record<string, unknown> {
@@ -227,7 +214,6 @@ function a1Preferences(): unknown {
     default_servings: 4,
     mode: 'system',
     themeId: '',
-    pantryStaples: Array.from({ length: A1_INGREDIENT_COUNT }, (_, i) => A1_INGREDIENT(i)),
     dietary_filter: 'all',
   };
 }
@@ -236,19 +222,14 @@ interface A1Sections {
   [name: string]: { value: unknown; updated_at: number };
 }
 
-/** C1 (the measure's realistic worst case): every section at the contract caps, the legacy
- *  cards being the server-side projection of the capped stock — byte-reproducible
- *  (2 435 950 bytes in the measure of 2026-11-20). */
+/** C1 (the measure's realistic worst case): every section at the contract caps — the
+ * unified stock holds 600 active entries (the global cap) plus 2 000 tombstones. */
 function a1C1Sections(): A1Sections {
   const stock: StockSection = {
-    ...a1ActiveStock('fridge', 300, 0),
-    ...a1ActiveStock('pantry', 300, 300),
-    ...a1Tombstones('fridge', 2_000, 600),
+    ...a1ActiveStock(600, 0),
+    ...a1Tombstones(2_000, 600),
   };
   return {
-    favorites: { value: a1ElementSet('rec', 300, 2_000), updated_at: a1Now - 10_000 },
-    fridge: { value: projectStockToLegacy(stock, 'fridge'), updated_at: a1Now - 9_000 },
-    pantry: { value: projectStockToLegacy(stock, 'pantry'), updated_at: a1Now - 8_000 },
     weeklyPlan: { value: a1WeeklyPlan(), updated_at: a1Now - 7_000 },
     groceryList: { value: Array.from({ length: 500 }, (_, i) => a1GroceryItem(i)), updated_at: a1Now - 6_500 },
     groceryLists: { value: a1GroceryLists(), updated_at: a1Now - 6_000 },
@@ -364,12 +345,14 @@ describe('the dedicated /api/kitchen transport limit (lot F1 A1)', () => {
     return Object.keys((data.doc?.sections.stock?.value ?? {}) as Record<string, unknown>);
   };
 
-  it('test 1 (mandatory) — a full-caps C1 payload (~2.4 MiB) is accepted and stored whole', async () => {
+  it('test 1 (mandatory) — a full-caps C1 payload (~2 MiB) is accepted and stored whole', async () => {
     const { base, close } = await a1Boot();
     const token = await a1Register(base);
     const sections = a1C1Sections();
     const bytes = a1Bytes(sections);
-    expect(bytes).toBeGreaterThanOrEqual(2_400_000); // the measured legitimate worst case
+    // The unified model removed the legacy projections: the legitimate worst case is the
+    // capped stock itself (600 active + 2 000 tombstones), about 2 MiB serialized
+    expect(bytes).toBeGreaterThanOrEqual(1_900_000);
     const res = await a1Put(base, token, a1Payload(sections));
     expect(res.status).toBe(200);
     expect(await a1StockKeys(base, token)).toHaveLength(2_600); // 600 active + 2 000 tombstones
@@ -386,7 +369,7 @@ describe('the dedicated /api/kitchen transport limit (lot F1 A1)', () => {
   it('test 2 — a legal push over the old limit (B1c: 2 000 tombstones, ~498 KiB) is accepted', async () => {
     const { base, close } = await a1Boot();
     const token = await a1Register(base);
-    const sections: A1Sections = { stock: { value: a1Tombstones('fridge', 2_000, 600), updated_at: a1Now } };
+    const sections: A1Sections = { stock: { value: a1Tombstones(2_000, 600), updated_at: a1Now } };
     const bytes = a1Bytes(sections);
     expect(bytes).toBeGreaterThan(100 * 1024); // the old limit would have refused it
     expect(bytes).toBeLessThan(A1_LIMIT_BYTES);
@@ -449,18 +432,12 @@ describe('the dedicated /api/kitchen transport limit (lot F1 A1)', () => {
     // (300 stored, then 300 different = 600 merged → refused without any write)
     const tokenCaps = await a1Register(base);
     expect(
-      (
-        await a1Put(
-          base,
-          tokenCaps,
-          a1Payload({ stock: { value: a1ActiveStock('fridge', 300, 0), updated_at: a1Now } })
-        )
-      ).status
+      (await a1Put(base, tokenCaps, a1Payload({ stock: { value: a1ActiveStock(600, 0), updated_at: a1Now } }))).status
     ).toBe(200);
     const caps = await a1Put(
       base,
       tokenCaps,
-      a1Payload({ stock: { value: a1ActiveStock('fridge', 300, 300), updated_at: a1Now } })
+      a1Payload({ stock: { value: a1ActiveStock(1, 600), updated_at: a1Now } })
     );
     expect(caps.status).toBe(400);
     expect(((await caps.json()) as { reason?: string }).reason).toBe('stock-caps');
@@ -476,16 +453,11 @@ describe('the dedicated /api/kitchen transport limit (lot F1 A1)', () => {
   it('test 7 — the business caps (B1a–B1d) still refuse with 400, never a 413 nor an acceptation', async () => {
     const { base, close } = await a1Boot();
     const token = await a1Register(base);
-    // B1a/B1b (active entries per location): 300 stored, then 300 different = 600 merged
+    // B1a/B1b (active entries of the whole stock): 600 stored, then one more = 601 merged
     expect(
-      (await a1Put(base, token, a1Payload({ stock: { value: a1ActiveStock('fridge', 300, 0), updated_at: a1Now } })))
-        .status
+      (await a1Put(base, token, a1Payload({ stock: { value: a1ActiveStock(600, 0), updated_at: a1Now } }))).status
     ).toBe(200);
-    const refused = await a1Put(
-      base,
-      token,
-      a1Payload({ stock: { value: a1ActiveStock('fridge', 300, 300), updated_at: a1Now } })
-    );
+    const refused = await a1Put(base, token, a1Payload({ stock: { value: a1ActiveStock(1, 600), updated_at: a1Now } }));
     expect(refused.status).toBe(400);
     expect(((await refused.json()) as { reason?: string }).reason).toBe('stock-caps');
     // B1d (tombstones): 2 001 tombstones in one push are refused by the push-level
@@ -494,11 +466,11 @@ describe('the dedicated /api/kitchen transport limit (lot F1 A1)', () => {
     const tooMany = await a1Put(
       base,
       token,
-      a1Payload({ stock: { value: a1Tombstones('fridge', 2_001, 600), updated_at: a1Now + 1 } })
+      a1Payload({ stock: { value: a1Tombstones(2_001, 600), updated_at: a1Now + 1 } })
     );
     expect(tooMany.status).toBe(400);
     expect(await tooMany.text()).not.toBe('');
-    expect(await a1StockKeys(base, token)).toHaveLength(300); // the first push is intact
+    expect(await a1StockKeys(base, token)).toHaveLength(600); // the first push is intact
     await close();
   }, 60_000);
 

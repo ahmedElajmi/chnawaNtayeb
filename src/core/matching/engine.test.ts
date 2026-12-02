@@ -1,15 +1,18 @@
 import { describe, it, expect } from 'vitest';
-import { matchRecipes, analyzeRecipe, browseRecipes, fridgeSuggestions } from './engine';
+import { matchRecipes, analyzeRecipe, browseRecipes, stockSuggestions } from './engine';
 import { findByName, normalizeText } from '../shared/text';
 import { inferRole } from '../catalog/roles';
 import { initialRecipes } from '../catalog/seed/initialRecipes';
 import { initialIngredients } from '../catalog/seed/initialIngredients';
-import { DEFAULT_PANTRY_STAPLES } from '../preferences/defaults';
 import type { MatchingResult } from './types';
 import { seedUnitLookup } from '../units';
 import type { EngineStockEntry, EngineUnitDoc } from './quantitative';
 
-const ctx = { pantryIds: DEFAULT_PANTRY_STAPLES, catalog: initialIngredients };
+// Unified stock model: the former default pantry staples are part of the stock the
+// caller passes; every list below includes them (same expected verdicts as before).
+const STAPLES = ['ing_sel_poivre', 'ing_huile_olive', 'ing_tabel_karwiya', 'ing_harissa', 'ing_ail'];
+const ctx = { catalog: initialIngredients };
+const withStock = (fridge: string[]): string[] => [...STAPLES, ...fridge];
 const ojja = initialRecipes.find((r) => r.id === 'rec_ojja_merguez')!;
 
 const tierOf = (res: ReturnType<typeof matchRecipes>, id: string): MatchingResult['tier'] | 'absent' => {
@@ -36,7 +39,12 @@ describe('matchRecipes – tiers', () => {
   });
 
   it('eggs + merguez + tomatoes + peppers (with the default pantry) → ojja merguez is ready', () => {
-    const res = matchRecipes(initialRecipes, ['ing_oeuf', 'ing_merguez', 'ing_tomate', 'ing_piment'], undefined, ctx);
+    const res = matchRecipes(
+      initialRecipes,
+      withStock(['ing_oeuf', 'ing_merguez', 'ing_tomate', 'ing_piment']),
+      undefined,
+      ctx
+    );
     // tomate concentrée is substituted by fresh tomatoes
     expect(tierOf(res, 'rec_ojja_merguez')).toBe('ready');
     const result = res.ready.find((r) => r.recipe.id === 'rec_ojja_merguez')!;
@@ -44,7 +52,7 @@ describe('matchRecipes – tiers', () => {
   });
 
   it('a missing key ingredient is "almost" only when it is the single purchase', () => {
-    const fridge = ['ing_oeuf', 'ing_tomate', 'ing_piment']; // no merguez
+    const fridge = withStock(['ing_oeuf', 'ing_tomate', 'ing_piment']); // no merguez
     const res = matchRecipes(initialRecipes, fridge, undefined, ctx);
     for (const r of res.almost) if (r.missing_key.length > 0) expect(r.missing_ingredients).toHaveLength(1);
     // Only the merguez is missing: one purchase away
@@ -53,8 +61,9 @@ describe('matchRecipes – tiers', () => {
   });
 
   it('missing salt or spices does not prevent a recipe from being ready', () => {
+    // No stock at all (the staples included): the ojja stays "ready" for its key/secondary
+    // coverage, its staples are merely missing (score penalty, never a tier blocker).
     const a = analyzeRecipe(ojja, ['ing_oeuf', 'ing_merguez', 'ing_tomate', 'ing_tomate_concentree', 'ing_piment'], {
-      pantryIds: [],
       catalog: initialIngredients,
     });
     expect(a.missingKey).toEqual([]);
@@ -63,16 +72,16 @@ describe('matchRecipes – tiers', () => {
   });
 
   it('student fridge (eggs, tuna, pasta) only returns related recipes', () => {
-    const res = matchRecipes(initialRecipes, ['ing_oeuf', 'ing_thon_boite', 'ing_pates'], undefined, ctx);
+    const res = matchRecipes(initialRecipes, withStock(['ing_oeuf', 'ing_thon_boite', 'ing_pates']), undefined, ctx);
     const all = [...res.ready, ...res.almost, ...res.ideas];
     expect(all.length).toBeGreaterThan(0);
     // Couscous with lamb has no key ingredient in this fridge
     expect(tierOf(res, 'rec_couscous_allouch')).toBe('absent');
-    for (const r of all) expect(r.fridge_used).toBeGreaterThan(0);
+    for (const r of all) expect(r.present_used).toBeGreaterThan(0);
   });
 
   it('a substitute makes the key ingredient available (chorba frik with lamb instead of chicken)', () => {
-    const res = matchRecipes(initialRecipes, ['ing_frik', 'ing_agneau'], undefined, ctx);
+    const res = matchRecipes(initialRecipes, withStock(['ing_frik', 'ing_agneau']), undefined, ctx);
     const chorba = [...res.ready, ...res.almost, ...res.ideas].find((r) => r.recipe.id === 'rec_chorba_frik')!;
     expect(chorba).toBeDefined();
     expect(chorba.missing_key).toEqual([]);
@@ -87,7 +96,7 @@ describe('matchRecipes – tiers', () => {
   });
 
   it('a name search still finds a recipe unrelated to the fridge', () => {
-    const res = matchRecipes(initialRecipes, ['ing_concombre'], { searchQuery: 'couscous' }, ctx);
+    const res = matchRecipes(initialRecipes, withStock(['ing_concombre']), { searchQuery: 'couscous' }, ctx);
     expect(tierOf(res, 'rec_couscous_allouch')).toBe('ideas');
   });
 
@@ -103,7 +112,7 @@ describe('matchRecipes – tiers', () => {
       undefined,
       ctx
     );
-    const used = res.ready.map((r) => r.fridge_used);
+    const used = res.ready.map((r) => r.present_used);
     expect(used).toEqual([...used].sort((a, b) => b - a));
   });
 });
@@ -161,13 +170,18 @@ describe('browseRecipes – full catalog', () => {
   const published = initialRecipes.filter((r) => r.is_published);
 
   it('keeps every published recipe, even those unrelated to the fridge', () => {
-    const list = browseRecipes(initialRecipes, ['ing_oeuf', 'ing_merguez', 'ing_tomate', 'ing_piment'], undefined, ctx);
+    const list = browseRecipes(
+      initialRecipes,
+      withStock(['ing_oeuf', 'ing_merguez', 'ing_tomate', 'ing_piment']),
+      undefined,
+      ctx
+    );
     expect(list).toHaveLength(published.length);
     expect(new Set(list.map((r) => r.recipe.id)).size).toBe(published.length);
   });
 
   it('lists the fridge suggestions first, in the same order as matchRecipes', () => {
-    const fridge = ['ing_oeuf', 'ing_merguez', 'ing_tomate', 'ing_piment'];
+    const fridge = withStock(['ing_oeuf', 'ing_merguez', 'ing_tomate', 'ing_piment']);
     const res = matchRecipes(initialRecipes, fridge, undefined, ctx);
     const suggested = [...res.ready, ...res.almost, ...res.ideas].map((r) => r.recipe.id);
     const list = browseRecipes(initialRecipes, fridge, undefined, ctx);
@@ -233,17 +247,17 @@ describe('text search in the recipe lists', () => {
   });
 });
 
-describe('fridgeSuggestions', () => {
+describe('stockSuggestions', () => {
   it('has no suggestion with an empty fridge, though every recipe is an idea for matchRecipes', () => {
     expect(matchRecipes(initialRecipes, [], {}, ctx).ideas.length).toBeGreaterThan(0);
-    const res = fridgeSuggestions(initialRecipes, [], {}, ctx);
+    const res = stockSuggestions(initialRecipes, [], {}, ctx);
     expect(res.ready.length + res.almost.length + res.ideas.length).toBe(0);
     expect(res.totalMatches).toBe(0);
   });
 
   it('is the fridge matching once the fridge has something', () => {
     const fridge = ['ing_oeuf', 'ing_tomate'];
-    expect(fridgeSuggestions(initialRecipes, fridge, {}, ctx)).toEqual(matchRecipes(initialRecipes, fridge, {}, ctx));
+    expect(stockSuggestions(initialRecipes, fridge, {}, ctx)).toEqual(matchRecipes(initialRecipes, fridge, {}, ctx));
   });
 });
 

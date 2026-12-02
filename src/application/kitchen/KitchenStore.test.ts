@@ -7,8 +7,8 @@ import {
   parseStockSection,
   presenceEntryId,
   stockDerivedPresence,
+  tombstoneAllEntries,
   tombstoneEnvelope,
-  tombstoneStockLocation,
   type ElementVersion,
   type StockSection,
 } from '@/core/kitchen';
@@ -44,10 +44,8 @@ function makeStore(
   const saved: { lists: GroceryList[]; activeId: string }[] = [];
   const state = { lists: initial, activeId: activeId ?? initial[0]?.id ?? '' };
   const repo: KitchenRepository = {
-    loadFridge: () => [],
-    saveFridge: () => ({ ok: true }),
-    loadPantry: () => [],
-    savePantry: () => ({ ok: true }),
+    loadPresence: () => [],
+    savePresence: () => ({ ok: true }),
     loadFavorites: () => [],
     saveFavorites: () => undefined,
     loadWeeklyPlan: () => [],
@@ -62,7 +60,7 @@ function makeStore(
     loadStock: () => ({}),
     saveStock: () => undefined,
     mergeStock: () => undefined,
-    clearStockLocation: () => undefined,
+    clearStock: () => undefined,
     mergeElementSet: () => undefined,
     resetLocal: () => undefined,
   };
@@ -253,10 +251,8 @@ describe('KitchenStore: the stock of entries (lot F1)', () => {
   function makeStockStore(initial: StockSection = {}) {
     let stock: StockSection = initial;
     const repo: KitchenRepository = {
-      loadFridge: () => stockDerivedPresence(stock, 'fridge'),
-      saveFridge: () => ({ ok: true }), // the changes go through the stock in the tests below
-      loadPantry: () => stockDerivedPresence(stock, 'pantry'),
-      savePantry: () => ({ ok: true }),
+      loadPresence: () => stockDerivedPresence(stock),
+      savePresence: () => ({ ok: true }), // the changes go through the stock in the tests below
       loadFavorites: () => [],
       saveFavorites: () => undefined,
       loadWeeklyPlan: () => [],
@@ -273,8 +269,8 @@ describe('KitchenStore: the stock of entries (lot F1)', () => {
         const parsed = parseStockSection(remote);
         if (parsed) stock = mergeStockSections(stock, parsed);
       },
-      clearStockLocation: (location) => {
-        stock = tombstoneStockLocation(stock, location, { physical: 900, counter: 0, device: 'devA' });
+      clearStock: () => {
+        stock = tombstoneAllEntries(stock, { physical: 900, counter: 0, device: 'devA' });
       },
       resetLocal: () => undefined,
     };
@@ -282,17 +278,15 @@ describe('KitchenStore: the stock of entries (lot F1)', () => {
   }
 
   const version = (physical: number, device = 'remote'): ElementVersion => ({ physical, counter: 0, device });
-  const presence = (location: 'fridge' | 'pantry', ingredientId: string): string =>
-    presenceEntryId(location, ingredientId);
+  const presence = (ingredientId: string): string => presenceEntryId(ingredientId);
 
   it('stock() serves the stock of entries (backup export)', () => {
-    const key = presence('fridge', 'ing1');
+    const key = presence('ing1');
     const { store } = makeStockStore({
       [key]: activeEnvelope(
         {
           id: key,
           ingredient_id: 'ing1',
-          location: 'fridge',
           origin: 'manual',
           added_at: '2026-01-01T10:00:00Z',
           quantity: 2,
@@ -302,52 +296,51 @@ describe('KitchenStore: the stock of entries (lot F1)', () => {
       ),
     });
     expect(store.stock()[key].state).toBe('active');
-    expect(store.getState().fridge).toEqual(['ing1']);
+    expect(store.getState().presence).toEqual(['ing1']);
   });
 
   it('setStock (backup restore) re-derives the visible lists', () => {
     const { store } = makeStockStore();
-    const key = presence('pantry', 'ing2');
+    const key = presence('ing2');
     store.setStock({
       [key]: activeEnvelope(
-        { id: key, ingredient_id: 'ing2', location: 'pantry', origin: 'manual', added_at: '2026-01-01T10:00:00Z' },
+        { id: key, ingredient_id: 'ing2', origin: 'manual', added_at: '2026-01-01T10:00:00Z' },
         version(500)
       ),
     });
-    expect(store.getState().pantry).toEqual(['ing2']);
-    expect(store.getState().fridge).toEqual([]);
+    // One unified stock: the presence list is the single projection (no per-location lists)
+    expect(store.getState().presence).toEqual(['ing2']);
   });
 
   it('mergeStock (sync adoption) re-derives the visible lists', () => {
     const { store } = makeStockStore();
-    const key = presence('fridge', 'ing1');
+    const key = presence('ing1');
     store.mergeStock({
       [key]: activeEnvelope(
-        { id: key, ingredient_id: 'ing1', location: 'fridge', origin: 'manual', added_at: '2026-01-01T10:00:00Z' },
+        { id: key, ingredient_id: 'ing1', origin: 'manual', added_at: '2026-01-01T10:00:00Z' },
         version(500)
       ),
     });
-    expect(store.getState().fridge).toEqual(['ing1']);
+    expect(store.getState().presence).toEqual(['ing1']);
     // A newer remote tombstone removes it
     store.mergeStock({
-      [key]: tombstoneEnvelope({ id: key, ingredient_id: 'ing1', location: 'fridge' }, version(800)),
+      [key]: tombstoneEnvelope({ id: key, ingredient_id: 'ing1' }, version(800)),
     });
-    expect(store.getState().fridge).toEqual([]);
+    expect(store.getState().presence).toEqual([]);
   });
 
-  it('clearFridge tombstones every entry of the location (explicit global clear)', () => {
-    const key1 = presence('fridge', 'ing1');
-    const key2 = presence('fridge', 'ing2');
+  it('clearStock tombstones every active entry (explicit global clear)', () => {
+    const key1 = presence('ing1');
+    const key2 = presence('ing2');
     const { store } = makeStockStore({
       [key1]: activeEnvelope(
-        { id: key1, ingredient_id: 'ing1', location: 'fridge', origin: 'manual', added_at: '2026-01-01T10:00:00Z' },
+        { id: key1, ingredient_id: 'ing1', origin: 'manual', added_at: '2026-01-01T10:00:00Z' },
         version(100)
       ),
       [key2]: activeEnvelope(
         {
           id: key2,
           ingredient_id: 'ing2',
-          location: 'fridge',
           origin: 'manual',
           added_at: '2026-01-01T10:00:00Z',
           quantity: 1,
@@ -356,28 +349,27 @@ describe('KitchenStore: the stock of entries (lot F1)', () => {
         version(101)
       ),
     });
-    store.clearFridge();
+    store.clearStock();
     const stock = store.stock();
     expect(stock[key1].state).toBe('tombstoned');
     expect(stock[key2].state).toBe('tombstoned');
-    expect(store.getState().fridge).toEqual([]);
+    expect(store.getState().presence).toEqual([]);
   });
 
   it('the visible state follows the stock after a save (the recomputed presence is authoritative)', () => {
     // The repository holds the diff logic (one removal per action): the store re-reads the
     // recomputed presence instead of trusting the list it passed (§ 4.1 of the dossier)
-    const key1 = presence('fridge', 'ing1');
-    const extra = 'st_fridge_ing1_x2';
+    const key1 = presence('ing1');
+    const extra = 'st_ing1_x2';
     const { store } = makeStockStore({
       [key1]: activeEnvelope(
-        { id: key1, ingredient_id: 'ing1', location: 'fridge', origin: 'manual', added_at: '2026-01-01T10:00:00Z' },
+        { id: key1, ingredient_id: 'ing1', origin: 'manual', added_at: '2026-01-01T10:00:00Z' },
         version(100)
       ),
       [extra]: activeEnvelope(
         {
           id: extra,
           ingredient_id: 'ing1',
-          location: 'fridge',
           origin: 'manual',
           added_at: '2026-01-02T10:00:00Z',
           quantity: 3,
@@ -389,9 +381,9 @@ describe('KitchenStore: the stock of entries (lot F1)', () => {
     // The removal applies to ONE entry in the repository (see the localRepositories tests):
     // the enriched entry survives, the presence is recomputed from the stock
     store.setStock({
-      [key1]: tombstoneEnvelope({ id: key1, ingredient_id: 'ing1', location: 'fridge' }, version(200)),
+      [key1]: tombstoneEnvelope({ id: key1, ingredient_id: 'ing1' }, version(200)),
       [extra]: store.stock()[extra],
     });
-    expect(store.getState().fridge).toEqual(['ing1']);
+    expect(store.getState().presence).toEqual(['ing1']);
   });
 });

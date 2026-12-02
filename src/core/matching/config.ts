@@ -24,12 +24,12 @@ export interface RecipeBoost {
 
 export interface MatchingConfig {
   scoring: {
-    /** Weight of a key / secondary ingredient in the score (pantry staples do not count). */
+    /** Weight of a key / secondary ingredient in the score (stock staples do not count). */
     keyWeight: number;
     secondaryWeight: number;
     /** A substitute counts this fraction of the real ingredient (0–1). */
     substituteFactor: number;
-    /** Points removed for each missing pantry staple (salt, spices...), up to `maxStaplePenalty`. */
+    /** Points removed for each missing stock staple (salt, spices...), up to `maxStaplePenalty`. */
     staplePenalty: number;
     maxStaplePenalty: number;
   };
@@ -40,8 +40,8 @@ export interface MatchingConfig {
     almostMaxMissingKey: number;
     /** ...and when a key ingredient is missing, at most this many purchases in total. */
     almostMaxToBuyWhenKeyMissing: number;
-    /** A recipe that has no key ingredient is an "idea" from this many fridge ingredients. */
-    ideasMinFridgeUsedWithoutKey: number;
+    /** A recipe that has no key ingredient is an "idea" from this many used stock ingredients. */
+    ideasMinPresentUsedWithoutKey: number;
   };
   /** Order of the recipes inside each tier. */
   ranking: Record<MatchTier, RankingCriterion[]>;
@@ -56,10 +56,10 @@ export const DEFAULT_MATCHING_CONFIG: MatchingConfig = {
     almostMaxToBuy: 2,
     almostMaxMissingKey: 1,
     almostMaxToBuyWhenKeyMissing: 1,
-    ideasMinFridgeUsedWithoutKey: 2,
+    ideasMinPresentUsedWithoutKey: 2,
   },
   ranking: {
-    // Ready: use as much of the fridge as possible (anti-waste)
+    // Ready: use as much of the stock as possible (anti-waste)
     ready: ['boost', 'fridgeUsed', 'score', 'time', 'cost'],
     // Almost: the fewest purchases first
     almost: ['boost', 'toBuy', 'missingKey', 'score', 'fridgeUsed', 'time'],

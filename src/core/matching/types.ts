@@ -10,12 +10,12 @@ export interface Substitution {
 export interface MatchingResult {
   recipe: Recipe;
   score: number; // 0 to 100, weighted by ingredient role
-  matched_ingredients: string[]; // ingredient IDs available (fridge, pantry or substitute)
+  matched_ingredients: string[]; // ingredient IDs available (stock or substitute)
   missing_ingredients: string[]; // key + secondary ingredients to buy (key first)
   missing_key: string[]; // subset of missing_ingredients that are key ingredients
-  missing_staples: string[]; // staples not in fridge/pantry (informative only)
+  missing_staples: string[]; // staples not in the stock (informative only)
   substitutions: Substitution[];
   missing_cost: PriceRange; // rough cost range of missing_ingredients (DT)
-  fridge_used: number; // how many fridge items (not pantry) the recipe uses
+  present_used: number; // how many stock items the recipe uses
   tier: MatchTier;
 }

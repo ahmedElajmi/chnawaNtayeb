@@ -26,7 +26,7 @@ export function AppLayout() {
   const goHome = useGoHome();
   const { t } = useLanguage();
   const { pathname } = useLocation();
-  const { fridge } = useKitchen();
+  const { presence } = useKitchen();
   const { status: backofficeSessionStatus, backofficeSessionStore } = useBackofficeSession();
   const { userAuth, accountProfile, team, kitchenSync } = useContainer();
   const [currentUser, setCurrentUser] = useState<AppUser | null>(null);
@@ -182,11 +182,11 @@ export function AppLayout() {
           {t.backAgainToExit}
         </div>
       )}
-      {/* The fridge shows a sticky "see recipes" bar at the bottom once something is chosen */}
-      <ScrollToTopButton label={t.scrollToTop} raised={pathname === PATHS.fridge && fridge.length > 0} />
+      {/* The stock screen shows a sticky "see recipes" bar at the bottom once something is chosen */}
+      <ScrollToTopButton label={t.scrollToTop} raised={pathname === PATHS.fridge && presence.length > 0} />
       <UpdatePrompt />
       <OfflineIndicator />
-      <BottomNav fridgeCount={fridge.length} />
+      <BottomNav fridgeCount={presence.length} />
     </div>
   );
 }

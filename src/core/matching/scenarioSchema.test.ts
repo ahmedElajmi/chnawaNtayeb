@@ -51,10 +51,6 @@ describe('parseScenario', () => {
     });
   });
 
-  it('keeps an empty pantry ("nothing at home")', () => {
-    expect(parseScenario({ ...valid, pantry: [] })?.pantry).toEqual([]);
-  });
-
   it('every new check survives a round trip', () => {
     for (const kind of SCENARIO_CHECK_KINDS) {
       const check = emptyCheck(kind);

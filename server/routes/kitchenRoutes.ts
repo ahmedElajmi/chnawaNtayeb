@@ -8,14 +8,11 @@ import {
   SET_SECTIONS,
   TOMBSTONE_RETENTION_MS,
   compareVersions,
-  convertLegacyElementSet,
   mergeElementSets,
-  mergeLegacyCandidates,
   mergeStockSections,
   parseElementSet,
   parseStockSection,
   parseTombstoneRetentionMs,
-  projectStockToLegacy,
   purgeStockTombstones,
   purgeTombstones,
   readStockSection,
@@ -41,31 +38,25 @@ import {
 } from '../protocolVersion';
 
 /**
- * Personal kitchen data of one account (favorites, fridge, pantry, weekly menu, shopping
- * list, food preferences, and since lot F1 the typed stock of entries): one document per
+ * Personal kitchen data of one account (stock presence, favorites, weekly menu, shopping
+ * list, food preferences — the typed stock of entries is the source of the presence): one document per
  * uid in the server-only `kitchen` collection.
  *
  * Guests never sync (their uid is ephemeral); clients and employees authenticate with
  * their session token. The write happens inside one transaction (`DataStore.transact`):
  * the merge runs over the stored state as it is at commit time, so two devices pushing at
- * once can never overwrite what they did not see. The three set sections (favorites, fridge,
- * pantry) merge element by element (@/core/kitchen): adds and deletions both travel through
- * per-element versions, and a deleted element never comes back from a device that still held
- * it. The tombstones (the `removed` entries) are dropped once older than the retention
+ * once can never overwrite what they did not see. The favorites section merges element by
+ * element (@/core/kitchen): adds and deletions both travel through per-element versions, and
+ * a deleted element never comes back from a device that still held it. The tombstones (the `removed` entries) are dropped once older than the retention
  * window (`KITCHEN_TOMBSTONE_RETENTION_MS`, default 90 days, 0 = never purge) — a device
  * that has not synced within that window resets itself, so the purge stays safe.
  * The other sections keep newest-write-wins. One push = one read + one write, nothing more.
  *
- * The `stock` section (lot F1, E1-a validated) travels as canonical envelopes per entry id
- * (§ 4.2 of the execution dossier). At every PUT, inside the transaction: the legacy
- * fridge/pantry cards are merged and CONVERTED into stock candidates by the shared core
- * function (deterministic ids, echoes of the projection ignored), the candidates merge into
- * the stock by HLC version (a bare legacy add never impoverishes a stored enriched entry),
- * the new or modified envelopes are validated against the live registries (units,
- * ingredients — cached 60 s, re-read without cache once before any refusal), and the stock
- * is finally PROJECTED back onto the legacy cards so an old client keeps seeing every
- * modification of the migrated ones. The reserved device id `server` inside a pushed stock
- * section is refused (400): it belongs to the projection alone.
+ * The `stock` section travels as canonical envelopes per entry id (§ 4.2 of the execution
+ * dossier). At every PUT, inside the transaction: the pushed envelopes merge into the stored
+ * stock by HLC version, the new or modified envelopes are validated against the live
+ * registries (units, ingredients — cached 60 s, re-read without cache once before any
+ * refusal). The reserved device id `server` inside a pushed stock section is refused (400).
  *
  * The same session rules guard the archived grocery-run snapshots (`kitchen_history`
  * collection, one document per uid + entry id, capped per uid).
@@ -189,10 +180,8 @@ function readSection(name: string, raw: unknown): KitchenSectionPayload | null {
   let validated: unknown;
   switch (name) {
     case 'favorites':
-    case 'fridge':
-    case 'pantry':
-      // The set sections travel as element sets (added/removed versions per id); the plain
-      // id lists written before that shape existed are wrapped on the fly (migration).
+      // The set section travels as an element set (added/removed versions per id); a plain
+      // id list written before that shape existed is wrapped on the fly (migration).
       validated = Array.isArray(value) ? wrapLegacyList(value, updatedAt) : parseElementSet(value);
       break;
     case 'stock':
@@ -260,14 +249,11 @@ const envelopeUnchanged = (stored: StockEnvelope | undefined, envelope: StockEnv
 };
 
 /**
- * Per-section merge inside the transaction, extended to the `stock` section (lot F1 § 7.1,
- * E1-a): the stored and pushed legacy cards are merged first, converted into stock
- * candidates by the shared core function (one deterministic envelope per ingredient id,
- * echoes of the projection ignored), the candidates are merged into the stock by HLC
- * version with the bare-presence protection, the new or modified envelopes are validated
- * against the registry snapshot, the tombstones are purged, and the stock is finally
- * PROJECTED back onto the legacy cards — an old device keeps seeing every modification of
- * the migrated ones (§ 7.4). Without any stock, the legacy sections merge like today.
+ * Per-section merge inside the transaction, extended to the `stock` section: the pushed
+ * envelopes merge into the stored stock by HLC version (a deletion travels with its
+ * tombstone, an enriched entry is never impoverished), the new or modified envelopes are
+ * validated against the registry snapshot, and the tombstones are purged. The other
+ * sections merge element by element (favorites) or newest-write-wins.
  *
  * Pure: the registry snapshot is preloaded outside, the clock is passed in — a contended
  * backend can re-run the operation over the fresh state reproducibly.
@@ -280,24 +266,8 @@ function mergeSections(
   snapshot: RegistrySnapshot
 ): SectionMergeResult {
   const merged: Record<string, KitchenSectionPayload> = { ...stored };
-  const legacyLocations = ['fridge', 'pantry'] as const;
 
-  // 1. The legacy cards merge element by element (stored ⊕ incoming), like today.
-  const legacySets: Partial<Record<'fridge' | 'pantry', ElementSet>> = {};
-  for (const location of legacyLocations) {
-    const storedSection = merged[location];
-    const storedSet = storedSection ? readStoredSet(storedSection.value, storedSection.updated_at) : EMPTY_ELEMENT_SET;
-    const incomingSection = incoming[location];
-    const incomingSet = incomingSection ? (incomingSection.value as ElementSet) : EMPTY_ELEMENT_SET;
-    legacySets[location] = mergeElementSets(storedSet, incomingSet);
-  }
-
-  // 2. Conversion legacy → stock candidates (echoes recognized and ignored, § 7.1).
-  const candidates: StockSection = {};
-  for (const location of legacyLocations) {
-    Object.assign(candidates, convertLegacyElementSet(legacySets[location]!, location));
-  }
-
+  // 1. The stock merges: stored ⊕ incoming, then the tombstone purge.
   // 3. The stock merges: stored ⊕ incoming, then the legacy candidates (bare-presence
   //    protection inside), then the tombstone purge (§ 4.2.3).
   // The server's OWN stored stock is read through the bounded parser: this is safe by an
@@ -315,28 +285,22 @@ function mergeSections(
   const storedStock = stored?.stock ? (parseStockSection(stripRetiredExpiryProperties(stored.stock.value)) ?? {}) : {};
   const incomingStock = incoming.stock ? (incoming.stock.value as StockSection) : {};
   let stock = mergeStockSections(storedStock, incomingStock);
-  stock = mergeLegacyCandidates(stock, candidates);
   stock = purgeStockTombstones(stock, retentionMs, now);
   if (!withinStockCaps(stock)) return { ok: false, reason: 'stock-caps' };
 
-  // 4. Registry validation (§ 4.5) of the new or modified envelopes only: the incoming
-  //    stock envelopes and the candidates that would change something. An ACTIVE envelope
-  //    failing a registry rule refuses the whole push (400, nothing written) — a candidate
-  //    that would win a fusion is always validated BEFORE replacing a valid envelope.
-  for (const source of [incomingStock, candidates]) {
-    for (const [key, envelope] of Object.entries(source)) {
-      if (envelopeUnchanged(storedStock[key], envelope)) continue;
-      if (envelope.state !== 'active') continue; // a tombstone carries no business rule
-      const check = validateStockEntry(envelope.entry, makeValidationContext(snapshot));
-      if (!check.ok) return { ok: false, reason: check.error, detail: key };
-    }
+  // 2. Registry validation (§ 4.5) of the new or modified incoming envelopes only. An
+  // ACTIVE envelope failing a registry rule refuses the whole push (400, nothing written).
+  for (const [key, envelope] of Object.entries(incomingStock)) {
+    if (envelopeUnchanged(storedStock[key], envelope)) continue;
+    if (envelope.state !== 'active') continue; // a tombstone carries no business rule
+    const check = validateStockEntry(envelope.entry, makeValidationContext(snapshot));
+    if (!check.ok) return { ok: false, reason: check.error, detail: key };
   }
 
-  // 5. The other sections merge like before: element by element for favorites,
-  //    newest-write-wins for the rest. fridge/pantry are handled below (absorbed or
-  //    re-projected from the stock).
+  // 3. The other sections merge like before: element by element for favorites,
+  // newest-write-wins for the rest.
   for (const [name, section] of Object.entries(incoming)) {
-    if (name === 'stock' || (legacyLocations as readonly string[]).includes(name)) continue;
+    if (name === 'stock') continue;
     const current = merged[name];
     if ((SET_SECTIONS as readonly string[]).includes(name)) {
       const storedSet = current ? readStoredSet(current.value, current.updated_at) : EMPTY_ELEMENT_SET;
@@ -349,47 +313,15 @@ function mergeSections(
     }
   }
 
-  // 6. The legacy sections: with a stock, the server REGENERATES them from the current
-  //    stock (§ 7.4) — the aggregated projection keeps an old device up to date and the
-  //    rollback A meaningful. Without any stock, the merged legacy cards are stored as
-  //    before (identical behavior to the pre-F1 server). The stock section itself is
-  //    stored whenever it holds something or the push carried one.
-  const hasStock = Object.keys(stock).length > 0;
-  if (hasStock || incoming.stock || stored?.stock) {
-    // The stock section is (re)written whenever it holds something, the push carried one,
-    // or one is stored: a purge that empties it must be reflected, never left stale. The
-    // write time follows the push's own stamp; when the section is written by the CONVERSION
-    // or the projection alone (a legacy push, a first conversion), it is stamped with the
-    // request's clock: a section time of 0 would be refused on the next push (and would
-    // mean "never written", which a write is not).
-    const legacyWrite = legacyLocations.some((location) => incoming[location] !== undefined);
+  // 4. The stock section is (re)written whenever it holds something, the push carried one,
+  // or one is stored: a purge that empties it must be reflected, never left stale.
+  if (Object.keys(stock).length > 0 || incoming.stock || stored?.stock) {
     merged.stock = {
       value: stock,
       updated_at: incoming.stock
         ? Math.max(stored?.stock?.updated_at ?? 0, incoming.stock.updated_at)
-        : legacyWrite || !stored?.stock
-          ? Math.max(stored?.stock?.updated_at ?? 0, now)
-          : (stored?.stock?.updated_at ?? 0),
+        : Math.max(stored?.stock?.updated_at ?? 0, now),
     };
-  }
-  for (const location of legacyLocations) {
-    if (hasStock) {
-      const current = merged[location];
-      merged[location] = {
-        value: projectStockToLegacy(stock, location),
-        updated_at: Math.max(
-          current?.updated_at ?? 0,
-          incoming[location]?.updated_at ?? 0,
-          incoming.stock?.updated_at ?? 0
-        ),
-      };
-    } else if (incoming[location]) {
-      const current = merged[location];
-      merged[location] = {
-        value: legacySets[location]!,
-        updated_at: Math.max(current?.updated_at ?? 0, incoming[location]!.updated_at),
-      };
-    }
   }
   return { ok: true, sections: merged };
 }
@@ -632,37 +564,18 @@ export function kitchenRoutes(
     const updatedAt = new Date().toISOString();
 
     // The registries (units page, ingredient gets) are loaded ONLY when this push can
-    // validate stock envelopes: a push carrying a stock section, or one whose merge may
-    // produce stock candidates — which the STORED legacy fridge/pantry cards do even
-    // without any incoming legacy section (they convert at every push). A favorites-only,
-    // plan-only or grocery-only push on an account without stored legacy cards pays zero
-    // registry reads. The stored document is always read first (it drives the decision
-    // and the merge base); only the registry reads are conditional.
-    const preDoc = await store.get(KITCHEN, session.sub);
-    const preSections =
-      preDoc && preDoc.deleted !== true ? (preDoc.sections as Record<string, KitchenSectionPayload>) : undefined;
+    // validate stock envelopes: a push carrying a stock section. A favorites-only, plan-only
+    // or grocery-only push pays zero registry reads. The stored document is always read
+    // first (it drives the decision and the merge base); only the registry reads are
+    // conditional.
     const incomingStock = incoming.stock ? (incoming.stock.value as StockSection) : undefined;
-    const storedTouchesStock =
-      preSections !== undefined && (preSections.fridge !== undefined || preSections.pantry !== undefined);
-    const needsRegistries =
-      incoming.stock !== undefined || incoming.fridge !== undefined || incoming.pantry !== undefined || storedTouchesStock;
+    const needsRegistries = incoming.stock !== undefined;
     const ingredientIds = new Set<string>();
     const ingredients = new Map<string, string | null>();
     if (needsRegistries) {
       if (incomingStock) {
         for (const envelope of Object.values(incomingStock)) {
           if (envelope.state === 'active') ingredientIds.add(envelope.entry.ingredient_id);
-        }
-      }
-      for (const location of ['fridge', 'pantry'] as const) {
-        const storedSection = preSections?.[location];
-        const storedSet = storedSection
-          ? readStoredSet(storedSection.value, storedSection.updated_at)
-          : EMPTY_ELEMENT_SET;
-        const incomingSet = incoming[location] ? (incoming[location].value as ElementSet) : EMPTY_ELEMENT_SET;
-        const mergedLegacy = mergeElementSets(storedSet, incomingSet);
-        for (const id of [...Object.keys(mergedLegacy.added), ...Object.keys(mergedLegacy.removed)]) {
-          ingredientIds.add(id);
         }
       }
       for (const id of ingredientIds) ingredients.set(id, await ingredientCategoryOf(id));
@@ -698,10 +611,7 @@ export function kitchenRoutes(
       else {
         const key = result.detail ?? '';
         const envelope = incomingStock?.[key];
-        const id =
-          envelope && envelope.state === 'active'
-            ? envelope.entry.ingredient_id
-            : key.replace(/^st_(fridge|pantry)_/, '');
+        const id = envelope && envelope.state === 'active' ? envelope.entry.ingredient_id : key.replace(/^st_/, '');
         if (!id) break;
         const category = await ingredientCategoryOf(id, true);
         if (category === null && !ingredients.has(id)) break; // genuinely unknown: refuse

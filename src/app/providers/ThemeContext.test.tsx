@@ -12,7 +12,6 @@ const prefs: UserPreferences = {
   default_servings: 4,
   mode: 'dark',
   themeId: '', // even set, device preferences never select the theme (tested below)
-  pantryStaples: [],
   dietary_filter: 'all',
 };
 

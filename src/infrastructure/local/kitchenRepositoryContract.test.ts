@@ -1,7 +1,6 @@
 import { afterEach, vi } from 'vitest';
 import { describeKitchenRepository } from '../contracts/kitchenRepository.contract';
 import { createLocalKitchenRepository } from './localRepositories';
-import { storage } from './storage';
 
 /**
  * The local storage adapter runs the shared KitchenRepository contract.
@@ -23,7 +22,6 @@ describeKitchenRepository('local storage adapter', () => {
     removeItem: (key: string) => void map.delete(key),
     clear: () => void map.clear(),
   });
-  storage.savePreferences({ pantryStaples: [] });
   scopeCounter += 1;
   const scope = `kcontract-${scopeCounter}`;
   return createLocalKitchenRepository(() => scope, {

@@ -18,7 +18,7 @@ const TIER_FIELDS: { key: keyof Tiers; label: Label; help: Label; max: number }[
     max: 5,
   },
   {
-    key: 'ideasMinFridgeUsedWithoutKey',
+    key: 'ideasMinPresentUsedWithoutKey',
     label: (b) => b.engTuneIdeasWithoutKey,
     help: (b) => b.engTuneIdeasWithoutKeyHelp,
     max: 10,

@@ -20,18 +20,13 @@ import {
   updateGroceryItemQuantity,
 } from '@/core/grocery';
 import { createId, toggleInList } from '@/core/shared';
-import {
-  type ElementSet,
-  type SetSectionName,
-  type StockSection,
-  type StockWriteOutcome,
-} from '@/core/kitchen';
+import { type ElementSet, type SetSectionName, type StockSection, type StockWriteOutcome } from '@/core/kitchen';
 import type { KitchenRepository } from '../ports';
 import { Store } from '../store';
 
 export interface KitchenState {
-  fridge: string[];
-  pantry: string[];
+  /** The presence list derived from the stock (unified model: one list). */
+  presence: string[];
   favorites: string[];
   weeklyPlan: DayPlan[];
   /** The named shopping lists, in the user's order (never re-sorted). */
@@ -40,7 +35,7 @@ export interface KitchenState {
   activeGroceryListId: string;
 }
 
-/** The user's kitchen: fridge, pantry, favorites, weekly menu and shopping lists. Every change is saved. */
+/** The user's kitchen: stock presence, favorites, weekly menu and shopping lists. Every change is saved. */
 export class KitchenStore extends Store<KitchenState> {
   constructor(private readonly repo: KitchenRepository) {
     super(KitchenStore.load(repo));
@@ -49,8 +44,7 @@ export class KitchenStore extends Store<KitchenState> {
   private static load(repo: KitchenRepository): KitchenState {
     const stored = repo.loadGroceryLists();
     return {
-      fridge: repo.loadFridge(),
-      pantry: repo.loadPantry(),
+      presence: repo.loadPresence(),
       favorites: repo.loadFavorites(),
       weeklyPlan: repo.loadWeeklyPlan(),
       groceryLists: stored.lists,
@@ -74,31 +68,23 @@ export class KitchenStore extends Store<KitchenState> {
     return this.activeGroceryList().items;
   }
 
-  // --- Fridge & pantry ---
-  // Lot F1: the visible lists derive from the stock; every change is applied to the
-  // envelopes by the repository (§ 4.1) and the state is re-read from it (the recomputed
-  // presence is authoritative — with several entries for the same ingredient, the removal
-  // targets ONE entry and the ingredient may stay present, the contract's behavior).
-  // The repository validates the change BEFORE anything is written: a refused toggle
-  // ('entries-cap', 'enriched-entry') leaves the state untouched and its reason travels
-  // back to the interface, which translates it.
-  toggleFridgeItem(id: string): StockWriteOutcome {
-    const outcome = this.repo.saveFridge(toggleInList(this.getState().fridge, id));
-    if (outcome.ok) this.setState({ fridge: this.repo.loadFridge() });
+  // --- Stock presence (unified model) ---
+  // The visible presence list derives from the stock; every change is applied to the
+  // envelopes by the repository and the state is re-read from it (the recomputed
+  // presence is authoritative). The repository validates the change BEFORE anything is
+  // written: a refused toggle ('entries-cap', 'enriched-entry') leaves the state untouched
+  // and its reason travels back to the interface, which translates it.
+  toggleStockItem(id: string): StockWriteOutcome {
+    const outcome = this.repo.savePresence(toggleInList(this.getState().presence, id));
+    if (outcome.ok) this.setState({ presence: this.repo.loadPresence() });
     return outcome;
   }
 
-  clearFridge(): void {
-    // The explicit global clear: tombstones of EVERY entry of the location (not the E3
-    // single removal of a diff, which would leave extra entries of the same ingredient).
-    this.repo.clearStockLocation('fridge');
-    this.setState({ fridge: this.repo.loadFridge() });
-  }
-
-  togglePantryItem(id: string): StockWriteOutcome {
-    const outcome = this.repo.savePantry(toggleInList(this.getState().pantry, id));
-    if (outcome.ok) this.setState({ pantry: this.repo.loadPantry() });
-    return outcome;
+  clearStock(): void {
+    // The explicit global clear: tombstones of EVERY active entry (not the E3 single
+    // removal of a diff).
+    this.repo.clearStock();
+    this.setState({ presence: this.repo.loadPresence() });
   }
 
   // --- Stock of entries (lot F1) ---
@@ -107,17 +93,17 @@ export class KitchenStore extends Store<KitchenState> {
     return this.repo.loadStock();
   }
 
-  /** Replaces the whole stock (backup restored): the derived lists are re-read. */
+  /** Replaces the whole stock (backup restored): the derived presence is re-read. */
   setStock(stock: StockSection): void {
     this.repo.saveStock(stock);
-    this.setState({ fridge: this.repo.loadFridge(), pantry: this.repo.loadPantry() });
+    this.setState({ presence: this.repo.loadPresence() });
   }
 
   /** Merges a stock section adopted from the server (sync): the envelopes reconcile by HLC
    *  version, the visible lists are re-read. */
   mergeStock(remote: StockSection): void {
     this.repo.mergeStock(remote);
-    this.setState({ fridge: this.repo.loadFridge(), pantry: this.repo.loadPantry() });
+    this.setState({ presence: this.repo.loadPresence() });
   }
 
   // --- Merges coming from another device (sync): the element sets carry the deletions too ---
@@ -130,13 +116,7 @@ export class KitchenStore extends Store<KitchenState> {
    * recomputed — a deletion travels through its tombstone instead of being resurrected. */
   mergeElementSet(section: SetSectionName, remote: ElementSet): void {
     this.repo.mergeElementSet(section, remote);
-    const list =
-      section === 'favorites'
-        ? this.repo.loadFavorites()
-        : section === 'fridge'
-          ? this.repo.loadFridge()
-          : this.repo.loadPantry();
-    this.setState({ [section]: list } as Partial<KitchenState>);
+    this.setState({ [section]: this.repo.loadFavorites() } as Partial<KitchenState>);
   }
 
   /** Clears the whole kitchen data (a device that has not synced within the tombstone

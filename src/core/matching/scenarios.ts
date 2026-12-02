@@ -5,7 +5,7 @@ import type { FilterOptions } from './filters';
 import type { MatchTier } from './types';
 
 /**
- * Quality scenarios: "with this fridge, the user must see these dishes".
+ * Quality scenarios: "with this stock, the user must see these dishes".
  * They describe a good suggestion for a Tunisian home cook. The chef manages them in the
  * backoffice (stored in the database) and replays them there before publishing new engine
  * settings. Stored data is read through `parseScenario` (scenarioSchema.ts).
@@ -24,7 +24,7 @@ export type ScenarioCheck =
   | { kind: 'noCourse'; course: MealCategory }
   /** Exactly these ingredients are left to buy for the recipe */
   | { kind: 'toBuy'; recipeId: string; ingredientIds: string[] }
-  /** The recipe uses this many fridge ingredients */
+  /** The recipe uses this many stock ingredients */
   | { kind: 'fridgeUsed'; recipeId: string; count: number }
   /** In this recipe, `ingredientId` is (or is not) replaced by `substituteId` */
   | { kind: 'substitution'; recipeId: string; ingredientId: string; substituteId: string; allowed: boolean }
@@ -34,9 +34,8 @@ export type ScenarioCheck =
 export interface MatchingScenario {
   id: string;
   title: string;
+  /** The stock presence list (unified model: one list). */
   fridge: string[];
-  /** Pantry used instead of the default one (e.g. [] for "nothing at home") */
-  pantry?: string[];
   filters?: FilterOptions;
   checks: ScenarioCheck[];
 }
@@ -48,7 +47,6 @@ export interface MatchingScenario {
 export interface ScenarioEnvironment {
   recipes: Recipe[];
   ingredients: Ingredient[];
-  defaultPantry: string[];
   config: MatchingConfig;
   today?: string;
 }
@@ -68,7 +66,6 @@ const findResult = (res: MatchResults, id: string) => TIERS.flatMap((t) => res[t
 
 export function evaluateScenario(scenario: MatchingScenario, env: ScenarioEnvironment): ScenarioResult {
   const ctx = {
-    pantryIds: scenario.pantry ?? env.defaultPantry,
     catalog: env.ingredients,
     config: env.config,
     today: env.today,
@@ -114,7 +111,7 @@ export function evaluateScenario(scenario: MatchingScenario, env: ScenarioEnviro
         break;
       }
       case 'fridgeUsed': {
-        const actual = findResult(res, check.recipeId)?.fridge_used;
+        const actual = findResult(res, check.recipeId)?.present_used;
         if (actual !== check.count)
           failures.push(`${check.recipeId} : ${actual ?? '?'} ingrédients du frigo au lieu de ${check.count}`);
         break;

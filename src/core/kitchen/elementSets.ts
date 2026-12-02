@@ -1,6 +1,5 @@
 /**
- * Multi-device element sets for the three kitchen sections that behave as sets
- * (favorites, fridge, pantry).
+ * Multi-device element sets for the kitchen sections that behave as sets (favorites).
  *
  * A plain list of ids cannot carry a deletion: an absent id means "never added" as much
  * as "removed", which is why a union merge made deletions impossible to propagate between
@@ -41,7 +40,7 @@ export interface ElementSet {
 export interface DeviceClock extends ElementVersion {}
 
 /** The three sections that behave as sets (the rest of the kitchen syncs newest-write-wins). */
-export const SET_SECTIONS = ['favorites', 'fridge', 'pantry'] as const;
+export const SET_SECTIONS = ['favorites'] as const;
 export type SetSectionName = (typeof SET_SECTIONS)[number];
 
 /** Bounds of one element set (same spirit as the server's per-section caps). */

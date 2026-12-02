@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import { initialIngredients, initialRecipes } from '../catalog';
-import { DEFAULT_PANTRY_STAPLES } from '../preferences';
 import { DEFAULT_MATCHING_CONFIG } from './config';
 import { evaluateScenario, evaluateScenarios, type MatchingScenario, type ScenarioCheck } from './scenarios';
 
@@ -11,7 +10,6 @@ import { evaluateScenario, evaluateScenarios, type MatchingScenario, type Scenar
 const env = {
   recipes: initialRecipes,
   ingredients: initialIngredients,
-  defaultPantry: DEFAULT_PANTRY_STAPLES,
   config: DEFAULT_MATCHING_CONFIG,
 };
 
@@ -88,20 +86,12 @@ describe('evaluateScenario', () => {
       ['ing_oeuf', 'ing_merguez', 'ing_tomate', 'ing_tomate_concentree', 'ing_piment'],
       { kind: 'minScore', recipeId: 'rec_ojja_merguez', min: 90 },
       { kind: 'minScore', recipeId: 'rec_inconnue', min: 1 },
-      { pantry: [] },
     ],
   ])('%s: passes when true, reports a failure otherwise', (_kind, fridge, ok, ko, extra) => {
     expect(scenario(fridge, [ok], extra).failures).toEqual([]);
     const broken = scenario(fridge, [ok, ko], extra);
     expect(broken.passed).toBe(false);
     expect(broken.failures).toHaveLength(1);
-  });
-
-  it('a custom pantry replaces the default one', () => {
-    const check: ScenarioCheck = { kind: 'minScore', recipeId: 'rec_ojja_merguez', min: 95 };
-    const fridge = OJJA_FRIDGE;
-    expect(scenario(fridge, [check]).passed).toBe(true);
-    expect(scenario(fridge, [check], { pantry: [] }).passed).toBe(false);
   });
 
   it('evaluateScenarios replays every given scenario', () => {

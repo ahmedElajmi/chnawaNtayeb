@@ -8,7 +8,7 @@ import type { MatchTier } from './types';
  * (database, imported file) goes through `parseScenario`, and the editor uses `validateScenario`.
  */
 
-export const SCENARIO_LIMITS = { title: 200, ingredients: 100, pantry: 300, checks: 30 } as const;
+export const SCENARIO_LIMITS = { title: 200, ingredients: 100, checks: 30 } as const;
 
 export type ScenarioCheckKind = ScenarioCheck['kind'];
 
@@ -157,7 +157,6 @@ export function parseScenario(raw: unknown): MatchingScenario | null {
       .filter((c): c is ScenarioCheck => c !== null)
       .slice(0, SCENARIO_LIMITS.checks),
   };
-  if (Array.isArray(raw.pantry)) scenario.pantry = ids(raw.pantry, SCENARIO_LIMITS.pantry);
   const filters = parseFilters(raw.filters);
   if (filters) scenario.filters = filters;
   return scenario;
@@ -235,9 +234,7 @@ export function validateScenario(scenario: MatchingScenario, catalog?: ScenarioC
   if (!scenario.fridge.length) errors.push('Mettre au moins un ingrédient dans le frigo.');
   if (scenario.fridge.length > SCENARIO_LIMITS.ingredients) errors.push('Trop d’ingrédients dans le frigo.');
   if (catalog) {
-    const unknown = [...scenario.fridge, ...(scenario.pantry ?? [])].filter(
-      (id) => !catalog.ingredientIds.includes(id)
-    );
+    const unknown = [...scenario.fridge].filter((id) => !catalog.ingredientIds.includes(id));
     if (unknown.length) errors.push(`Ingrédient(s) inconnu(s) : ${unknown.join(', ')}.`);
   }
   if (!scenario.checks.length) errors.push('Ajouter au moins une vérification.');

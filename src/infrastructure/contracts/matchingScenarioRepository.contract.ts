@@ -12,7 +12,6 @@ const scenario = (id: string, title = `Scénario ${id}`): MatchingScenario => ({
   id,
   title,
   fridge: ['ing_oeuf', 'ing_tomate'],
-  pantry: [],
   filters: { category: 'dessert' },
   checks: [
     { kind: 'first', recipeId: 'rec_x', tier: 'ready' },

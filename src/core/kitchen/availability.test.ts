@@ -1,14 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createMemoryRegistry, type IngredientConversionContext, type RegistryUnitLookup } from '../units';
-import {
-  assessAvailability,
-  assessAvailabilityItem,
-  stockEntriesForAvailabilityMode,
-  sumStockQuantities,
-  type AvailabilityLocationMode,
-  type AvailabilityNeed,
-  type AvailabilityStockEntry,
-} from './availability';
+import { assessAvailability, assessAvailabilityItem, sumStockQuantities, type AvailabilityNeed } from './availability';
 
 /** The test registry: mass (g base) and a counted unit, with the standard factors. */
 const lookup: RegistryUnitLookup = createMemoryRegistry(
@@ -211,29 +203,6 @@ describe('assessAvailability — recipe aggregation (the honest worst item wins)
   });
 });
 
-describe('stockEntriesForAvailabilityMode — the pure mode rule (lot F2-C)', () => {
-  const entries: AvailabilityStockEntry[] = [
-    { quantity: 1, unit: 'kg', location: 'fridge' },
-    { quantity: 2, unit: 'kg', location: 'pantry' },
-    { unit: 'kg' }, // unknown location: only partial hand-built inputs lack one
-  ];
-
-  it('keeps everything in the all mode (previous behavior, the default)', () => {
-    expect(stockEntriesForAvailabilityMode(entries, 'all')).toEqual(entries);
-  });
-
-  it('a specific location keeps that location — and never claims an unknown-location entry is absent', () => {
-    expect(stockEntriesForAvailabilityMode(entries, 'fridge')).toEqual([
-      { quantity: 1, unit: 'kg', location: 'fridge' },
-      { unit: 'kg' },
-    ]);
-    expect(stockEntriesForAvailabilityMode(entries, 'pantry')).toEqual([
-      { quantity: 2, unit: 'kg', location: 'pantry' },
-      { unit: 'kg' },
-    ]);
-  });
-});
-
 describe('sumStockQuantities — the honest sum of compatible quantities (lot F2-C)', () => {
   it('adds compatible quantities written in different units of the same family (0.5 kg + 200 g = 700 g)', () => {
     const sum = sumStockQuantities(
@@ -286,110 +255,11 @@ describe('sumStockQuantities — the honest sum of compatible quantities (lot F2
   });
 });
 
-describe('availability modes — fridge / pantry (lot F2-C)', () => {
-  it('a pantry quantity does not cover a fridge verdict: the ingredient is absent from the requested view', () => {
-    expect(
-      assessAvailabilityItem(need(), [{ quantity: 1, unit: 'kg', location: 'pantry' }], {
-        context,
-        lookup,
-        exhausted: false,
-        mode: 'fridge',
-      })
-    ).toMatchObject({ conclusion: 'insufficient-demonstrated', reason: 'absent' });
-  });
-
-  it('a fridge quantity covers a fridge verdict (standard conversion, both directions)', () => {
-    expect(
-      assessAvailabilityItem(need({ quantity: 0.5, unit: 'kg' }), [{ quantity: 600, unit: 'g', location: 'fridge' }], {
-        context,
-        lookup,
-        exhausted: false,
-        mode: 'fridge',
-      })
-    ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 0.6, convertedNeed: 0.5 });
-  });
-
-  it('the all mode (default) pools the fridge and the pantry (kg and g added up in the need unit)', () => {
-    expect(
-      assessAvailabilityItem(
-        need({ quantity: 1.2, unit: 'kg' }),
-        [
-          { quantity: 1, unit: 'kg', location: 'fridge' },
-          { quantity: 200, unit: 'g', location: 'pantry' },
-        ],
-        { context, lookup, exhausted: false }
-      )
-    ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 1.2 });
-  });
-
-  it('an unknown-location entry stays available in a specific mode (never a false absence)', () => {
-    expect(
-      assessAvailabilityItem(need({ quantity: 500 }), [{ quantity: 1, unit: 'kg' }], {
-        context,
-        lookup,
-        exhausted: false,
-        mode: 'fridge',
-      })
-    ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 1000, convertedNeed: 500 });
-  });
-
-  it('a presence-only need is NOT confirmed by a presence in another location', () => {
-    expect(
-      assessAvailabilityItem(need({ quantity: undefined, unit: undefined }), [{ location: 'pantry' }], {
-        context,
-        lookup,
-        exhausted: false,
-        mode: 'fridge',
-      })
-    ).toMatchObject({ conclusion: 'insufficient-demonstrated', reason: 'absent' });
-  });
-
-  it('a pantry-only presence confirms a pantry verdict', () => {
-    expect(
-      assessAvailabilityItem(need({ quantity: undefined, unit: undefined }), [{ location: 'pantry' }], {
-        context,
-        lookup,
-        exhausted: false,
-        mode: 'pantry',
-      })
-    ).toMatchObject({ conclusion: 'confirmed', reason: 'need-without-quantity' });
-  });
-
-  it('the aggregation respects the mode (worst honest item wins, per view)', () => {
-    const stock = new Map<string, readonly AvailabilityStockEntry[]>([
-      ['ing_a', [{ quantity: 1, unit: 'kg', location: 'fridge' }]],
-      ['ing_b', [{ quantity: 600, unit: 'g', location: 'pantry' }]],
-    ]);
-    const contexts = new Map<string, IngredientConversionContext>([
-      ['ing_a', { ingredientId: 'ing_a', referenceUnitId: 'g', equivalences: [] }],
-      ['ing_b', { ingredientId: 'ing_b', referenceUnitId: 'g', equivalences: [] }],
-    ]);
-    const fridgeVerdict = assessAvailability(
-      [need({ ingredient_id: 'ing_a' }), need({ ingredient_id: 'ing_b', quantity: 600 })],
-      stock,
-      new Set(),
-      contexts,
-      lookup,
-      'fridge' satisfies AvailabilityLocationMode
-    );
-    expect(fridgeVerdict).toMatchObject({ conclusion: 'insufficient-demonstrated', confirmed: 1, insufficient: 1 });
-    const allVerdict = assessAvailability(
-      [need({ ingredient_id: 'ing_a' }), need({ ingredient_id: 'ing_b', quantity: 600 })],
-      stock,
-      new Set(),
-      contexts,
-      lookup,
-      'all'
-    );
-    expect(allVerdict).toMatchObject({ conclusion: 'confirmed', confirmed: 2 });
-  });
-});
-
 describe('inverse conversions — the same verdict in both directions (lot F2-C)', () => {
   it('an exact standard conversion holds both ways through the assessment (need in kg, stock in g — and back)', () => {
     // need 1 kg, stock 1500 g: more than the need, exact
     expect(
-      assessAvailabilityItem(need({ quantity: 1, unit: 'kg' }), [{ quantity: 1500, unit: 'g', location: 'fridge' }], {
+      assessAvailabilityItem(need({ quantity: 1, unit: 'kg' }), [{ quantity: 1500, unit: 'g' }], {
         context,
         lookup,
         exhausted: false,
@@ -397,7 +267,7 @@ describe('inverse conversions — the same verdict in both directions (lot F2-C)
     ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 1.5, convertedNeed: 1 });
     // the inverse: need 1500 g, stock 1 kg: less than the need, exact shortfall
     expect(
-      assessAvailabilityItem(need({ quantity: 1500, unit: 'g' }), [{ quantity: 1, unit: 'kg', location: 'fridge' }], {
+      assessAvailabilityItem(need({ quantity: 1500, unit: 'g' }), [{ quantity: 1, unit: 'kg' }], {
         context,
         lookup,
         exhausted: false,
@@ -439,31 +309,52 @@ describe('assessAvailabilityItem — impossible vs exact coverage (matrix C)', (
 
   it('matrix 1: exact sufficient coverage wins over an impossible entry (confirmed)', () => {
     expect(
-      assessAvailabilityItem(need(), [{ quantity: 2, unit: 'piece' }, { quantity: 0.5, unit: 'kg' }], {
-        context,
-        lookup,
-        exhausted: false,
-      })
+      assessAvailabilityItem(
+        need(),
+        [
+          { quantity: 2, unit: 'piece' },
+          { quantity: 0.5, unit: 'kg' },
+        ],
+        {
+          context,
+          lookup,
+          exhausted: false,
+        }
+      )
     ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 500, estimatedSum: 0 });
   });
 
   it('matrix 2: several exact contributions whose sum covers the need (confirmed)', () => {
     expect(
-      assessAvailabilityItem(need(), [{ quantity: 0.3, unit: 'kg' }, { quantity: 200, unit: 'g' }], {
-        context,
-        lookup,
-        exhausted: false,
-      })
+      assessAvailabilityItem(
+        need(),
+        [
+          { quantity: 0.3, unit: 'kg' },
+          { quantity: 200, unit: 'g' },
+        ],
+        {
+          context,
+          lookup,
+          exhausted: false,
+        }
+      )
     ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 500 });
   });
 
   it('matrix 3: exact below the need + estimated coverage → estimated (sums kept separate)', () => {
     expect(
-      assessAvailabilityItem(need({ quantity: 1000 }), [{ quantity: 0.5, unit: 'kg' }, { quantity: 6, unit: 'piece' }], {
-        context: estimatedContext,
-        lookup,
-        exhausted: false,
-      })
+      assessAvailabilityItem(
+        need({ quantity: 1000 }),
+        [
+          { quantity: 0.5, unit: 'kg' },
+          { quantity: 6, unit: 'piece' },
+        ],
+        {
+          context: estimatedContext,
+          lookup,
+          exhausted: false,
+        }
+      )
     ).toMatchObject({
       conclusion: 'estimated',
       reason: 'estimated-sufficient',
@@ -474,11 +365,18 @@ describe('assessAvailabilityItem — impossible vs exact coverage (matrix C)', (
 
   it('matrix 4: exact sufficient + estimated extra stays confirmed', () => {
     expect(
-      assessAvailabilityItem(need(), [{ quantity: 3, unit: 'piece' }, { quantity: 0.6, unit: 'kg' }], {
-        context: estimatedContext,
-        lookup,
-        exhausted: false,
-      })
+      assessAvailabilityItem(
+        need(),
+        [
+          { quantity: 3, unit: 'piece' },
+          { quantity: 0.6, unit: 'kg' },
+        ],
+        {
+          context: estimatedContext,
+          lookup,
+          exhausted: false,
+        }
+      )
     ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 600, estimatedSum: 0 });
   });
 
@@ -494,25 +392,36 @@ describe('assessAvailabilityItem — impossible vs exact coverage (matrix C)', (
 
   it('matrix 6: impossible entry + exact shortfall stays indeterminate, never missing (C2)', () => {
     expect(
-      assessAvailabilityItem(need({ quantity: 1000 }), [{ quantity: 2, unit: 'piece' }, { quantity: 0.2, unit: 'kg' }], {
-        context,
-        lookup,
-        exhausted: false,
-      })
+      assessAvailabilityItem(
+        need({ quantity: 1000 }),
+        [
+          { quantity: 2, unit: 'piece' },
+          { quantity: 0.2, unit: 'kg' },
+        ],
+        {
+          context,
+          lookup,
+          exhausted: false,
+        }
+      )
     ).toMatchObject({ conclusion: 'indeterminate', reason: 'conversion-impossible' });
   });
 
   it('matrix 7: impossible entry + exact shortfall + estimated coverage → estimated', () => {
     expect(
-      assessAvailabilityItem(need({ quantity: 1000 }), [
-        { quantity: 2, unit: 'bottle' },
-        { quantity: 0.2, unit: 'kg' },
-        { quantity: 9, unit: 'piece' },
-      ], {
-        context: estimatedContext,
-        lookup,
-        exhausted: false,
-      })
+      assessAvailabilityItem(
+        need({ quantity: 1000 }),
+        [
+          { quantity: 2, unit: 'bottle' },
+          { quantity: 0.2, unit: 'kg' },
+          { quantity: 9, unit: 'piece' },
+        ],
+        {
+          context: estimatedContext,
+          lookup,
+          exhausted: false,
+        }
+      )
     ).toMatchObject({ conclusion: 'estimated', reason: 'estimated-sufficient', exactSum: 200, estimatedSum: 900 });
   });
 
@@ -528,27 +437,21 @@ describe('assessAvailabilityItem — impossible vs exact coverage (matrix C)', (
 
   it('matrix 13: a presence-only entry beside exact sufficient coverage stays confirmed', () => {
     expect(
-      assessAvailabilityItem(need(), [{ unit: 'g' }, { quantity: 0.5, unit: 'kg' }], { context, lookup, exhausted: false })
-    ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 500 });
-  });
-
-  it('matrix 11-12: location modes and exhaustion behave identically with an impossible entry (no regression)', () => {
-    // Case 11: the impossible entry sits in the pantry — a fridge verdict must not be
-    // confirmed by it, and must not say missing from it either (the pantry entry is
-    // simply not part of the fridge view: absence from the view is demonstrated).
-    expect(
-      assessAvailabilityItem(need(), [{ quantity: 2, unit: 'piece', location: 'pantry' }], {
+      assessAvailabilityItem(need(), [{ unit: 'g' }, { quantity: 0.5, unit: 'kg' }], {
         context,
         lookup,
         exhausted: false,
-        mode: 'fridge',
       })
-    ).toMatchObject({ conclusion: 'insufficient-demonstrated', reason: 'absent' });
+    ).toMatchObject({ conclusion: 'confirmed', reason: 'exact-sufficient', exactSum: 500 });
+  });
+
+  it('matrix 12: exhaustion behaves identically with an impossible entry (no regression)', () => {
     // Case 12: explicit exhaustion is an EMPTY view (the caller passes no entries — the
     // engine's indexStockEntries maps every exhausted ingredient to an empty list).
-    expect(
-      assessAvailabilityItem(need(), [], { context, lookup, exhausted: true })
-    ).toMatchObject({ conclusion: 'insufficient-demonstrated', reason: 'exhausted' });
+    expect(assessAvailabilityItem(need(), [], { context, lookup, exhausted: true })).toMatchObject({
+      conclusion: 'insufficient-demonstrated',
+      reason: 'exhausted',
+    });
     // And an exhausted ingredient with leftover entries in the map still never says
     // missing because of them (the view is emptied by the caller, not by the entries).
     expect(

@@ -13,7 +13,7 @@ import { Store } from '../store';
 import type { KitchenStore } from './KitchenStore';
 
 /**
- * Sync of the personal kitchen data (fridge, favorites, pantry, weekly menu, shopping
+ * Sync of the personal kitchen data (stock presence, favorites, weekly menu, shopping
  * list, food preferences) between this device and the account's document on the server.
  *
  * Local-first: the device always writes and renders from its own copy; the sync is an
@@ -25,7 +25,7 @@ import type { KitchenStore } from './KitchenStore';
  *  - a push that failed stays pending and is retried on the next trigger only — no retry
  *    loop, and nothing is lost (the local copy always holds the data).
  *
- * Conflicts are resolved per section: favorites, fridge and pantry merge as element sets
+ * Conflicts are resolved per section: favorites merges as an element set, the stock by envelope
  * (adds and deletions both propagate, through per-element versions — @/core/kitchen); menu,
  * list and preferences take the newest write. The server enforces the same rule, so any push
  * order converges. A device that has not synced within the tombstone retention resets itself
@@ -228,17 +228,13 @@ export class KitchenSync extends Store<KitchenSyncState> {
     // The set sections travel as element sets (added/removed versions): the deletion of one
     // element propagates to the other devices instead of coming back from them
     if (pending.includes('favorites')) take('favorites', this.deps.kitchen.elementSet('favorites'));
-    if (pending.includes('fridge')) take('fridge', this.deps.kitchen.elementSet('fridge'));
-    if (pending.includes('pantry')) take('pantry', this.deps.kitchen.elementSet('pantry'));
     // Lot F1: the stock of entries travels as its own section (one canonical envelope per
     // entry id): additions AND deletions travel, and the server enforces the same merge.
     if (pending.includes('stock')) take('stock', this.deps.kitchen.stock());
     take('weeklyPlan', state.weeklyPlan);
     take('groceryLists', { lists: state.groceryLists, activeId: state.activeGroceryListId });
     if (preferencesPending) {
-      // The pantry has its own section: it never travels inside the preferences
-      const { pantryStaples: _pantry, ...preferences } = this.deps.preferences.load();
-      sections.preferences = { value: preferences as UserPreferences, updatedAt: now };
+      sections.preferences = { value: this.deps.preferences.load() as UserPreferences, updatedAt: now };
     }
     return Object.keys(sections).length ? sections : null;
   }
@@ -347,8 +343,6 @@ export class KitchenSync extends Store<KitchenSyncState> {
       // own echo costs nothing and a device that pushed stale data still converges.
       const notOlder = (name: keyof RemoteKitchenDocument) => (doc[name]?.updatedAt ?? 0) >= (times[name] ?? 0);
       if (doc.favorites && newer('favorites')) this.deps.kitchen.mergeElementSet('favorites', doc.favorites.value);
-      if (doc.fridge && newer('fridge')) this.deps.kitchen.mergeElementSet('fridge', doc.fridge.value);
-      if (doc.pantry && newer('pantry')) this.deps.kitchen.mergeElementSet('pantry', doc.pantry.value);
       // Lot F1: the stock of entries travels as its own section; the envelopes reconcile by
       // HLC version (a deletion travels with its tombstone, an enriched entry is never
       // impoverished) and the visible lists are re-derived from the merged stock.
@@ -361,8 +355,7 @@ export class KitchenSync extends Store<KitchenSyncState> {
         this.deps.kitchen.setGroceryLists(doc.groceryLists.value.lists, doc.groceryLists.value.activeId);
       }
       if (doc.preferences && newer('preferences')) {
-        const { pantryStaples: _pantry, ...preferences } = doc.preferences.value;
-        this.deps.preferences.save(preferences as Partial<UserPreferences>, doc.preferences.updatedAt);
+        this.deps.preferences.save(doc.preferences.value as Partial<UserPreferences>, doc.preferences.updatedAt);
       }
       for (const name of [...SET_SECTIONS, 'stock', 'weeklyPlan', 'groceryLists', 'preferences'] as const) {
         if (doc[name]) this.deps.ledger.setSectionTime(name, doc[name]!.updatedAt);

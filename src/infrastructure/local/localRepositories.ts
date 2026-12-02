@@ -5,9 +5,7 @@ import { createId } from '@/core/shared';
 import {
   EMPTY_ELEMENT_SET,
   compareVersions,
-  convertLegacyElementSet,
   mergeElementSets,
-  mergeLegacyCandidates,
   mergeStockSections,
   newestVersion,
   parseElementSet,
@@ -16,23 +14,20 @@ import {
   presenceEnvelope,
   presenceEntryId,
   presentIds,
-  projectStockToLegacy,
   receiveVersion,
   SET_SECTIONS,
-  STOCK_LOCATIONS,
   stockDerivedPresence,
   stockEntryIsEnriched,
-  stockLocationWithinEntriesCap,
   stockRemovalTarget,
+  stockWithinEntriesCap,
   tickClock,
   tombstonedFromEntry,
-  tombstoneStockLocation,
+  tombstoneAllEntries,
   wrapLegacyList,
   type DeviceClock,
   type ElementSet,
   type ElementVersion,
   type SetSectionName,
-  type StockLocation,
   type StockSection,
   type StockWriteOutcome,
 } from '@/core/kitchen';
@@ -49,8 +44,6 @@ import { type StoredGroceryLists, type StoredKitchenDoc, storage } from '@/infra
 
 const EMPTY_DOC: StoredKitchenDoc = {
   favorites: [],
-  fridge: [],
-  pantry: [],
   weeklyPlan: [],
   groceryLists: undefined,
   sections: {},
@@ -71,42 +64,39 @@ function freshGroceryLists(): StoredGroceryLists {
   };
 }
 
+/** The kitchen data written by earlier versions (unscoped keys): read once, then only the
+ * scoped doc is used. Takes the injected clock as its time source. Legacy stock structures
+ * (fridge/pantry) are NOT adopted: the unified stock model starts empty — a pre-unification
+ * device re-syncs its stock from the server. */
+function migrateLegacyKitchen(at: number): StoredKitchenDoc {
+  const favorites = storage.getFavorites();
+  const weeklyPlan = storage.getWeeklyPlan();
+  const groceryList = storage.getGroceryList();
+  const hasLegacy = favorites.length > 0 || groceryList.length > 0;
+  if (!hasLegacy) return { ...EMPTY_DOC, weeklyPlan, groceryLists: freshGroceryLists() };
+  // Non-empty legacy sections count as changed now: they are pushed to the cloud once
+  // the account syncs (the validated migration: the device sends its data up).
+  const changed: string[] = [];
+  if (favorites.length) changed.push('favorites');
+  if (groceryList.length) changed.push('groceryLists');
+  const sections: Record<string, number> = {};
+  for (const name of changed) sections[name] = at;
+  return {
+    ...EMPTY_DOC,
+    favorites,
+    weeklyPlan,
+    groceryLists: groceryList.length ? wrapLegacyGroceryList(groceryList, '', null) : freshGroceryLists(),
+    sections,
+    pending: changed,
+  };
+}
+
 /** Wraps the legacy single list (items + note + spend) as the one default-named list. */
 function wrapLegacyGroceryList(items: GroceryList['items'], note: string, spent: number | null): StoredGroceryLists {
   const id = createId('grocery_list');
   return { lists: [{ id, name: DEFAULT_GROCERY_LIST_NAME, items, note, spent_tnd: spent }], activeId: id };
 }
 
-function migrateLegacyKitchen(): StoredKitchenDoc {
-  const legacy = storage.readLegacyKitchen();
-  if (!legacy) return { ...EMPTY_DOC, weeklyPlan: storage.getWeeklyPlan(), groceryLists: freshGroceryLists() };
-  // Non-empty legacy sections count as changed now: they are pushed to the cloud once
-  // the account syncs (the validated migration: the device sends its data up).
-  const now = Date.now();
-  const changed: string[] = [];
-  if (legacy.favorites.length) changed.push('favorites');
-  if (legacy.fridge.length) changed.push('fridge');
-  if (legacy.pantry.length) changed.push('pantry');
-  if (legacy.groceryList.length) changed.push('groceryLists');
-  const sections: Record<string, number> = {};
-  for (const name of changed) sections[name] = now;
-  return {
-    favorites: legacy.favorites,
-    fridge: legacy.fridge,
-    pantry: legacy.pantry,
-    weeklyPlan: legacy.weeklyPlan.length ? legacy.weeklyPlan : storage.getWeeklyPlan(),
-    groceryLists: legacy.groceryList.length ? wrapLegacyGroceryList(legacy.groceryList, '', null) : freshGroceryLists(),
-    sections,
-    pending: changed,
-    preferencesSyncedAt: null,
-    elements: {},
-    deviceClock: null,
-    lastSyncedAt: null,
-  };
-}
-
-/** Kitchen repository scoped by the current owner (wired in the container). The clock and the
- * device id are injectable so the tests drive time (domain rule: the clock is never read hidden). */
 export function createLocalKitchenRepository(
   scope: () => string,
   options: { now?: () => number; deviceId?: string } = {}
@@ -117,18 +107,7 @@ export function createLocalKitchenRepository(
     d.deviceClock ?? { physical: 0, counter: 0, device: options.deviceId ?? storage.deviceId() };
   const key = scope;
   const doc = (): StoredKitchenDoc => {
-    let current = ensureElementState(storage.getKitchenDoc(key()) ?? migrateLegacyKitchen(), now());
-    // Lot F1 (§ 7.2): a document without a stock section but with legacy fridge/pantry data
-    // is converted ONCE with the same core function as the server — same deterministic ids,
-    // same versions — and the migrated stock is saved back right away so this runs only
-    // once; the legacy sections/elements stay intact (rollback A).
-    if (current.stock === undefined) {
-      const migrated = buildStockFromLegacy(current, now());
-      if (migrated !== current) {
-        storage.saveKitchenDoc(key(), migrated);
-        current = migrated;
-      }
-    }
+    let current = ensureElementState(storage.getKitchenDoc(key()) ?? migrateLegacyKitchen(now()), now());
     if (current.groceryLists) return current;
     // One-time migration of a doc written before the named lists: the legacy single list
     // (items, note, spend) becomes the default-named list, saved back right away so this
@@ -140,8 +119,6 @@ export function createLocalKitchenRepository(
     );
     const migrated: StoredKitchenDoc = {
       favorites: current.favorites,
-      fridge: current.fridge,
-      pantry: current.pantry,
       weeklyPlan: current.weeklyPlan,
       groceryLists: lists,
       stock: current.stock,
@@ -202,71 +179,18 @@ export function createLocalKitchenRepository(
     return wrapped ? { ...d, elements } : d;
   }
 
-  /**
-   * Lot F1 § 7.2 — the local twin of the server conversion: a document without a stock
-   * section but with legacy fridge/pantry data builds its envelopes with the SAME core
-   * function (`convertLegacyElementSet`, five cases, echoes ignored), the SAME deterministic
-   * ids and the local versions carried as they are. The migrated stock is marked pending so
-   * it reaches the other devices; the legacy sections/elements stay untouched (rollback A).
-   * Returns the same reference when there is nothing to convert.
-   */
-  function buildStockFromLegacy(d: StoredKitchenDoc, at: number): StoredKitchenDoc {
-    const state = ensureElementState(d, at);
-    let stock: StockSection = {};
-    for (const location of STOCK_LOCATIONS) {
-      const set = state.elements[location];
-      if (set) stock = mergeStockSections(stock, convertLegacyElementSet(set, location));
-    }
-    if (Object.keys(stock).length === 0) return d;
-    return {
-      ...state,
-      stock,
-      sections: { ...state.sections, stock: at },
-      pending: state.pending.includes('stock') ? state.pending : [...state.pending, 'stock'],
-    };
-  }
-
-  /** Recomputes everything the stock derives: the two visible lists AND the local legacy
-   * cards (§ 7.4, projection purement locale — the device stays coherent with itself and
-   * the rollback A keeps working at any time of the window). */
-  function withDerivedLists(d: StoredKitchenDoc): StoredKitchenDoc {
-    const stock = d.stock ?? {};
-    return {
-      ...d,
-      fridge: stockDerivedPresence(stock, 'fridge'),
-      pantry: stockDerivedPresence(stock, 'pantry'),
-      elements: {
-        favorites: d.elements.favorites,
-        fridge: projectStockToLegacy(stock, 'fridge'),
-        pantry: projectStockToLegacy(stock, 'pantry'),
-      },
-    };
-  }
-
-  /** Applies one local stock change: records the change (time + pending) and refreshes the
-   * derived lists and the local legacy cards (their section times follow the stock's). */
-  const withStockApplied = (d: StoredKitchenDoc, at: number): StoredKitchenDoc => {
-    const marked = changed(d, 'stock');
-    const time = marked.sections.stock ?? at;
-    return {
-      ...withDerivedLists(marked),
-      sections: { ...marked.sections, fridge: time, pantry: time },
-    };
-  };
+  /** Applies one local stock change: records the change (time + pending). The presence
+   * list is always derived from the stock (nothing else to refresh in the unified model). */
+  const withStockApplied = (d: StoredKitchenDoc, _at: number): StoredKitchenDoc => changed(d, 'stock');
 
   /** Re-creates the deterministic presence entry of one ingredient (a re-add after a
    * deletion is a legitimate new event: bare presence, fresh version — an enriched entry
    * never comes back from a re-add, it must be re-created on purpose). */
-  const reAddPresence = (
-    stock: StockSection,
-    location: StockLocation,
-    ingredientId: string,
-    version: ElementVersion
-  ): StockSection => {
-    const presenceKey = presenceEntryId(location, ingredientId);
+  const reAddPresence = (stock: StockSection, ingredientId: string, version: ElementVersion): StockSection => {
+    const presenceKey = presenceEntryId(ingredientId);
     const existing = stock[presenceKey];
     if (existing?.state === 'active') return stock; // already present: nothing to add
-    return { ...stock, [presenceKey]: presenceEnvelope(location, ingredientId, version) };
+    return { ...stock, [presenceKey]: presenceEnvelope(ingredientId, version) };
   };
 
   /**
@@ -283,24 +207,23 @@ export function createLocalKitchenRepository(
    *   only speaks presence and would silently destroy that data (a tombstone carries no
    *   business data). The whole operation is refused; removing a BARE entry stays
    *   immediate.
-   * - `entries-cap` — the addition would exceed the entry cap of the location. Checked
+   * - `entries-cap` — the addition would exceed the GLOBAL entry cap. Checked
    *   only when the operation ADDS at least one entry: a removal always stays possible,
    *   so a stock already over the cap (legacy data) stays reducible.
    */
   const withListChangeToStock = (
     current: StoredKitchenDoc,
-    location: StockLocation,
     after: string[]
   ): StoredKitchenDoc | Extract<StockWriteOutcome, { ok: false }> => {
     const stockBefore = current.stock ?? {};
-    const before = stockDerivedPresence(stockBefore, location);
+    const before = stockDerivedPresence(stockBefore);
     if (before.length === after.length && before.every((id, i) => id === after[i])) return current;
     const adds = after.filter((id) => !before.includes(id));
     // Enrichment guard first (more specific reason), computed on the CURRENT stock: the
     // removal targets do not depend on the adds (they are other ingredients' entries).
     for (const id of before) {
       if (after.includes(id)) continue;
-      const target = stockRemovalTarget(stockBefore, location, id);
+      const target = stockRemovalTarget(stockBefore, id);
       if (!target) continue;
       const envelope = stockBefore[target];
       if (envelope?.state === 'active' && stockEntryIsEnriched(envelope.entry)) {
@@ -310,15 +233,15 @@ export function createLocalKitchenRepository(
     const tick = tickClock(clock(current), now());
     let stock = stockBefore;
     for (const id of adds) {
-      stock = reAddPresence(stock, location, id, tick.version);
+      stock = reAddPresence(stock, id, tick.version);
     }
     for (const id of before) {
       if (after.includes(id)) continue;
-      const target = stockRemovalTarget(stock, location, id);
+      const target = stockRemovalTarget(stock, id);
       if (!target) continue;
       stock = { ...stock, [target]: tombstonedFromEntry(stock[target], tick.version) };
     }
-    if (adds.length > 0 && !stockLocationWithinEntriesCap(stock, location)) {
+    if (adds.length > 0 && !stockWithinEntriesCap(stock)) {
       return { ok: false, reason: 'entries-cap' };
     }
     return withStockApplied({ ...current, deviceClock: tick.clock, stock }, now());
@@ -346,16 +269,10 @@ export function createLocalKitchenRepository(
   };
 
   const repository = {
-    loadFridge: () => stockDerivedPresence(doc().stock ?? {}, 'fridge'),
-    saveFridge: (ids: string[]): StockWriteOutcome => {
-      const next = withListChangeToStock(doc(), 'fridge', ids);
-      if ('reason' in next) return next; // refused: nothing was written, nothing to mark
-      storage.saveKitchenDoc(key(), next);
-      return { ok: true };
-    },
-    loadPantry: () => stockDerivedPresence(doc().stock ?? {}, 'pantry'),
-    savePantry: (ids: string[]): StockWriteOutcome => {
-      const next = withListChangeToStock(doc(), 'pantry', ids);
+    /** The presence list derived from the stock (unified model: one list). */
+    loadPresence: () => stockDerivedPresence(doc().stock ?? {}),
+    savePresence: (ids: string[]): StockWriteOutcome => {
+      const next = withListChangeToStock(doc(), ids);
       if ('reason' in next) return next; // refused: nothing was written, nothing to mark
       storage.saveKitchenDoc(key(), next);
       return { ok: true };
@@ -393,17 +310,16 @@ export function createLocalKitchenRepository(
         if (!parsed) return d; // malformed external data: read, refused, nothing stored
         const observed = newestStockVersion(parsed);
         const deviceClock = observed ? receiveVersion(clock(d), observed) : d.deviceClock;
-        return withDerivedLists({ ...d, deviceClock, stock: mergeStockSections(d.stock ?? {}, parsed) });
+        return { ...d, deviceClock, stock: mergeStockSections(d.stock ?? {}, parsed) };
       }),
 
-    /** Explicit global clear of one location (clearFridge/clearPantry): tombstones of EVERY
-     *  entry of the location with one clock tick (one user action) — distinct from a single
-     *  removal (E3, one entry per action). */
-    clearStockLocation: (location: StockLocation): void =>
+    /** Explicit global clear of the whole stock: tombstones of EVERY active entry with one
+     * clock tick (one user action) — distinct from a single removal (E3, one entry per action). */
+    clearStock: (): void =>
       withDoc((d) => {
         const tick = tickClock(clock(d), now());
-        const stock = tombstoneStockLocation(d.stock ?? {}, location, tick.version);
-        if (stock === d.stock) return d; // nothing active at this location: nothing to clear
+        const stock = tombstoneAllEntries(d.stock ?? {}, tick.version);
+        if (stock === d.stock) return d; // nothing active: nothing to clear
         return withStockApplied({ ...d, deviceClock: tick.clock, stock }, now());
       }),
 
@@ -417,21 +333,12 @@ export function createLocalKitchenRepository(
         const merged = mergeElementSets(state.elements[section] ?? EMPTY_ELEMENT_SET, parsed);
         const observed = newestVersion(parsed);
         const deviceClock = observed ? receiveVersion(clock(state), observed) : state.deviceClock;
-        let next: StoredKitchenDoc = {
+        return {
           ...state,
           deviceClock,
-          favorites: section === 'favorites' ? presentIds(merged) : state.favorites,
+          favorites: presentIds(merged),
           elements: { ...state.elements, [section]: merged },
         } as StoredKitchenDoc;
-        if (section !== 'favorites') {
-          // A legacy fridge/pantry section adopted from the server (or an old server document)
-          // is converted into the stock with the SAME core function as the server: the two
-          // conversions converge (same deterministic ids, same versions carried) — § 7.2.
-          const location: StockLocation = section;
-          const candidates = convertLegacyElementSet(parsed, location);
-          next = { ...next, stock: mergeLegacyCandidates(next.stock ?? {}, candidates) };
-        }
-        return withDerivedLists(next);
       }),
 
     /** Empties the whole kitchen document of this scope (a device that has not synced within
@@ -452,11 +359,9 @@ export function createLocalKitchenRepository(
   const ledger: KitchenSyncLedger = {
     hasData: () => {
       const current = doc();
-      if (current.favorites.length || current.fridge.length || current.pantry.length) return true;
+      if (current.favorites.length) return true;
       if (current.groceryLists?.lists.some((list) => list.items.length > 0)) return true;
-      if (current.stock && Object.keys(current.stock).length > 0) return true;
-      // The scoped document is written on the first change: fall back to the legacy keys
-      return storage.readLegacyKitchen() !== null;
+      return Boolean(current.stock && Object.keys(current.stock).length > 0);
     },
     pending: () => doc().pending,
     sectionTimes: () => doc().sections,

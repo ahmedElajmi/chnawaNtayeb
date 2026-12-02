@@ -4,7 +4,7 @@ import type { RecipeFacts } from './analysis';
 /**
  * Score from 0 to 100: share of the recipe the user can cook with what they have.
  * Only key and secondary ingredients count (a key one weighs more); a replacement counts
- * a little less than the real thing; missing pantry staples only remove a few points.
+ * a little less than the real thing; missing stock staples only remove a few points.
  */
 export function scoreRecipe(facts: RecipeFacts, { scoring }: Pick<MatchingConfig, 'scoring'>): number {
   let total = 0;

@@ -101,16 +101,15 @@ const put = async (path: string, body: unknown, token: string) =>
 const section = (value: unknown, updated_at = 1000) => ({ value, updated_at });
 
 /** Registry reads: the units page (its legacy and target forms across the transition)
- *  plus every ingredient get the stock validation may issue. */
+ * plus every ingredient get the stock validation may issue. */
 const registryReads = (): number => (paged.get('units') ?? 0) + (paged.get('unit_translations') ?? 0);
 const ingredientGets = (): number => [...gets.keys()].filter((k) => k.startsWith('ingredients:')).length;
 
 const registryEnvelope = (ingredientId: string, physical: number) => ({
   state: 'active',
   entry: {
-    id: `st_fridge_${ingredientId}`,
+    id: `st_${ingredientId}`,
     ingredient_id: ingredientId,
-    location: 'fridge',
     origin: 'manual',
     added_at: '2026-01-01T10:00:00Z',
   },
@@ -118,34 +117,27 @@ const registryEnvelope = (ingredientId: string, physical: number) => ({
 });
 
 describe('kitchen registry preload (loaded only when a stock validation can happen)', () => {
-  let freshToken = '';
-  let legacyToken = '';
+  let token = '';
 
-  it('creates two client accounts to test with', async () => {
-    for (const [email, hold] of [
-      ['fresh@l4.co', (t: string) => (freshToken = t)],
-      ['legacy@l4.co', (t: string) => (legacyToken = t)],
-    ] as const) {
-      const res = await fetch(base + '/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email,
-          password: 'long-enough-1',
-          displayName: 'Test',
-          address: { line: '1 rue', region: 'tunis', city: 'Tunis', postalCode: '1000', country: 'TN' },
-        }),
-      });
-      const data = (await res.json()) as { token?: string };
-      hold(data.token ?? '');
-    }
-    expect(freshToken).not.toBe('');
-    expect(legacyToken).not.toBe('');
+  it('creates a client account to test with', async () => {
+    const res = await fetch(base + '/api/auth/register', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        email: 'preload@l4.co',
+        password: 'long-enough-1',
+        displayName: 'Test',
+        address: { line: '1 rue', region: 'tunis', city: 'Tunis', postalCode: '1000', country: 'TN' },
+      }),
+    });
+    const data = (await res.json()) as { token?: string };
+    token = data.token ?? '';
+    expect(token).not.toBe('');
   });
 
   it('a favorites-only push on a fresh account loads NO registry data', async () => {
     const readsBefore = registryReads() + ingredientGets();
-    const res = await put('/api/kitchen', { sections: { favorites: section(['r1']) } }, freshToken);
+    const res = await put('/api/kitchen', { sections: { favorites: section(['r1']) } }, token);
     expect(res.status).toBe(200);
     expect(registryReads() + ingredientGets()).toBe(readsBefore);
   });
@@ -153,47 +145,23 @@ describe('kitchen registry preload (loaded only when a stock validation can happ
   it('a push carrying a stock section loads the registries (unchanged behavior)', async () => {
     const res = await put(
       '/api/kitchen',
-      { sections: { stock: section({ st_fridge_ing1: registryEnvelope('ing1', 1000) }, 1000) } },
-      freshToken
+      { sections: { stock: section({ st_ing1: registryEnvelope('ing1', 1000) }, 1000) } },
+      token
     );
     expect(res.status).toBe(200);
     expect(registryReads()).toBeGreaterThanOrEqual(1);
     expect(ingredientGets()).toBeGreaterThanOrEqual(1);
   });
 
-  it('a push with a legacy fridge section loads the registries (candidates to validate)', async () => {
-    const res = await put(
-      '/api/kitchen',
-      {
-        sections: {
-          fridge: section({ added: { ing2: { physical: 2000, counter: 0, device: 'test' } }, removed: {} }, 2000),
-        },
-      },
-      freshToken
-    );
+  it('a favorites-only push on an account whose stock is stored loads nothing (no conversion anymore)', async () => {
+    // The account now holds a stored stock section: without the legacy conversion the
+    // merge has no stock candidates to validate, so a favorites-only push reads nothing
+    const readsBefore = registryReads() + ingredientGets();
+    const res = await put('/api/kitchen', { sections: { favorites: section(['r3']) } }, token);
     expect(res.status).toBe(200);
-    expect(registryReads()).toBeGreaterThanOrEqual(1);
-  });
-
-  it('an account with stored legacy cards keeps converting them on any push (validation stays available)', async () => {
-    // Give the second account stored legacy cards first (their own push reads the registries)
-    await put(
-      '/api/kitchen',
-      {
-        sections: {
-          fridge: section({ added: { ing1: { physical: 1000, counter: 0, device: 'test' } }, removed: {} }, 1000),
-        },
-      },
-      legacyToken
-    );
-    // A favorites-only push on THIS account still converts the stored legacy cards into
-    // stock candidates inside the merge: the push must SUCCEED (the registries were
-    // available when the validation needed them — warm cache or fresh read) and the
-    // document must now carry the stock section the conversion created
-    const res = await put('/api/kitchen', { sections: { favorites: section(['r3']) } }, legacyToken);
-    expect(res.status).toBe(200);
+    expect(registryReads() + ingredientGets()).toBe(readsBefore);
     const data = (await res.json()) as { doc?: { sections?: Record<string, { value?: unknown }> } };
     const stock = (data.doc?.sections?.stock?.value ?? {}) as Record<string, unknown>;
-    expect(Object.keys(stock)).toContain('st_fridge_ing1');
+    expect(Object.keys(stock)).toContain('st_ing1'); // the stored stock is untouched
   });
 });

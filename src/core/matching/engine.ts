@@ -17,7 +17,7 @@ import type { AvailabilityAssessment } from '../kitchen/availability';
 import { sortBySearchScore } from '../search/documents';
 
 /**
- * "Warini chnowa ntayeb": which recipes can I cook with my fridge?
+ * "Warini chnowa ntayeb": which recipes can I cook with my stock?
  *
  * Pipeline, one module per step (each one tested and replaceable):
  *   filters.ts   → keep the recipes matching the user's filters
@@ -30,7 +30,6 @@ import { sortBySearchScore } from '../search/documents';
 
 export interface MatchContext {
   /** Ingredients always available at home (salt, oil...), from the user's preferences */
-  pantryIds?: string[];
   /** Ingredient catalog (role inference, missing cost) */
   catalog?: Ingredient[];
   /** Engine settings; the defaults when absent */
@@ -66,14 +65,9 @@ export interface MatchResults {
 const indexCatalog = (catalog: Ingredient[] = []) => new Map(catalog.map((i) => [i.id, i]));
 
 /** Detailed availability and score of one recipe (also used by the recipe screen). */
-export function analyzeRecipe(recipe: Recipe, fridgeIds: Iterable<string>, ctx: MatchContext = {}): RecipeAnalysis {
+export function analyzeRecipe(recipe: Recipe, presentIds: Iterable<string>, ctx: MatchContext = {}): RecipeAnalysis {
   const config = ctx.config ?? DEFAULT_MATCHING_CONFIG;
-  const facts = analyzeAvailability(
-    recipe,
-    createAvailability(fridgeIds, ctx.pantryIds),
-    indexCatalog(ctx.catalog),
-    config
-  );
+  const facts = analyzeAvailability(recipe, createAvailability(presentIds), indexCatalog(ctx.catalog), config);
   const analysis: RecipeAnalysis = { ...facts, score: scoreRecipe(facts, config) };
   if (ctx.stock) {
     const lookup = ctx.lookup ?? seedUnitLookup();
@@ -85,7 +79,7 @@ export function analyzeRecipe(recipe: Recipe, fridgeIds: Iterable<string>, ctx: 
 
 interface Analyzed {
   related: MatchingResult[];
-  /** Recipes kept by the filters but unrelated to the fridge (classified as no tier) */
+  /** Recipes kept by the filters but unrelated to the stock (classified as no tier) */
   unrelated: MatchingResult[];
   config: MatchingConfig;
   today: string;
@@ -93,15 +87,15 @@ interface Analyzed {
 
 function analyzeAll(
   recipes: Recipe[],
-  fridgeIds: string[],
+  presentIds: string[],
   filters: FilterOptions | undefined,
   ctx: MatchContext
 ): Analyzed {
   const config = ctx.config ?? DEFAULT_MATCHING_CONFIG;
-  const availability = createAvailability(fridgeIds, ctx.pantryIds);
+  const availability = createAvailability(presentIds);
   const ingredientsById = indexCatalog(ctx.catalog);
   const keep = createRecipeFilter(filters);
-  const situation = { fridgeIsEmpty: fridgeIds.length === 0, isSearching: !!filters?.searchQuery?.trim() };
+  const situation = { stockIsEmpty: presentIds.length === 0, isSearching: !!filters?.searchQuery?.trim() };
 
   const related: MatchingResult[] = [];
   const unrelated: MatchingResult[] = [];
@@ -118,21 +112,21 @@ function analyzeAll(
       missing_staples: facts.missingStaples,
       substitutions: facts.substitutions,
       missing_cost: facts.missingCost,
-      fridge_used: facts.fridgeUsed,
+      present_used: facts.presentUsed,
       tier: tier ?? 'ideas',
     });
   }
   return { related, unrelated, config, today: ctx.today ?? new Date().toISOString().slice(0, 10) };
 }
 
-/** Suggestions for the fridge: only the recipes related to it, grouped by tier. */
+/** Suggestions for the stock: only the recipes related to it, grouped by tier. */
 export function matchRecipes(
   recipes: Recipe[],
-  fridgeIds: string[],
+  presentIds: string[],
   filters?: FilterOptions,
   ctx: MatchContext = {}
 ): MatchResults {
-  const { related, config, today } = analyzeAll(recipes, fridgeIds, filters, ctx);
+  const { related, config, today } = analyzeAll(recipes, presentIds, filters, ctx);
   const byTier = (tier: MatchingResult['tier']) =>
     rankTier(
       related.filter((r) => r.tier === tier),
@@ -146,30 +140,30 @@ export function matchRecipes(
 const NO_SUGGESTIONS: MatchResults = { ready: [], almost: [], ideas: [], totalMatches: 0 };
 
 /**
- * Fridge suggestions shown to the user: with an empty fridge every recipe would be an "idea",
+ * Stock suggestions shown to the user: with an empty stock every recipe would be an "idea",
  * which is the catalog, not a suggestion, so there are none. Every screen counts them this way.
  */
-export function fridgeSuggestions(
+export function stockSuggestions(
   recipes: Recipe[],
-  fridgeIds: string[],
+  presentIds: string[],
   filters?: FilterOptions,
   ctx: MatchContext = {}
 ): MatchResults {
-  return fridgeIds.length === 0 ? NO_SUGGESTIONS : matchRecipes(recipes, fridgeIds, filters, ctx);
+  return presentIds.length === 0 ? NO_SUGGESTIONS : matchRecipes(recipes, presentIds, filters, ctx);
 }
 
 /**
- * The whole catalog (with the filters applied), each recipe analyzed against the fridge:
- * the fridge suggestions first (ready → almost → ideas), then every other recipe.
+ * The whole catalog (with the filters applied), each recipe analyzed against the stock:
+ * the stock suggestions first (ready → almost → ideas), then every other recipe.
  * Unrelated recipes are returned with the "ideas" tier.
  */
 export function browseRecipes(
   recipes: Recipe[],
-  fridgeIds: string[],
+  presentIds: string[],
   filters?: FilterOptions,
   ctx: MatchContext = {}
 ): MatchingResult[] {
-  const { related, unrelated, config, today } = analyzeAll(recipes, fridgeIds, filters, ctx);
+  const { related, unrelated, config, today } = analyzeAll(recipes, presentIds, filters, ctx);
   const tiers: MatchingResult['tier'][] = ['ready', 'almost', 'ideas'];
   const list = [
     ...tiers.flatMap((tier) =>

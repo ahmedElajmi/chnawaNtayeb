@@ -7,7 +7,6 @@ import {
   type MatchResults,
   type MatchTier,
 } from '@/core/matching';
-import { DEFAULT_PANTRY_STAPLES } from '@/core/preferences';
 import { cls, IngredientChips, Section } from './ui';
 import { useLanguage } from '@/app/providers/LanguageContext';
 import { format, type BackofficeTexts } from '../i18n/backofficeTexts';
@@ -75,8 +74,7 @@ export function MatchingSimulator({
   const b = useBackofficeText();
   const [fridge, setFridge] = useState<string[]>([]);
   const run = useCallback(
-    (config: MatchingConfig) =>
-      matchRecipes(recipes, fridge, undefined, { pantryIds: DEFAULT_PANTRY_STAPLES, catalog: ingredients, config }),
+    (config: MatchingConfig) => matchRecipes(recipes, fridge, undefined, { catalog: ingredients, config }),
     [recipes, fridge, ingredients]
   );
   const before = useMemo(() => run(published), [run, published]);

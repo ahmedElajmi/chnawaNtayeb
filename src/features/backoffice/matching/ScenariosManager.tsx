@@ -8,7 +8,6 @@ import {
   type MatchTier,
   type ScenarioResult,
 } from '@/core/matching';
-import { DEFAULT_PANTRY_STAPLES } from '@/core/preferences';
 import { useMatchingScenarios } from '@/app/ContainerContext';
 import { downloadTextFile } from '@/shared/ui/download';
 import { ScenarioEditorModal } from './ScenarioEditorModal';
@@ -40,7 +39,6 @@ function ScenarioPreview({
   const results = useMemo(
     () =>
       matchRecipes(recipes, scenario.fridge, scenario.filters, {
-        pantryIds: scenario.pantry ?? DEFAULT_PANTRY_STAPLES,
         catalog: ingredients,
         config,
       }),

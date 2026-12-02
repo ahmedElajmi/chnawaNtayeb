@@ -132,7 +132,6 @@ describe('kitchen routes over HTTP', () => {
       {
         sections: {
           favorites: section(['r1', 'r2']),
-          fridge: section(['ing1']),
           groceryList: section([{ id: 'g1', name: 'Œufs', quantity: 6, unit: 'pièce' }]),
         },
       },
@@ -267,19 +266,11 @@ describe('kitchen routes over HTTP', () => {
       { Authorization: `Bearer ${token}` }
     );
     expect(badValue.status).toBe(400);
-    // Nothing was written by the refused calls (the groceryMeta section comes from an earlier test);
-    // the stock section (from the converted legacy fridge push) and the projected pantry card are there too
+    // Nothing was written by the refused calls (the groceryMeta and groceryList sections
+    // come from earlier tests); no unknown section name ever lands
     const read = await get('/api/kitchen', { Authorization: `Bearer ${token}` });
     const data = (await read.json()) as { doc: { sections: Record<string, unknown> } };
-    expect(Object.keys(data.doc.sections).sort()).toEqual([
-      'favorites',
-      'fridge',
-      'groceryList',
-      'groceryMeta',
-      'pantry',
-      'stock',
-      'weeklyPlan',
-    ]);
+    expect(Object.keys(data.doc.sections).sort()).toEqual(['favorites', 'groceryList', 'groceryMeta', 'weeklyPlan']);
   });
 
   it('keeps the kitchen out of the public data endpoints', async () => {

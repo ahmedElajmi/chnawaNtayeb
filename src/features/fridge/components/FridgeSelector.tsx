@@ -1,7 +1,7 @@
 import React, { useState, useMemo } from 'react';
-import { Search, Sparkles, Trash2, Check, ArrowRight, Package, X, ChevronDown } from 'lucide-react';
+import { Search, Sparkles, Trash2, Check, ArrowRight, X, ChevronDown } from 'lucide-react';
 import { useLanguage } from '@/app/providers/LanguageContext';
-import { Ingredient, STAPLE_INGREDIENT_IDS, ingredientPriceRange, ingredientPurchaseUnitLabel } from '@/core/catalog';
+import { Ingredient, ingredientPriceRange, ingredientPurchaseUnitLabel } from '@/core/catalog';
 import type { NewGroceryItem } from '@/core/grocery';
 import { sortBySearchScore } from '@/core/search';
 import { categoryUsage, categoryWithDescendants } from '@/core/categories';
@@ -16,8 +16,6 @@ import confetti from 'canvas-confetti';
 interface FridgeSelectorProps {
   allIngredients: Ingredient[];
   selectedIds: string[];
-  pantryIds: string[];
-  onTogglePantry: (id: string) => void;
   usedIngredientIds: Set<string>;
   onToggleIngredient: (id: string) => void;
   onClearAll: () => void;
@@ -35,8 +33,6 @@ const SELECTED_PREVIEW_COUNT = 12;
 export const FridgeSelector: React.FC<FridgeSelectorProps> = ({
   allIngredients,
   selectedIds,
-  pantryIds,
-  onTogglePantry,
   usedIngredientIds,
   onToggleIngredient,
   onClearAll,
@@ -50,17 +46,11 @@ export const FridgeSelector: React.FC<FridgeSelectorProps> = ({
   const [showAllSelected, setShowAllSelected] = useState(false);
 
   const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const pantrySet = useMemo(() => new Set(pantryIds), [pantryIds]);
   const selectedIngredients = useMemo(() => {
     const byId = new Map(allIngredients.map((i) => [i.id, i]));
     return selectedIds.map((id) => byId.get(id)).filter((i): i is Ingredient => !!i);
   }, [allIngredients, selectedIds]);
   const visibleSelected = showAllSelected ? selectedIngredients : selectedIngredients.slice(0, SELECTED_PREVIEW_COUNT);
-  // Pantry candidates: usual staples + anything the user already put in the pantry
-  const pantryCandidates = useMemo(
-    () => allIngredients.filter((i) => STAPLE_INGREDIENT_IDS.has(i.id) || pantrySet.has(i.id)),
-    [allIngredients, pantrySet]
-  );
 
   // Managed categories (tree): the families first, then the sub-categories of the open one; only
   // the categories holding ingredients are offered
@@ -211,43 +201,6 @@ export const FridgeSelector: React.FC<FridgeSelectorProps> = ({
         </div>
       </div>
 
-      {/* Pantry: always-available items, never counted as missing */}
-      <details
-        className="group rounded-2xl bg-card border border-line"
-        open={pantryIds.length === 0 ? true : undefined}
-      >
-        <summary className="flex items-center gap-2 p-3 sm:p-4 cursor-pointer list-none">
-          <Package className="w-4 h-4 text-brand-text shrink-0" />
-          <span className="text-sm font-bold text-ink">{t.pantryTitle}</span>
-          <span className="text-xs text-ink-muted">({pantryIds.length})</span>
-          <span className="ml-auto text-xs text-ink-muted group-open:rotate-180 transition-transform">▾</span>
-        </summary>
-        <div className="px-3 sm:px-4 pb-4 space-y-2">
-          <p className="text-xs text-ink-muted">{t.pantryDesc}</p>
-          <div className="flex flex-wrap gap-1.5">
-            {pantryCandidates.map((ing) => {
-              const on = pantrySet.has(ing.id);
-              return (
-                <button
-                  key={ing.id}
-                  type="button"
-                  aria-pressed={on}
-                  onClick={() => onTogglePantry(ing.id)}
-                  className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold border transition ${
-                    on
-                      ? 'bg-brand text-on-brand border-brand'
-                      : 'bg-surface text-ink-muted border-line hover:border-brand'
-                  }`}
-                >
-                  {on && <Check className="w-3 h-3" />}
-                  {getIngredientName(ing)}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </details>
-
       {/* Category Pills (Functional Filter Buttons) */}
       <div className="flex items-center gap-1.5 overflow-x-auto pb-1 no-scrollbar">
         {categories.map((cat) => {
@@ -296,7 +249,6 @@ export const FridgeSelector: React.FC<FridgeSelectorProps> = ({
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-2.5">
         {filteredIngredients.map((ing) => {
           const isChosen = selectedSet.has(ing.id);
-          const inPantry = pantrySet.has(ing.id);
           const isUnused = !usedIngredientIds.has(ing.id);
           const name = getIngredientName(ing);
 
@@ -338,9 +290,7 @@ export const FridgeSelector: React.FC<FridgeSelectorProps> = ({
                   <span className="text-[10px] text-slate-400 dark:text-slate-500 truncate">
                     {isUnused
                       ? t.noRecipeYet
-                      : inPantry && !isChosen
-                        ? t.inPantry
-                        : `${formatPriceRange(ingredientPriceRange(ing), t.currency)} / ${ingredientPurchaseUnitLabel(ing)}`}
+                      : `${formatPriceRange(ingredientPriceRange(ing), t.currency)} / ${ingredientPurchaseUnitLabel(ing)}`}
                   </span>
                 </span>
               </button>

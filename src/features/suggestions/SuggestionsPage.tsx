@@ -10,14 +10,14 @@ import { RecipeListTabs } from '@/features/recipes/components/RecipeListTabs';
 import { RecipeGrid } from '@/features/recipes/RecipeGrid';
 import { RecipeCategoryBrowser } from '@/features/recipes/components/RecipeCategoryBrowser';
 
-/** Recipes suggested for the fridge, grouped by tier (ready / almost / ideas). */
+/** Recipes suggested by the stock, grouped by tier (ready / almost / ideas). */
 export function SuggestionsPage() {
   const { t } = useLanguage();
-  const { fridge } = useKitchen();
+  const { presence } = useKitchen();
   const [filters, setFilters] = useRecipeFiltersInUrl(PATHS.suggestions);
   const catalog = useRecipeCatalog(filters);
   const { ready, almost, ideas } = useRecipeMatches(filters);
-  const fridgeIsEmpty = fridge.length === 0;
+  const stockIsEmpty = presence.length === 0;
   const total = ready.length + almost.length + ideas.length;
 
   const tiers: { id: RecipeFilters['tier']; title: string; desc: string; dot: string; list: MatchingResult[] }[] = [
@@ -48,10 +48,10 @@ export function SuggestionsPage() {
       <RecipeListTabs
         active={PATHS.suggestions}
         catalogCount={catalog.length}
-        suggestionsCount={fridgeIsEmpty ? null : total}
+        suggestionsCount={stockIsEmpty ? null : total}
       />
 
-      {fridgeIsEmpty ? (
+      {stockIsEmpty ? (
         emptyState(t.suggestionsEmptyTitle, t.suggestionsEmptyDesc)
       ) : (
         <>

@@ -1,12 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { initialIngredients, initialRecipes } from '../catalog';
-import { DEFAULT_PANTRY_STAPLES } from '../preferences';
 import { DEFAULT_MATCHING_CONFIG, resolveMatchingConfig } from './config';
 import { matchRecipes } from './engine';
 
 const run = (fridge: string[], config = DEFAULT_MATCHING_CONFIG) =>
   matchRecipes(initialRecipes, fridge, undefined, {
-    pantryIds: DEFAULT_PANTRY_STAPLES,
     catalog: initialIngredients,
     config,
   });
@@ -61,7 +59,6 @@ describe('settings change the suggestions without changing the code', () => {
     };
     const on = (today: string) =>
       matchRecipes(initialRecipes, fridge, undefined, {
-        pantryIds: DEFAULT_PANTRY_STAPLES,
         catalog: initialIngredients,
         config,
         today,
@@ -77,7 +74,7 @@ describe('settings change the suggestions without changing the code', () => {
   });
 
   it('substitution rules come from the settings', () => {
-    const fridge = ['ing_oeuf', 'ing_farine', 'ing_lait', 'ing_sucre'];
+    const fridge = ['ing_oeuf', 'ing_farine', 'ing_lait', 'ing_sucre', 'ing_huile_olive'];
     const pancakes = (config = DEFAULT_MATCHING_CONFIG) =>
       [...run(fridge, config).ready, ...run(fridge, config).almost].find(
         (r) => r.recipe.id === 'rec_int_42_pancakes_moelleux'

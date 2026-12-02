@@ -11,7 +11,7 @@ const result = (over: Partial<MatchingResult>): MatchingResult => ({
   missing_staples: [],
   substitutions: [],
   missing_cost: { min: 0, max: 0 },
-  fridge_used: 0,
+  present_used: 0,
   tier: 'ideas',
   ...over,
 });

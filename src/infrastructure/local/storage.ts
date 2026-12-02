@@ -15,7 +15,6 @@ import {
 const KEYS = {
   RECIPES: 'chnowa_recipes_v1',
   INGREDIENTS: 'chnowa_ingredients_v1',
-  FRIDGE_SELECTED: 'chnowa_fridge_selected_v1',
   FAVORITES: 'chnowa_favorites_v1',
   WEEKLY_PLAN: 'chnowa_weekly_plan_v1',
   GROCERY_LIST: 'chnowa_grocery_list_v1',
@@ -36,8 +35,6 @@ export interface StoredGroceryLists {
 /** Kitchen data of one scope (an account uid, or 'local' for a device used without one). */
 export interface StoredKitchenDoc {
   favorites: string[];
-  fridge: string[];
-  pantry: string[];
   weeklyPlan: DayPlan[];
   /** The named shopping lists; undefined while the doc still holds the legacy single list */
   groceryLists?: StoredGroceryLists;
@@ -51,8 +48,8 @@ export interface StoredKitchenDoc {
   pending: string[];
   /** When the preferences mirror was last confirmed by the server (null = never) */
   preferencesSyncedAt: number | null;
-  /** Element-set state of the three set sections (added/removed versions per id, @/core/kitchen) */
-  elements: { favorites?: ElementSet; fridge?: ElementSet; pantry?: ElementSet };
+  /** Element-set state of the favorites section (added/removed versions per id, @/core/kitchen) */
+  elements: { favorites?: ElementSet };
   /** The typed stock of entries (lot F1): one canonical envelope per entry id; absent while
    *  the doc still holds only the legacy lists (converted once by ensureStockState) */
   stock?: StockSection;
@@ -170,23 +167,6 @@ class StorageService {
     } catch {}
   }
 
-  // --- FRIDGE SELECTIONS ---
-  getFridgeSelected(): string[] {
-    try {
-      const data = localStorage.getItem(KEYS.FRIDGE_SELECTED);
-      // New users start with an empty fridge: suggestions must reflect *their* fridge
-      return data ? JSON.parse(data) : [];
-    } catch {
-      return [];
-    }
-  }
-
-  saveFridgeSelected(ids: string[]): void {
-    try {
-      localStorage.setItem(KEYS.FRIDGE_SELECTED, JSON.stringify(ids));
-    } catch {}
-  }
-
   // --- FAVORITES ---
   getFavorites(): string[] {
     try {
@@ -291,8 +271,6 @@ class StorageService {
       if (!doc || typeof doc !== 'object') return null;
       return {
         favorites: Array.isArray(doc.favorites) ? doc.favorites.map(String) : [],
-        fridge: Array.isArray(doc.fridge) ? doc.fridge.map(String) : [],
-        pantry: Array.isArray(doc.pantry) ? doc.pantry.map(String) : [],
         weeklyPlan: Array.isArray(doc.weeklyPlan)
           ? doc.weeklyPlan.map((day) => migrateDayPlan(day, initialRecipes))
           : DEFAULT_WEEKLY_PLAN,
@@ -339,33 +317,16 @@ class StorageService {
     }
     return id;
   }
-
-  /** Kitchen data written by earlier versions (unscoped keys): read once, then only the scoped doc is used. */
-  readLegacyKitchen(): {
-    favorites: string[];
-    fridge: string[];
-    pantry: string[];
-    weeklyPlan: DayPlan[];
-    groceryList: GroceryItem[];
-  } | null {
-    const favorites = this.getFavorites();
-    const fridge = this.getFridgeSelected();
-    const weeklyPlan = this.getWeeklyPlan();
-    const groceryList = this.getGroceryList();
-    const pantry = this.getPreferences().pantryStaples ?? [];
-    if (!favorites.length && !fridge.length && !groceryList.length && !pantry.length) return null;
-    return { favorites, fridge, pantry, weeklyPlan, groceryList };
-  }
 }
 
 /** The element-set state of the three set sections, read through the core parser (unknown/malformed dropped).
  *  Own persisted state is read UNBOUNDED (lot F1 A4, option α): the caps are an admission policy —
  *  re-reading the device's own maps never silently drops the oldest versions. */
-function readElementSets(raw: unknown): { favorites?: ElementSet; fridge?: ElementSet; pantry?: ElementSet } {
-  const out: { favorites?: ElementSet; fridge?: ElementSet; pantry?: ElementSet } = {};
+function readElementSets(raw: unknown): { favorites?: ElementSet } {
+  const out: { favorites?: ElementSet } = {};
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return out;
   const shape = raw as Record<string, unknown>;
-  for (const name of ['favorites', 'fridge', 'pantry'] as const) {
+  for (const name of ['favorites'] as const) {
     const parsed = parseElementSetUnbounded(shape[name]);
     if (parsed) out[name] = parsed;
   }

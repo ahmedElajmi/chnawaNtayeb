@@ -1,7 +1,7 @@
 /**
- * Stock entries (lot F1): one typed business model of what the fridge and the pantry
- * contain — presence first, quantity when it is known. `StockEntry` is the business model
- * only: it knows neither storage nor synchronization (the HLC versions travel in the
+ * Stock entries (lot F1, unified model): one typed business model of what the user's home
+ * stock contains — presence first, quantity when it is known. `StockEntry` is the business
+ * model only: it knows neither storage nor synchronization (the HLC versions travel in the
  * `StockEnvelope` wrapper types below, a separate contract; the architecture guard keeps
  * both apart). See the F1 functional dossier § 4 and the execution dossier § 4–7.
  *
@@ -10,18 +10,8 @@
  * HLC comparison (`version` vs `removed`), never by the declared `state` field alone.
  */
 
-import {
-  ELEMENT_SET_LIMITS,
-  RESERVED_SYNC_DEVICE,
-  compareVersions,
-  type ElementSet,
-  type ElementVersion,
-} from './elementSets';
+import { ELEMENT_SET_LIMITS, compareVersions, type ElementVersion } from './elementSets';
 import { withoutUndefined } from '../shared';
-
-/** The two functional views of the app (B-F1-1 ✅): same model, distinct views. */
-export type StockLocation = 'fridge' | 'pantry';
-export const STOCK_LOCATIONS: readonly StockLocation[] = ['fridge', 'pantry'];
 
 export type StockEntryOrigin = 'manual' | 'photo' | 'import';
 export const STOCK_ORIGINS: readonly StockEntryOrigin[] = ['manual', 'photo', 'import'];
@@ -36,8 +26,6 @@ export interface StockEntry {
   id: string;
   /** Reference to the catalog's technical ingredient id (never a name or a mutable code). */
   ingredient_id: string;
-  /** Where the item physically lives; the two functional views stay distinct. */
-  location: StockLocation;
   /** Absent = presence only (« j'en possède ») — NEVER zero, unlimited or sufficient. */
   quantity?: number;
   /** Required together with `quantity`; stable reference to the unit registry. */
@@ -65,8 +53,6 @@ export interface StockTombstoneStub {
   id: string;
   /** The ingredient the entry was attached to (projection aggregation key). */
   ingredient_id: string;
-  /** Which view the entry belonged to. */
-  location: StockLocation;
 }
 
 /** One entry as it travels: a typed, non-ambiguous union of the two canonical states. The
@@ -121,8 +107,8 @@ export interface StockValidationContext {
  *  lot (E4), never fixed without one. Exceeding a bound is an explicit refusal, never a
  *  silent truncation. */
 export const STOCK_LIMITS = {
-  /** Active entries per location (aligned with the legacy `added` cap). */
-  entries: 300,
+  /** ACTIVE entries of the whole stock (global cap, unified model). */
+  entries: 600,
   /** Tombstones of the whole stock (aligned with the legacy `removed` cap). */
   tombstones: 2000,
   /** Characters of one entry id (§ 5: the worst escaped id stays under the common
@@ -183,15 +169,15 @@ const ESCAPE_MARKER = '.';
 const HEX_WIDTH = 6; // every code point (up to U+10FFFF) fits in 6 hex digits
 
 /**
- * Deterministic presence-entry id: `st_<location>_<tail>`. Injective over ALL Unicode
- * strings — the two tail families are disjoint (raw tails never contain the escape marker
- * and never match the reserved pattern; escaped tails contain the marker or are reserved),
- * every code point escapes to a fixed-width 6-hex token, so distinct sources always give
+ * Deterministic presence-entry id: `st_<tail>`. Injective over ALL Unicode strings — the
+ * two tail families are disjoint (raw tails never contain the escape marker and never
+ * match the reserved pattern; escaped tails contain the marker or are reserved), every
+ * code point escapes to a fixed-width 6-hex token, so distinct sources always give
  * distinct ids and `decode ∘ encode` is the identity. Empty sources are refused explicitly;
  * a result beyond the id bound is refused by `entryIdWithinBounds` at validation — never
  * truncated, never silently replaced.
  */
-export function presenceEntryId(location: StockLocation, ingredientId: string): string {
+export function presenceEntryId(ingredientId: string): string {
   if (ingredientId.length === 0) {
     throw new Error('presenceEntryId: empty ingredient id');
   }
@@ -205,14 +191,14 @@ export function presenceEntryId(location: StockLocation, ingredientId: string): 
     return out;
   };
   const tail = SAFE_TAIL.test(ingredientId) && !RESERVED_ID.test(ingredientId) ? ingredientId : escape(ingredientId);
-  return `st_${location}_${tail}`;
+  return `st_${tail}`;
 }
 
 /** Round-trip decoder — contract: `decode(location, encode(location, id)) === id` for every
  *  source id. Not a validator: ids reaching this function were produced by
  *  `presenceEntryId`; the section parser validates ids independently. */
-export function decodePresenceEntryId(location: StockLocation, entryId: string): string {
-  const prefix = `st_${location}_`;
+export function decodePresenceEntryId(entryId: string): string {
+  const prefix = 'st_';
   if (!entryId.startsWith(prefix)) throw new Error('decodePresenceEntryId: wrong prefix');
   const tail = entryId.slice(prefix.length);
   let out = '';
@@ -229,10 +215,10 @@ export function decodePresenceEntryId(location: StockLocation, entryId: string):
   return out;
 }
 
-/** True when the id is a decodable deterministic presence id of this location. */
-export function isDecodablePresenceEntryId(location: StockLocation, entryId: string): boolean {
-  if (!entryId.startsWith(`st_${location}_`)) return false;
-  const tail = entryId.slice(`st_${location}_`.length);
+/** True when the id is a decodable deterministic presence id. */
+export function isDecodablePresenceEntryId(entryId: string): boolean {
+  if (!entryId.startsWith('st_')) return false;
+  const tail = entryId.slice('st_'.length);
   for (let i = 0; i < tail.length; i++) {
     if (tail[i] === ESCAPE_MARKER) {
       const hex = tail.slice(i + 1, i + 1 + HEX_WIDTH);
@@ -279,7 +265,6 @@ export function checkStockEntryStructure(entry: StockEntry): string | null {
   ) {
     return 'ingredient-id';
   }
-  if (entry.location !== 'fridge' && entry.location !== 'pantry') return 'location';
   if (!STOCK_ORIGINS.includes(entry.origin)) return 'origin';
   if (typeof entry.added_at !== 'string' || !isIsoInstant(entry.added_at)) return 'added-at';
   if (entry.quantity !== undefined) {
@@ -341,6 +326,7 @@ export type StockWriteOutcome = { ok: true } | { ok: false; reason: 'entries-cap
  *  bare-presence shape is exactly { id, ingredient_id, location, origin, added_at } —
  *  everything else is information the model keeps. */
 export function stockEntryIsEnriched(entry: StockEntry): boolean {
+  // bare shape = { id, ingredient_id, origin, added_at }
   return (
     entry.quantity !== undefined ||
     entry.unit !== undefined ||
@@ -355,12 +341,11 @@ export function stockEntryIsEnriched(entry: StockEntry): boolean {
  *  deleted from the catalog between-whiles stays a legal stub reference). */
 export function parseStockTombstoneStub(raw: unknown): StockTombstoneStub | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
-  const shape = raw as { id?: unknown; ingredient_id?: unknown; location?: unknown };
+  const shape = raw as { id?: unknown; ingredient_id?: unknown };
   if (typeof shape.id !== 'string' || !isLegalEntryId(shape.id) || !entryIdWithinBounds(shape.id)) return null;
   if (typeof shape.ingredient_id !== 'string' || shape.ingredient_id.length === 0) return null;
-  if (shape.location !== 'fridge' && shape.location !== 'pantry') return null;
   // Extra business fields in a stub are ignored (tolerant parsing, § 4.2.4)
-  return { id: shape.id, ingredient_id: shape.ingredient_id, location: shape.location };
+  return { id: shape.id, ingredient_id: shape.ingredient_id };
 }
 
 /* ------------------------------------------------------------------ */
@@ -436,7 +421,6 @@ const parseEnvelopeEntry = (raw: unknown): StockEntry | null => {
   const candidate: StockEntry = {
     id: entry.id,
     ingredient_id: entry.ingredient_id,
-    location: entry.location,
     origin: entry.origin,
     added_at: entry.added_at,
   } as StockEntry;
@@ -465,16 +449,13 @@ export const tombstoneEnvelope = (stub: StockTombstoneStub, version: ElementVers
 /** The ACTIVE bare-presence envelope of the deterministic key, at the given version:
  *  created by a toggle or a legacy conversion (no invented quantity; `added_at` = the
  *  version's own date). */
-export const presenceEnvelope = (
-  location: StockLocation,
-  ingredientId: string,
-  version: ElementVersion
-): StockEnvelope =>
+/** The ACTIVE bare-presence envelope of the deterministic key, at the given version:
+ * created by a toggle (no invented quantity; `added_at` = the version's own date). */
+export const presenceEnvelope = (ingredientId: string, version: ElementVersion): StockEnvelope =>
   activeEnvelope(
     {
-      id: presenceEntryId(location, ingredientId),
+      id: presenceEntryId(ingredientId),
       ingredient_id: ingredientId,
-      location,
       origin: 'manual',
       added_at: isoFromPhysical(version.physical),
     },
@@ -491,12 +472,15 @@ export type StockTombstoneEnvelope = Extract<StockEnvelope, { state: 'tombstoned
  *  EXACTLY from the key — nothing invented, the key IS the data. Returns null for the
  *  defensive case (no stub, non-decodable id): the tombstone stays valid but is excluded
  *  from the projection attribution (signalled anomaly). */
+/** The stub of a tombstone, derived when possible (§ 4.2.1 bis): the stub travels with the
+ * tombstone; when absent, a deterministic id (`st_<ingredient>`) is re-derived EXACTLY from
+ * the key — nothing invented, the key IS the data. Returns null for the defensive case (no
+ * stub, non-decodable id): the tombstone stays valid but is excluded from the projection
+ * attribution (signalled anomaly). */
 export function stubOfTombstone(envelope: StockTombstoneEnvelope, key: string): StockTombstoneStub | null {
   if (envelope.stub) return envelope.stub;
-  for (const location of STOCK_LOCATIONS) {
-    if (isDecodablePresenceEntryId(location, key)) {
-      return { id: key, ingredient_id: decodePresenceEntryId(location, key), location };
-    }
+  if (isDecodablePresenceEntryId(key)) {
+    return { id: key, ingredient_id: decodePresenceEntryId(key) };
   }
   return null;
 }
@@ -620,31 +604,26 @@ export function readStockSection(raw: unknown): StockSection | null {
   return withinStockCaps(stock) ? stock : null;
 }
 
-/** Volume counts of a section (§ 10): active entries per location and total tombstones. */
-export function stockSectionCounts(stock: StockSection): {
-  active: Record<StockLocation, number>;
-  tombstones: number;
-} {
-  const active: Record<StockLocation, number> = { fridge: 0, pantry: 0 };
+/** Volume counts of a section (§ 10): ACTIVE entries of the whole stock and tombstones. */
+export function stockSectionCounts(stock: StockSection): { active: number; tombstones: number } {
+  let active = 0;
   let tombstones = 0;
   for (const envelope of Object.values(stock)) {
-    if (envelope.state === 'active') active[envelope.entry.location] += 1;
+    if (envelope.state === 'active') active += 1;
     else tombstones += 1;
   }
   return { active, tombstones };
 }
 
-/** True when the ACTIVE entries of ONE location stay within the cap (§ 10). Only this
- *  location is checked: a stock already over the cap at the other location (legacy data
- *  restored from a backup) must never block the writes of this one — a refusal that
- *  bricks every action is not a guard. The tombstone bound is deliberately NOT checked
- *  here: the deterministic presence ids cannot accumulate tombstones (a re-add replaces
- *  the tombstone at the same key), so only an over-cap legacy stock could reach it, and
- *  refusing removals because of old tombstones would brick the interface. */
-export function stockLocationWithinEntriesCap(stock: StockSection, location: StockLocation): boolean {
+/** True when the ACTIVE entries of the whole stock stay within the global cap (§ 10,
+ * unified model: one cap for the whole stock). The tombstone bound is deliberately NOT
+ * part of the local write guard: a re-add replaces the tombstone at the same key, so only
+ * an out-of-caps push could reach it — refusing removals because of old tombstones would
+ * brick the interface. */
+export function stockWithinEntriesCap(stock: StockSection): boolean {
   let active = 0;
   for (const envelope of Object.values(stock)) {
-    if (envelope.state === 'active' && envelope.entry.location === location) active += 1;
+    if (envelope.state === 'active') active += 1;
   }
   return active <= STOCK_LIMITS.entries;
 }
@@ -652,11 +631,7 @@ export function stockLocationWithinEntriesCap(stock: StockSection, location: Sto
 /** True when the section respects every volume bound (§ 10). */
 export function withinStockCaps(stock: StockSection): boolean {
   const counts = stockSectionCounts(stock);
-  return (
-    counts.active.fridge <= STOCK_LIMITS.entries &&
-    counts.active.pantry <= STOCK_LIMITS.entries &&
-    counts.tombstones <= STOCK_LIMITS.tombstones
-  );
+  return counts.active <= STOCK_LIMITS.entries && counts.tombstones <= STOCK_LIMITS.tombstones;
 }
 
 /* ------------------------------------------------------------------ */
@@ -739,15 +714,13 @@ export function purgeStockTombstones(stock: StockSection, retentionMs: number, n
 /* Derived presence (§ 6.1)                                             */
 /* ------------------------------------------------------------------ */
 
-/** The ingredient ids whose presence is derived at this location: the ACTIVE envelopes
- *  except the permanently exhausted ones (`permanent` + `exhausted_at`). The retired
- *  DLC/DDM properties are removed from the model (lot F2-L2-a3, migration M3): their
- *  effects were never applied here. Deduplicated in the map's insertion order — the same
- *  list the legacy section would derive. */
-export function stockDerivedPresence(stock: StockSection, location: StockLocation): string[] {
+/** The ingredient ids whose presence is derived from the stock: the ACTIVE envelopes
+ * except the permanently exhausted ones (`permanent` + `exhausted_at`). Deduplicated in
+ * the map's insertion order. */
+export function stockDerivedPresence(stock: StockSection): string[] {
   const seen = new Set<string>();
   for (const envelope of Object.values(stock)) {
-    if (envelope.state !== 'active' || envelope.entry.location !== location) continue;
+    if (envelope.state !== 'active') continue;
     if (envelope.entry.permanent === true && envelope.entry.exhausted_at !== undefined) continue;
     seen.add(envelope.entry.ingredient_id);
   }
@@ -758,17 +731,17 @@ export function stockDerivedPresence(stock: StockSection, location: StockLocatio
  * The entry ONE removal action targets (E3, validated 19/11/2026): the deterministic
  * presence entry first; otherwise the ACTIVE entry of the ingredient with the newest
  * `added_at`, ties broken by the lexicographically smallest id (stable). Null when the
- * ingredient holds no ACTIVE entry at this location (the next action then creates one).
+ * ingredient holds no ACTIVE entry (the next action then creates one).
  */
-export function stockRemovalTarget(stock: StockSection, location: StockLocation, ingredientId: string): string | null {
-  const deterministic = presenceEntryId(location, ingredientId);
+export function stockRemovalTarget(stock: StockSection, ingredientId: string): string | null {
+  const deterministic = presenceEntryId(ingredientId);
   const at = stock[deterministic];
-  if (at?.state === 'active' && at.entry.location === location) return deterministic;
+  if (at?.state === 'active') return deterministic;
   let target: { key: string; addedAt: string } | null = null;
   for (const [key, envelope] of Object.entries(stock)) {
     if (envelope.state !== 'active') continue;
     const candidate = envelope.entry;
-    if (candidate.location !== location || candidate.ingredient_id !== ingredientId) continue;
+    if (candidate.ingredient_id !== ingredientId) continue;
     if (!target || candidate.added_at > target.addedAt || (candidate.added_at === target.addedAt && key < target.key)) {
       target = { key, addedAt: candidate.added_at };
     }
@@ -777,30 +750,23 @@ export function stockRemovalTarget(stock: StockSection, location: StockLocation,
 }
 
 /** The canonical tombstone that replaces one ACTIVE envelope at a deletion (the stub is
- *  written from the real entry — never guessed, § 4.2.1 bis). */
+ * written from the real entry — never guessed, § 4.2.1 bis). */
 export function tombstonedFromEntry(envelope: StockEnvelope, version: ElementVersion): StockEnvelope {
   if (envelope.state !== 'active') return envelope;
-  return tombstoneEnvelope(
-    { id: envelope.entry.id, ingredient_id: envelope.entry.ingredient_id, location: envelope.entry.location },
-    version
-  );
+  return tombstoneEnvelope({ id: envelope.entry.id, ingredient_id: envelope.entry.ingredient_id }, version);
 }
 
 /**
- * Tombstones EVERY ACTIVE envelope of one location with the given version: the explicit
- * global clear (`clearFridge`/`clearPantry`), distinct from a single removal (E3). Pure:
- * the version is injected, the same stock always gives the same result. Returns the same
- * reference when the location holds nothing active.
+ * Tombstones EVERY ACTIVE envelope of the stock with the given version: the explicit
+ * global clear (`clearStock`), distinct from a single removal (E3). Pure: the version is
+ * injected, the same stock always gives the same result. Returns the same reference when
+ * the stock holds nothing active.
  */
-export function tombstoneStockLocation(
-  stock: StockSection,
-  location: StockLocation,
-  version: ElementVersion
-): StockSection {
+export function tombstoneAllEntries(stock: StockSection, version: ElementVersion): StockSection {
   let changed = false;
   const next: StockSection = {};
   for (const [key, envelope] of Object.entries(stock)) {
-    if (envelope.state === 'active' && envelope.entry.location === location) {
+    if (envelope.state === 'active') {
       changed = true;
       next[key] = tombstonedFromEntry(envelope, version);
       continue;
@@ -808,146 +774,4 @@ export function tombstoneStockLocation(
     next[key] = envelope;
   }
   return changed ? next : stock;
-}
-
-/* ------------------------------------------------------------------ */
-/* Legacy conversion (§ 7.1) and reverse projection (§ 7.4)             */
-/* ------------------------------------------------------------------ */
-
-/** The bare-presence entry a legacy add converts into: no invented quantity, no invented
- *  date — `added_at` is the version's own date (§ 7.1). */
-const barePresenceEntry = (
-  id: string,
-  ingredientId: string,
-  location: StockLocation,
-  physical: number
-): StockEntry => ({ id, ingredient_id: ingredientId, location, origin: 'manual', added_at: isoFromPhysical(physical) });
-
-/**
- * Converts one legacy element set (an old client's fridge or pantry card) into the stock
- * candidates: ONE deterministic envelope per ingredient id (`st_<location>_<id>`, § 5),
- * never two concurrent envelopes, the legacy versions carried verbatim (§ 7.1):
- * - `added` alone → ACTIVE (version = the add, kept as is);
- * - `removed` alone → canonical tombstone with the stub written from the REAL legacy key;
- * - `added > removed` → ACTIVE with the add version (the deletion travels as superseded);
- * - `removed > added` or an exact tie → tombstone (exact tie = deleted, ElementSet rule).
- *
- * Echo recognition: every version carrying the reserved device id is an echo of the
- * legacy projection, never a business operation — it is ignored (it creates, modifies and
- * reactivates nothing). A real modification (any other device id) converts normally; both
- * can coexist in the same card. Idempotent: replaying the conversion of the same card
- * produces the same candidates.
- */
-export function convertLegacyElementSet(set: ElementSet, location: StockLocation): StockSection {
-  const candidates: StockSection = {};
-  const ids = new Set([...Object.keys(set.added), ...Object.keys(set.removed)]);
-  for (const ingredientId of ids) {
-    const added = set.added[ingredientId];
-    const removed = set.removed[ingredientId];
-    const addedIsEcho = added?.device === RESERVED_SYNC_DEVICE;
-    const removedIsEcho = removed?.device === RESERVED_SYNC_DEVICE;
-    const key = presenceEntryId(location, ingredientId);
-    const stub = { id: key, ingredient_id: ingredientId, location };
-    if (addedIsEcho) {
-      // The echo added nothing: a real deletion converts alone
-      if (removed && !removedIsEcho) candidates[key] = tombstoneEnvelope(stub, removed);
-      continue;
-    }
-    if (!added) {
-      if (removed && !removedIsEcho) candidates[key] = tombstoneEnvelope(stub, removed);
-      continue;
-    }
-    if (!removed || removedIsEcho) {
-      candidates[key] = activeEnvelope(barePresenceEntry(key, ingredientId, location, added.physical), added);
-      continue;
-    }
-    const comparison = compareVersions(added, removed);
-    if (comparison > 0) {
-      candidates[key] = activeEnvelope(barePresenceEntry(key, ingredientId, location, added.physical), added, removed);
-    } else {
-      // removed > added, or an exact tie (deleted)
-      candidates[key] = tombstoneEnvelope(stub, removed);
-    }
-  }
-  return candidates;
-}
-
-/**
- * Merges legacy conversion candidates into the stock with the explicit protection of
- * § 7.1: a bare-presence ACTIVE candidate coming from the legacy NEVER replaces the
- * business data of an already-ACTIVE stored envelope (an enriched entry is never
- * impoverished by a legacy re-add) — the stored entry is kept and the version advances to
- * the max of the two (the legacy re-add is recorded as an event, never as an overwrite).
- * TOMBSTONED candidates follow the standard merge rules.
- */
-export function mergeLegacyCandidates(stock: StockSection, candidates: StockSection): StockSection {
-  const merged: StockSection = { ...stock };
-  for (const [key, candidate] of Object.entries(candidates)) {
-    const stored = merged[key];
-    if (!stored) {
-      merged[key] = candidate;
-      continue;
-    }
-    if (candidate.state === 'active' && stored.state === 'active') {
-      const version = compareVersions(stored.version, candidate.version) >= 0 ? stored.version : candidate.version;
-      merged[key] = version === stored.version ? stored : { ...stored, version };
-      continue;
-    }
-    merged[key] = mergeTwoEnvelopes(stored, candidate);
-  }
-  return merged;
-}
-
-/**
- * Projects the stock back onto the legacy element-set cards (§ 7.4, bidirectional
- * compatibility during the transition window): the server regenerates the fridge and the
- * pantry at every push from the current stock, so an old device keeps seeing every
- * modification of the migrated devices. Aggregation by `ingredient_id` (imposed): the
- * stock is indexed by entry id, the legacy cards by ingredient id. An ingredient is
- * present in the projected card if and only if at least ONE of its entries is ACTIVE.
- *
- * Version rule (§ 7.4): present → `added` = max of the ACTIVE versions, `removed` = max of
- * the tombstones (absent when none); when that `removed` dominates the `added` (skewed
- * clocks), the presence is re-positioned with a synthetic server version STRICTLY greater
- * than the tombstone — deterministic and pure (no clock is called). Absent → `removed`
- * alone is written, no `added` is invented. The synthetic version (reserved device id) is
- * never written into the stock and is recognized as an echo at the next conversion — the
- * full cycle converges to a fixed point (§ 7.4, demonstrated).
- */
-export function projectStockToLegacy(stock: StockSection, location: StockLocation): ElementSet {
-  const added: Record<string, ElementVersion> = {};
-  const removed: Record<string, ElementVersion> = {};
-  const active = new Map<string, ElementVersion>();
-  const deleted = new Map<string, ElementVersion>();
-  for (const [key, envelope] of Object.entries(stock)) {
-    if (envelope.state === 'active') {
-      if (envelope.entry.location !== location) continue;
-      const ingredientId = envelope.entry.ingredient_id;
-      const current = active.get(ingredientId);
-      active.set(ingredientId, !current || compareVersions(envelope.version, current) > 0 ? envelope.version : current);
-    } else {
-      // The stub carries the ingredient attachment; the defensive stub-less case is
-      // excluded from the attribution (signalled anomaly, never silent — § 4.2.1 bis)
-      const stub = stubOfTombstone(envelope, key);
-      if (!stub || stub.location !== location) continue;
-      const current = deleted.get(stub.ingredient_id);
-      deleted.set(
-        stub.ingredient_id,
-        !current || compareVersions(envelope.version, current) > 0 ? envelope.version : current
-      );
-    }
-  }
-  for (const [ingredientId, version] of active) {
-    const tombstone = deleted.get(ingredientId);
-    if (tombstone) removed[ingredientId] = tombstone;
-    added[ingredientId] =
-      tombstone && compareVersions(tombstone, version) >= 0
-        ? // Re-positioning: a synthetic version strictly greater than the dominant tombstone
-          { physical: tombstone.physical, counter: tombstone.counter + 1, device: RESERVED_SYNC_DEVICE }
-        : version;
-  }
-  for (const [ingredientId, version] of deleted) {
-    if (!active.has(ingredientId)) removed[ingredientId] = version; // no `added`: absent, nothing invented
-  }
-  return { added, removed };
 }

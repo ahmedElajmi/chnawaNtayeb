@@ -12,7 +12,6 @@ import {
   type ScenarioCheck,
   type ScenarioCheckKind,
 } from '@/core/matching';
-import { DEFAULT_PANTRY_STAPLES } from '@/core/preferences';
 import type { WriteResult } from '@/application';
 import { useCloseOnBack } from '@/shared/hooks/useCloseOnBack';
 import { useGuardedClose } from '@/shared/hooks/useGuardedClose';
@@ -330,7 +329,7 @@ export function ScenarioEditorModal({
   );
   const errors = useMemo(() => validateScenario(draft, catalog), [draft, catalog]);
   const result = useMemo(
-    () => evaluateScenario(draft, { recipes, ingredients, defaultPantry: DEFAULT_PANTRY_STAPLES, config }),
+    () => evaluateScenario(draft, { recipes, ingredients, config }),
     [draft, recipes, ingredients, config]
   );
 
@@ -394,25 +393,6 @@ export function ScenarioEditorModal({
               onChange={(fridge) => set({ fridge })}
               addLabel={b.engAddToFridge}
             />
-          </Field>
-
-          <Field label={b.engPantry}>
-            <label className="inline-flex items-center gap-1.5 text-xs text-ink">
-              <input
-                type="checkbox"
-                checked={draft.pantry !== undefined}
-                onChange={(e) => set({ pantry: e.target.checked ? [] : undefined })}
-              />
-              {b.engCustomPantry}
-            </label>
-            {draft.pantry !== undefined && (
-              <IngredientChips
-                ids={draft.pantry}
-                ingredients={ingredients}
-                onChange={(pantry) => set({ pantry })}
-                addLabel={b.engAddToPantry}
-              />
-            )}
           </Field>
 
           <Field label={b.engFilters}>

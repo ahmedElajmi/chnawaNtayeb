@@ -9,13 +9,13 @@ import { RecipeGrid } from './RecipeGrid';
 import { Skeleton } from '@/shared/ui/Skeleton';
 import { DEFAULT_RECIPE_FILTERS } from './recipeFilters';
 
-/** The whole recipe catalog, with filters (recipes that fit the fridge come first). */
+/** The whole recipe catalog, with filters (recipes that fit the stock come first). */
 export function RecipesPage() {
   const { t } = useLanguage();
   const [filters, setFilters] = useRecipeFiltersInUrl(PATHS.recipes);
   const catalog = useRecipeCatalog(filters);
   const { ready, almost, ideas } = useRecipeMatches(filters);
-  const { fridge } = useKitchen();
+  const { presence } = useKitchen();
   const { recipes, remoteChecked } = useCatalog();
 
   return (
@@ -24,7 +24,7 @@ export function RecipesPage() {
       <RecipeListTabs
         active={PATHS.recipes}
         catalogCount={catalog.length}
-        suggestionsCount={fridge.length === 0 ? null : ready.length + almost.length + ideas.length}
+        suggestionsCount={presence.length === 0 ? null : ready.length + almost.length + ideas.length}
       />
       <RecipeFilterBar filters={filters} setFilters={setFilters} />
       <RecipeCategoryBrowser filters={filters} setFilters={setFilters} />

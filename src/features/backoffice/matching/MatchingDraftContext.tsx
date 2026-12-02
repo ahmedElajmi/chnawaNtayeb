@@ -1,6 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { evaluateScenarios, type MatchingConfig, type ScenarioResult } from '@/core/matching';
-import { DEFAULT_PANTRY_STAPLES } from '@/core/preferences';
 import type { StoredMatchingSettings } from '@/application';
 import { useCatalog, useMatchingScenarios, useMatchingSettings } from '@/app/ContainerContext';
 import { format } from '../i18n/backofficeTexts';
@@ -54,12 +53,11 @@ export function MatchingDraftProvider({ children }: { children: ReactNode }) {
 
   const isDirty = useMemo(() => JSON.stringify(draft) !== JSON.stringify(published), [draft, published]);
   const draftResults = useMemo(
-    () => evaluateScenarios({ recipes, ingredients, defaultPantry: DEFAULT_PANTRY_STAPLES, config: draft }, scenarios),
+    () => evaluateScenarios({ recipes, ingredients, config: draft }, scenarios),
     [draft, recipes, ingredients, scenarios]
   );
   const publishedResults = useMemo(
-    () =>
-      evaluateScenarios({ recipes, ingredients, defaultPantry: DEFAULT_PANTRY_STAPLES, config: published }, scenarios),
+    () => evaluateScenarios({ recipes, ingredients, config: published }, scenarios),
     [published, recipes, ingredients, scenarios]
   );
   const listVersions = useCallback(() => matchingSettings.listVersions(), [matchingSettings]);

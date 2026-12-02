@@ -2,7 +2,7 @@ import type { DayPlan } from '@/core/planning';
 import type { AccountSummary, PasswordPolicy, RegistrationInput, UserProfile } from '@/core/accounts';
 
 export type { PasswordPolicy };
-import type { ElementSet, SetSectionName, StockLocation, StockSection, StockWriteOutcome } from '@/core/kitchen';
+import type { ElementSet, SetSectionName, StockSection, StockWriteOutcome } from '@/core/kitchen';
 import type { GroceryHistoryEntry, GroceryList } from '@/core/grocery';
 import type { MatchingConfig, MatchingScenario } from '@/core/matching';
 import type { UserPreferences } from '@/core/preferences';
@@ -96,15 +96,13 @@ export interface SearchEngine {
 
 /** The user's own kitchen data. */
 export interface KitchenRepository {
-  loadFridge(): string[];
-  /** Saves the fridge list as a diff against the stock: each added ingredient re-creates
-   *  its presence entry, each removed one is tombstoned. Refused (nothing written) when
-   *  the write would exceed the entry cap of the location or destroy a KEPT property of
-   *  an enriched entry (quantity, unit, permanent, exhausted_at, note). */
-  saveFridge(ids: string[]): StockWriteOutcome;
-  loadPantry(): string[];
-  /** Same rules as `saveFridge`, for the pantry. */
-  savePantry(ids: string[]): StockWriteOutcome;
+  /** The presence list derived from the stock (one entry per ingredient, dedup). */
+  loadPresence(): string[];
+  /** Saves the presence list as a diff against the stock: each added ingredient re-creates
+   * its presence entry, each removed one is tombstoned. Refused (nothing written) when
+   * the write would exceed the global entry cap or destroy a KEPT property of
+   * an enriched entry (quantity, unit, permanent, exhausted_at, note). */
+  savePresence(ids: string[]): StockWriteOutcome;
   loadFavorites(): string[];
   saveFavorites(ids: string[]): void;
   /** Element-set bookkeeping of one set section (added/removed versions per id, @/core/kitchen). */
@@ -125,9 +123,9 @@ export interface KitchenRepository {
   /** Merges a stock section coming from the server: the envelopes reconcile by HLC version
    *  (a deletion travels with its tombstone, an enriched entry is never impoverished). */
   mergeStock(remote: StockSection): void;
-  /** Explicit global clear of one location (clearFridge/clearPantry): tombstones of EVERY
-   *  entry of the location — distinct from the single removal of a toggle (E3). */
-  clearStockLocation(location: StockLocation): void;
+  /** Explicit global clear of the whole stock: tombstones of EVERY active entry —
+   * distinct from the single removal of a toggle (E3). */
+  clearStock(): void;
   loadWeeklyPlan(): DayPlan[];
   saveWeeklyPlan(plan: DayPlan[]): void;
   /** The named shopping lists of this scope, with the id of the active one. */
@@ -152,8 +150,6 @@ export interface RemoteKitchenSection<T> {
 
 export interface RemoteKitchenDocument {
   favorites?: RemoteKitchenSection<ElementSet>;
-  fridge?: RemoteKitchenSection<ElementSet>;
-  pantry?: RemoteKitchenSection<ElementSet>;
   /** The typed stock of entries (lot F1): one canonical envelope per entry id */
   stock?: RemoteKitchenSection<StockSection>;
   weeklyPlan?: RemoteKitchenSection<DayPlan[]>;
@@ -222,7 +218,7 @@ export interface GroceryHistoryGateway {
 
 /** Sync bookkeeping of the kitchen data on this device (what changed here, and when). */
 export interface KitchenSyncLedger {
-  /** True when this device holds kitchen data (favorites, fridge, pantry or list). */
+  /** True when this device holds kitchen data (favorites, stock presence or list). */
   hasData(): boolean;
   /** Sections changed locally and not confirmed by the server yet. */
   pending(): string[];
@@ -301,7 +297,7 @@ export interface MatchingScenarioRepository {
   replaceAll(scenarios: MatchingScenario[]): Promise<WriteResult>;
 }
 
-/** User preferences kept on the device (language, theme, pantry...). `at` records the
+/** User preferences kept on the device (language, theme...). `at` records the
  *  change time for the sync (a value adopted from the server carries its own time). */
 export interface PreferencesRepository {
   load(): UserPreferences;

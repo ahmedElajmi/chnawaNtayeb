@@ -15,7 +15,6 @@ const prefs: UserPreferences = {
   default_servings: 4,
   mode: 'light',
   themeId: '',
-  pantryStaples: [],
   dietary_filter: 'all',
 };
 

@@ -6,17 +6,16 @@ import { normalizeCategory } from '../catalog/course';
 import type { MatchingConfig } from './config';
 import type { Substitution } from './types';
 
-/** What the user has at home. */
+/** What the user has at home (unified stock: one presence set). */
 export interface Availability {
-  fridge: ReadonlySet<string>;
-  pantry: ReadonlySet<string>;
+  present: ReadonlySet<string>;
 }
 
-export function createAvailability(fridgeIds: Iterable<string>, pantryIds: Iterable<string> = []): Availability {
-  return { fridge: new Set(fridgeIds), pantry: new Set(pantryIds) };
+export function createAvailability(presentIds: Iterable<string>): Availability {
+  return { present: new Set(presentIds) };
 }
 
-const has = (a: Availability, id: string) => a.fridge.has(id) || a.pantry.has(id);
+const has = (a: Availability, id: string) => a.present.has(id);
 
 /** Status of one ingredient of a recipe. */
 export interface IngredientStatus {
@@ -38,8 +37,8 @@ export interface RecipeFacts {
   substitutions: Substitution[];
   keyAvailable: number;
   keyTotal: number;
-  /** Distinct fridge ingredients used by the recipe (directly or as a replacement) */
-  fridgeUsed: number;
+  /** Distinct stock ingredients used by the recipe (directly or as a replacement) */
+  presentUsed: number;
   /** Cost range of buying the missing key/secondary ingredients (one purchase unit each: 1 kg, 1 pack...) */
   missingCost: PriceRange;
 }
@@ -53,7 +52,7 @@ export function analyzeAvailability(
 ): RecipeFacts {
   const catalog = [...ingredientsById.values()];
   const course = normalizeCategory(recipe.category);
-  const fridgeUsed = new Set<string>();
+  const presentUsed = new Set<string>();
   const facts: RecipeFacts = {
     items: [],
     matched: [],
@@ -63,7 +62,7 @@ export function analyzeAvailability(
     substitutions: [],
     keyAvailable: 0,
     keyTotal: 0,
-    fridgeUsed: 0,
+    presentUsed: 0,
     missingCost: ZERO_PRICE,
   };
 
@@ -86,7 +85,7 @@ export function analyzeAvailability(
       );
       facts.matched.push(id);
       if (substitute) facts.substitutions.push({ ingredient_id: id, substitute_id: substitute });
-      if (availability.fridge.has(usedId)) fridgeUsed.add(usedId);
+      if (availability.present.has(usedId)) presentUsed.add(usedId);
       if (role === 'key') facts.keyAvailable++;
       continue;
     }
@@ -101,7 +100,7 @@ export function analyzeAvailability(
     if (missing) facts.missingCost = addPriceRanges(facts.missingCost, ingredientPriceRange(missing));
   }
 
-  facts.fridgeUsed = fridgeUsed.size;
+  facts.presentUsed = presentUsed.size;
   facts.missingCost = roundPriceRange(facts.missingCost);
   return facts;
 }

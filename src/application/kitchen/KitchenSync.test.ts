@@ -4,9 +4,7 @@ import { KitchenSync } from './KitchenSync';
 import {
   EMPTY_ELEMENT_SET,
   STALE_DEVICE_MS,
-  convertLegacyElementSet,
   mergeElementSets,
-  mergeLegacyCandidates,
   mergeStockSections,
   parseStockSection,
   presenceEntryId,
@@ -15,11 +13,10 @@ import {
   stockDerivedPresence,
   stockRemovalTarget,
   tombstonedFromEntry,
-  tombstoneStockLocation,
+  tombstoneAllEntries,
   wrapLegacyList,
   type ElementSet,
   type StockEnvelope,
-  type StockLocation,
   type StockSection,
   type StockWriteOutcome,
 } from '@/core/kitchen';
@@ -40,8 +37,6 @@ import type {
  * The sync engine is tested with in-memory fakes and a fake clock: the triggers (debounce,
  * visibility, start-up catch-up) are driven manually, like the server would see them.
  */
-
-type SectionName = 'favorites' | 'fridge' | 'pantry' | 'weeklyPlan' | 'groceryLists';
 
 const GROCERY_ITEM = { id: 'g1', name: 'Œufs', quantity: 6, unit: 'pièce', category: 'other', is_checked: false };
 
@@ -101,19 +96,17 @@ interface Harness {
   /** The fake host: fire the visibility callbacks, inspect the armed debounce timers */
   host: HostLifecycle & { fireHidden(): void; fireVisible(): void; armed(): number };
   owner: { uid: string | null };
-  preferences: PreferencesRepository & { saved: Partial<{ pantryStaples: string[]; themeId: string }>[] };
+  preferences: PreferencesRepository & { saved: Partial<{ themeId: string }>[] };
   /** Builds and starts ANOTHER sync engine over the SAME deps (gateway, kitchen, ledger,
    *  clock): simulates a page reload — the persisted archive is found again. */
   newEngine(): KitchenSync;
 }
 
-function makeHarness(initial?: Partial<Record<SectionName, unknown>>): Harness {
+function makeHarness(initial?: Record<string, unknown>): Harness {
   const time = { value: 1_000 };
   const owner = { uid: 'u1' as string | null };
   const data: Record<string, unknown> = {
     favorites: [],
-    fridge: [],
-    pantry: [],
     weeklyPlan: [DAY('mon')],
     groceryLists: groceryLists([list('l1')]),
     ...initial,
@@ -133,24 +126,22 @@ function makeHarness(initial?: Partial<Record<SectionName, unknown>>): Harness {
   const elements: Record<string, ElementSet> = {};
   let deviceClock = { physical: 0, counter: 0, device: 'test' };
   // Pre-existing lists (written before element sets existed) wrap once, like the real migration
-  for (const section of ['favorites', 'fridge', 'pantry'] as const) {
+  for (const section of ['favorites'] as const) {
     const legacyIds = initial?.[section];
     if (Array.isArray(legacyIds) && legacyIds.length) {
       elements[section] = wrapLegacyList(legacyIds as string[], 100)!;
     }
   }
-  // Lot F1: the stock of entries the visible fridge/pantry lists derive from (like the real
-  // migration, the legacy lists convert once with the same core function)
+  // The unified stock of entries the visible presence list derives from; the initial ids
+  // (written as `fridge`/`pantry` in the old model, now one list) seed bare envelopes
   const stock: Record<string, StockEnvelope> = {};
-  for (const location of ['fridge', 'pantry'] as const) {
-    const set = elements[location];
-    if (set) Object.assign(stock, convertLegacyElementSet(set, location));
+  const initialIds = [
+    ...((initial?.presence as string[]) ?? (initial?.fridge as string[]) ?? (initial?.pantry as string[]) ?? []),
+  ];
+  for (const id of initialIds) {
+    stock[presenceEntryId(id)] = presenceEnvelope(id, { physical: 100, counter: 0, device: 'test' });
   }
-  const presence = (location: StockLocation): string[] => stockDerivedPresence(stock, location);
-  const refreshDerived = (): void => {
-    data.fridge = presence('fridge');
-    data.pantry = presence('pantry');
-  };
+  const presence = (): string[] => stockDerivedPresence(stock);
 
   /** A local favorites save: the diff becomes versions, like the real repository records them. */
   const saveList = (section: 'favorites', ids: string[]): void => {
@@ -170,38 +161,35 @@ function makeHarness(initial?: Partial<Record<SectionName, unknown>>): Harness {
     }
   };
 
-  /** A local fridge/pantry save: the diff becomes stock envelopes (lot F1, like the real
+  /** A local presence save: the diff becomes stock envelopes (lot F1, like the real
    * repository records them) — the change is marked pending as the 'stock' section. */
-  const saveStockList = (location: StockLocation, ids: string[]): StockWriteOutcome => {
-    const before = presence(location);
+  const saveStockList = (ids: string[]): StockWriteOutcome => {
+    const before = presence();
     if (before.length === ids.length && before.every((id, i) => id === ids[i])) return { ok: true };
     const physical = Math.max(deviceClock.physical + 1, time.value);
     deviceClock = { physical, counter: 0, device: 'test' };
     const version = { ...deviceClock };
     for (const id of ids) {
       if (before.includes(id)) continue;
-      const key = presenceEntryId(location, id);
+      const key = presenceEntryId(id);
       if (stock[key]?.state === 'active') continue;
-      stock[key] = presenceEnvelope(location, id, version);
+      stock[key] = presenceEnvelope(id, version);
     }
     for (const id of before) {
       if (ids.includes(id)) continue;
-      const target = stockRemovalTarget(stock, location, id);
+      const target = stockRemovalTarget(stock, id);
       if (target) stock[target] = tombstonedFromEntry(stock[target], version);
     }
     if (!syncState.suspended) {
       ledgerData.pending.add('stock');
       ledgerData.times.stock = time.value;
     }
-    refreshDerived();
     return { ok: true };
   };
 
   const repo: KitchenRepository = {
-    loadFridge: () => presence('fridge'),
-    saveFridge: (ids) => saveStockList('fridge', ids),
-    loadPantry: () => presence('pantry'),
-    savePantry: (ids) => saveStockList('pantry', ids),
+    loadPresence: () => presence(),
+    savePresence: (ids) => saveStockList(ids),
     loadFavorites: () => data.favorites as string[],
     saveFavorites: (ids) => saveList('favorites', ids),
     loadWeeklyPlan: () => data.weeklyPlan as never,
@@ -225,39 +213,30 @@ function makeHarness(initial?: Partial<Record<SectionName, unknown>>): Harness {
     saveStock: (next) => {
       for (const key of Object.keys(stock)) delete stock[key];
       Object.assign(stock, parseStockSection(next) ?? {});
-      refreshDerived();
     },
     mergeStock: (remote) => {
       const parsed = parseStockSection(remote);
       if (!parsed) return;
       Object.assign(stock, mergeStockSections(stock, parsed));
-      refreshDerived();
     },
-    clearStockLocation: (location) => {
+    clearStock: () => {
       const physical = Math.max(deviceClock.physical + 1, time.value);
       deviceClock = { physical, counter: 0, device: 'test' };
-      Object.assign(stock, tombstoneStockLocation(stock, location, { ...deviceClock }));
-      refreshDerived();
+      Object.assign(stock, tombstoneAllEntries(stock, { ...deviceClock }));
     },
     mergeElementSet: (section, remote) => {
       const merged = mergeElementSets(elements[section] ?? EMPTY_ELEMENT_SET, remote);
       elements[section] = merged;
-      if (section !== 'favorites') {
-        // Like the real adapter: a legacy fridge/pantry section adopted from the server
-        // converts into the stock with the same core function (§ 7.2)
-        Object.assign(stock, mergeLegacyCandidates(stock, convertLegacyElementSet(remote, section)));
-      }
       if (section === 'favorites') data.favorites = presentIds(merged);
-      else refreshDerived();
     },
     resetLocal: () => {
-      for (const section of ['favorites', 'fridge', 'pantry', 'weeklyPlan'] as const) {
+      for (const section of ['favorites', 'weeklyPlan'] as const) {
         data[section] = [];
       }
       // Like the real adapter: the named lists fall back to one fresh empty default list
       const fresh = list('fresh');
       data.groceryLists = groceryLists([fresh]);
-      for (const section of ['favorites', 'fridge', 'pantry'] as const) delete elements[section];
+      for (const section of ['favorites'] as const) delete elements[section];
       for (const key of Object.keys(stock)) delete stock[key];
       ledgerData.pending.clear();
       for (const key of Object.keys(ledgerData.times)) delete ledgerData.times[key];
@@ -266,7 +245,7 @@ function makeHarness(initial?: Partial<Record<SectionName, unknown>>): Harness {
   const kitchen = new KitchenStore(repo);
 
   const preferences: Harness['preferences'] = {
-    load: () => ({ language: 'fr', default_servings: 2, mode: 'light', pantryStaples: [], themeId: 'classic' }),
+    load: () => ({ language: 'fr', default_servings: 2, mode: 'light', themeId: 'classic' }),
     save: (patch, at) => {
       preferences.saved.push(patch);
       ledgerData.prefs.changed = at ?? time.value;
@@ -446,13 +425,13 @@ describe('the kitchen sync engine', () => {
 
     h.kitchen.toggleFavorite('r1');
     h.kitchen.toggleFavorite('r2');
-    h.kitchen.toggleFridgeItem('ing1');
+    h.kitchen.toggleStockItem('ing1');
     await vi.advanceTimersByTimeAsync(2000);
     expect(h.gateway.pushes).toHaveLength(1);
     expect(presentIds(h.gateway.pushes[0].favorites!.value)).toEqual(['r0', 'r1', 'r2']);
-    // The fridge change travels as its stock section: one deterministic presence envelope
+    // The stock change travels as its stock section: one deterministic presence envelope
     const stock = h.gateway.pushes[0].stock!.value as StockSection;
-    expect(stockDerivedPresence(stock, 'fridge')).toEqual(['ing1']);
+    expect(stockDerivedPresence(stock)).toEqual(['ing1']);
     expect(h.sync.getState().pending).toBe(0);
   });
 
@@ -480,12 +459,17 @@ describe('the kitchen sync engine', () => {
       groceryLists: groceryLists([list('l1', [GROCERY_ITEM])]),
     });
     h.ledger.times.favorites = 100;
-    h.ledger.times.fridge = 100;
+    h.ledger.times.stock = 100;
     h.ledger.times.weeklyPlan = 100;
     h.ledger.times.groceryLists = 100;
     h.gateway.remote = {
       favorites: { value: elementSet(['r1', 'r2'], [], 500), updatedAt: 500 },
-      fridge: { value: elementSet(['ing2'], [], 500), updatedAt: 500 },
+      stock: {
+        value: {
+          [presenceEntryId('ing2')]: presenceEnvelope('ing2', { physical: 500, counter: 0, device: 'remote' }),
+        },
+        updatedAt: 500,
+      },
       weeklyPlan: { value: [DAY('mon', 'remote1')], updatedAt: 500 },
       groceryLists: {
         value: groceryLists(
@@ -499,7 +483,7 @@ describe('the kitchen sync engine', () => {
     await vi.runAllTimersAsync();
 
     expect(h.kitchen.getState().favorites).toEqual(['r1', 'r2']);
-    expect(h.kitchen.getState().fridge).toEqual(['ing1', 'ing2']);
+    expect(h.kitchen.getState().presence).toEqual(['ing1', 'ing2']);
     expect(h.kitchen.getState().weeklyPlan[0].lunch.plat_id).toBe('remote1');
     expect(h.kitchen.getState().groceryLists.map((l) => l.id)).toEqual(['l1', 'l2']);
     expect(h.kitchen.getState().activeGroceryListId).toBe('l2');
@@ -522,7 +506,7 @@ describe('the kitchen sync engine', () => {
     h.gateway.remote = {
       stock: {
         value: {
-          [presenceEntryId('fridge', 'ingX')]: presenceEnvelope('fridge', 'ingX', {
+          [presenceEntryId('ingX')]: presenceEnvelope('ingX', {
             physical: 900,
             counter: 0,
             device: 'devB',
@@ -534,7 +518,7 @@ describe('the kitchen sync engine', () => {
     h.time.value += 61_000;
     h.host.fireVisible();
     await vi.runAllTimersAsync();
-    expect(h.kitchen.getState().fridge).toEqual(['ingX']);
+    expect(h.kitchen.getState().presence).toEqual(['ingX']);
     expect(h.ledger.pendingSet.size).toBe(0);
     expect(h.gateway.pushes).toHaveLength(0);
 
@@ -542,7 +526,7 @@ describe('the kitchen sync engine', () => {
     h.gateway.remote = {
       stock: {
         value: {
-          [presenceEntryId('pantry', 'ingY')]: presenceEnvelope('pantry', 'ingY', {
+          [presenceEntryId('ingY')]: presenceEnvelope('ingY', {
             physical: 400,
             counter: 0,
             device: 'devC',
@@ -554,14 +538,15 @@ describe('the kitchen sync engine', () => {
     h.time.value += 61_000;
     h.host.fireVisible();
     await vi.runAllTimersAsync();
-    expect(h.kitchen.getState().pantry).toEqual([]);
+    // ingY was NOT merged (strictly older section): the presence keeps only ingX
+    expect(h.kitchen.getState().presence).toEqual(['ingX']);
   });
 
   it('never pushes a stock section stamped 0: 0 means "never written", the device clock goes out (lot F1)', async () => {
     const h = makeHarness({ fridge: ['ing1'] });
     h.sync.start();
     await vi.runAllTimersAsync();
-    h.kitchen.toggleFridgeItem('ing1'); // a change flushes the pending stock section
+    h.kitchen.toggleStockItem('ing1'); // a change flushes the pending stock section
     h.ledger.times.stock = 0; // a persisted 0 adopted from an earlier server build (it once
     // stamped its converted stock sections 0 — the server half of D3): the device heals by
     // sending its own clock instead, which the fixed server accepts
@@ -742,7 +727,7 @@ describe('the kitchen sync engine', () => {
     expect(h.gateway.pulls).toBe(1);
   });
 
-  it('pushes the changed preferences with the same debounce (without the pantry)', async () => {
+  it('pushes the changed preferences with the same debounce', async () => {
     const h = makeHarness();
     h.sync.start();
     await vi.runAllTimersAsync();

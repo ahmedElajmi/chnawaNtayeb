@@ -150,7 +150,7 @@ export const RecipeCard: React.FC<RecipeCardProps> = ({
         </div>
 
         {/* Why this suggestion: what is missing (key ingredients highlighted) and substitutions used */}
-        {(tier === 'almost' || (tier === 'ideas' && missing_ingredients.length > 0 && result.fridge_used > 0)) && (
+        {(tier === 'almost' || (tier === 'ideas' && missing_ingredients.length > 0 && result.present_used > 0)) && (
           <p className="mt-2 text-[11px] text-accent-text font-medium line-clamp-2 bg-accent/10 px-2 py-1 rounded-md">
             {t.missingLabel} :{' '}
             {missingList.map((m, i) => (

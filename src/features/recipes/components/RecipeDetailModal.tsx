@@ -23,7 +23,6 @@ interface RecipeDetailModalProps {
   onToggleFavorite: (recipeId: string) => void;
   allIngredients: Ingredient[];
   selectedFridgeIds: string[];
-  pantryIds: string[];
   onAddMissingToGrocery: (
     missingIngs: (NewGroceryItem & { category?: string })[],
     listId?: string,
@@ -46,7 +45,6 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
   onToggleFavorite,
   allIngredients,
   selectedFridgeIds,
-  pantryIds,
   onAddMissingToGrocery,
   groceryLists,
   matchingConfig,
@@ -97,9 +95,8 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
     .filter((n): n is string => !!n && !!n.trim() && n.trim() !== name)
     .join(' · ');
 
-  // Same analysis as the suggestions (fridge + pantry + substitutes + ingredient roles)
+  // Same analysis as the suggestions (stock presence + substitutes + ingredient roles)
   const analysis = analyzeRecipe(recipe, selectedFridgeIds, {
-    pantryIds,
     catalog: allIngredients,
     config: matchingConfig,
     // The quantitative layer (F2): live conversion knowledge + F1 stock, as on the
@@ -111,7 +108,6 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
   });
   const missingKeySet = new Set(analysis.missingKey);
   const cost = getRecipeCost(recipe, allIngredients);
-  const missingStapleSet = new Set(analysis.missingStaples);
   const substituteOf = new Map(analysis.substitutions.map((s) => [s.ingredient_id, s.substitute_id]));
   const matchedSet = new Set(analysis.matched);
 
@@ -126,8 +122,7 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
     optional?: boolean;
   };
   const availableItems: Row[] = [];
-  const missingItems: Row[] = []; // to buy
-  const stapleItems: Row[] = []; // pantry items not ticked: just a reminder
+  const missingItems: Row[] = []; // to buy (a missing staple is a buy in the unified stock)
 
   scaledList.forEach((item) => {
     const ing = allIngredients.find((i) => i.id === item.ingredient_id);
@@ -142,7 +137,6 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
       optional: item.is_optional,
     };
     if (matchedSet.has(item.ingredient_id)) availableItems.push(row);
-    else if (missingStapleSet.has(item.ingredient_id)) stapleItems.push(row);
     else if (!item.is_optional) missingItems.push(row);
   });
 
@@ -392,17 +386,6 @@ export const RecipeDetailModal: React.FC<RecipeDetailModalProps> = ({
                   </p>
                 )}
               </>
-            )}
-
-            {/* Pantry reminders (never block the recipe) */}
-            {stapleItems.length > 0 && (
-              <p className="pt-1 text-[11px] text-ink-muted">
-                {t.pantryReminder}{' '}
-                {stapleItems
-                  .map((s) => (s.ing ? getIngredientName(s.ing) : ''))
-                  .filter(Boolean)
-                  .join(', ')}
-              </p>
             )}
           </div>
 

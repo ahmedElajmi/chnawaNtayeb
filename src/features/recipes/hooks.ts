@@ -3,7 +3,7 @@ import { useLocation, useNavigate, type Location } from 'react-router';
 import {
   browseRecipes,
   engineStockView,
-  fridgeSuggestions,
+  stockSuggestions,
   type FilterOptions,
   type MatchContext,
   type MatchingResult,
@@ -47,7 +47,7 @@ const toFilterOptions = (
 /** Shared inputs of the two recipe lists. */
 function useMatchingInputs(filters: RecipeFilters) {
   const { recipes, ingredients } = useCatalog();
-  const { fridge, pantry, favorites } = useKitchen();
+  const { presence, favorites } = useKitchen();
   const { config } = useMatchingSettings();
   const searchMatches = useSearchMatches('recipes', filters.query ?? '');
   const { tree } = useCategories('recipe');
@@ -59,11 +59,11 @@ function useMatchingInputs(filters: RecipeFilters) {
   const lookup = useUnitRegistryLookup();
   const { kitchen } = useKitchen();
   // The imperative `kitchen.stock()` read re-derives the projection per visible change of
-  // the lists (fridge/pantry) — the lint flags these deps as non-reactive on purpose.
+  // the presence list — the lint flags these deps as non-reactive on purpose.
   const stockView = useMemo(
     () => engineStockView(kitchen.stock()),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [fridge, pantry]
+    [presence]
   );
   const unitDocs = useMemo(
     () => container.unitRegistry.getState().ingredientUnits.filter((row) => row.deleted !== true),
@@ -79,7 +79,6 @@ function useMatchingInputs(filters: RecipeFilters) {
     const keep = (list: MatchingResult[]) =>
       filters.favoritesOnly ? list.filter((r) => favorites.includes(r.recipe.id)) : list;
     const ctx: MatchContext = {
-      pantryIds: pantry,
       catalog: ingredients,
       config,
       stock: stockView.entries,
@@ -87,23 +86,35 @@ function useMatchingInputs(filters: RecipeFilters) {
       unitDocs,
       lookup,
     };
-    return { recipes, fridge, options: toFilterOptions(filters, searchMatches, categoryIds), ctx, keep };
-  }, [recipes, ingredients, fridge, pantry, favorites, filters, config, searchMatches, categoryIds, stockView, unitDocs, lookup]);
+    return { recipes, presence, options: toFilterOptions(filters, searchMatches, categoryIds), ctx, keep };
+  }, [
+    recipes,
+    ingredients,
+    presence,
+    favorites,
+    filters,
+    config,
+    searchMatches,
+    categoryIds,
+    stockView,
+    unitDocs,
+    lookup,
+  ]);
 }
 
-/** Recipes the user can cook with their fridge, grouped by tier, with the given filters applied (none when the fridge is empty). */
+/** Recipes the user can cook with their stock, grouped by tier, with the given filters applied (none when the stock is empty). */
 export function useRecipeMatches(filters: RecipeFilters): RecipeMatches {
-  const { recipes, fridge, options, ctx, keep } = useMatchingInputs(filters);
+  const { recipes, presence, options, ctx, keep } = useMatchingInputs(filters);
   return useMemo(() => {
-    const result = fridgeSuggestions(recipes, fridge, options, ctx);
+    const result = stockSuggestions(recipes, presence, options, ctx);
     return { ready: keep(result.ready), almost: keep(result.almost), ideas: keep(result.ideas) };
-  }, [recipes, fridge, options, ctx, keep]);
+  }, [recipes, presence, options, ctx, keep]);
 }
 
-/** Every recipe of the catalog with the given filters applied (fridge suggestions first). */
+/** Every recipe of the catalog with the given filters applied (stock suggestions first). */
 export function useRecipeCatalog(filters: RecipeFilters): MatchingResult[] {
-  const { recipes, fridge, options, ctx, keep } = useMatchingInputs(filters);
-  return useMemo(() => keep(browseRecipes(recipes, fridge, options, ctx)), [recipes, fridge, options, ctx, keep]);
+  const { recipes, presence, options, ctx, keep } = useMatchingInputs(filters);
+  return useMemo(() => keep(browseRecipes(recipes, presence, options, ctx)), [recipes, presence, options, ctx, keep]);
 }
 
 /** State carried by the recipe address when it is opened over another screen. */
