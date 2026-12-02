@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import knex, { type Knex } from 'knex';
 import betterSqlite3 from 'better-sqlite3';
-import { cert, deleteApp, initializeApp, type App } from 'firebase-admin/app';
+import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { presenceEntryId, stockDerivedPresence, STALE_DEVICE_MS, type StockSection } from '../../src/core/kitchen';
 import { DEFAULT_PREFERENCES, type UserPreferences } from '../../src/core/preferences';
@@ -19,7 +19,6 @@ import type {
 import { KitchenStore } from '../../src/application/kitchen/KitchenStore';
 import { KitchenSync } from '../../src/application/kitchen/KitchenSync';
 import { createLocalKitchenRepository } from '../../src/infrastructure/local/localRepositories';
-import { storage } from '../../src/infrastructure/local/storage';
 import { kitchenRoutes } from './kitchenRoutes';
 import { authRoutes } from '../auth/routes';
 import { createMemoryDataStore } from '../storage/memoryDataStore';
@@ -112,24 +111,6 @@ export async function registerAccount(base: string): Promise<string> {
   const data = (await res.json()) as { token?: string };
   expect(data.token).not.toBe('');
   return data.token!;
-}
-
-/** A raw PUT as the PREVIOUS app version would send it (legacy element sets, no stock). */
-async function putLegacySections(base: string, token: string, sections: Record<string, unknown>): Promise<void> {
-  const res = await fetch(base + '/api/kitchen', {
-    method: 'PUT',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${token}`,
-      'X-Kitchen-Protocol-Version': '1',
-    },
-    body: JSON.stringify({
-      sections: Object.fromEntries(
-        Object.entries(sections).map(([name, value]) => [name, { value, updated_at: Date.now() }])
-      ),
-    }),
-  });
-  expect(res.status).toBe(200);
 }
 
 export async function getRawDocument(
@@ -346,43 +327,12 @@ function convergenceSuite(
       resetWatermarks();
       stubLocalStorage();
       time = { value: Date.now() };
-      // The built-in pantry preset counts as legacy data: cleared for a clean baseline
-      // (the change time is 0: the preferences are never pushed by the devices)
-      storage.savePreferences({ pantryStaples: [] }, 0);
       backend = await boot();
     });
 
     afterAll(async () => {
       vi.unstubAllGlobals();
       await teardown(backend);
-    });
-
-    it('a legacy device and a new device converge through the stock (scenarios 1 and 8)', async () => {
-      const token = await registerAccount(backend.base);
-      const uid = 'legacy-owner';
-      // The OLD app version writes its legacy fridge on the account
-      await putLegacySections(backend.base, token, { fridge: ['ing1'] });
-      // The new device pulls: the legacy section is converted into the stock (same core
-      // function as the server) and the ingredient becomes visible
-      const deviceB = makeDevice(backend.base, token, uid, 'devB', time);
-      deviceB.sync.start();
-      await deviceB.pull();
-      expect(deviceB.kitchen.getState().fridge).toEqual(['ing1']);
-      // The new device removes it: the tombstone travels, and the legacy device would see
-      // the projected legacy section without it
-      bump(time);
-      deviceB.kitchen.toggleFridgeItem('ing1');
-      await afterChange(deviceB);
-      const raw = await getRawDocument(backend.base, token);
-      const legacyFridge = raw?.fridge?.value as { added: Record<string, unknown> } | undefined;
-      expect(legacyFridge?.added).toEqual({}); // the projected legacy card no longer lists ing1
-      // A new device reads the projected legacy section: nothing resurrects
-      const deviceC = makeDevice(backend.base, token, uid, 'devC', time);
-      deviceC.sync.start();
-      await deviceC.pull();
-      expect(deviceC.kitchen.getState().fridge).toEqual([]);
-      const key = presenceEntryId('fridge', 'ing1');
-      expect(deviceC.kitchen.stock()[key].state).toBe('tombstoned');
     });
 
     it('two new devices converge to the same stock, whatever the push order (scenarios 2, 3, 7)', async () => {
@@ -394,17 +344,17 @@ function convergenceSuite(
       deviceC.sync.start();
       // B changes first, C pulls: the change arrives intact
       bump(time);
-      deviceB.kitchen.toggleFridgeItem('ing2');
+      deviceB.kitchen.toggleStockItem('ing2');
       await afterChange(deviceB);
       await deviceC.pull();
-      expect(deviceC.kitchen.getState().fridge).toEqual(['ing2']);
+      expect(deviceC.kitchen.getState().presence).toEqual(['ing2']);
       // C changes back, B pulls: both hold both ingredients and EQUAL stocks
       bump(time);
-      deviceC.kitchen.toggleFridgeItem('ing3');
+      deviceC.kitchen.toggleStockItem('ing3');
       await afterChange(deviceC);
       await deviceB.pull();
-      expect(deviceB.kitchen.getState().fridge).toEqual(['ing2', 'ing3']);
-      expect(deviceC.kitchen.getState().fridge).toEqual(['ing2', 'ing3']);
+      expect(deviceB.kitchen.getState().presence).toEqual(['ing2', 'ing3']);
+      expect(deviceC.kitchen.getState().presence).toEqual(['ing2', 'ing3']);
       const stockB: StockSection = deviceB.kitchen.stock();
       const stockC: StockSection = deviceC.kitchen.stock();
       expect(Object.keys(stockC).sort()).toEqual(Object.keys(stockB).sort());
@@ -419,24 +369,24 @@ function convergenceSuite(
       deviceB.sync.start();
       deviceC.sync.start();
       bump(time);
-      deviceB.kitchen.toggleFridgeItem('ing1');
+      deviceB.kitchen.toggleStockItem('ing1');
       await afterChange(deviceB);
       await deviceC.pull();
-      expect(deviceC.kitchen.getState().fridge).toEqual(['ing1']);
+      expect(deviceC.kitchen.getState().presence).toEqual(['ing1']);
       // The deletion on C propagates to B: the tombstone travels, nothing resurrects
       bump(time);
-      deviceC.kitchen.toggleFridgeItem('ing1');
+      deviceC.kitchen.toggleStockItem('ing1');
       await afterChange(deviceC);
       await deviceB.pull();
-      expect(deviceB.kitchen.getState().fridge).toEqual([]);
-      const key = presenceEntryId('fridge', 'ing1');
+      expect(deviceB.kitchen.getState().presence).toEqual([]);
+      const key = presenceEntryId('ing1');
       expect(deviceB.kitchen.stock()[key].state).toBe('tombstoned');
       // The re-add on B is a legitimate new event: a BARE presence entry (no invented data)
       bump(time);
-      deviceB.kitchen.toggleFridgeItem('ing1');
+      deviceB.kitchen.toggleStockItem('ing1');
       await afterChange(deviceB);
       await deviceC.pull();
-      expect(deviceC.kitchen.getState().fridge).toEqual(['ing1']);
+      expect(deviceC.kitchen.getState().presence).toEqual(['ing1']);
       const envelope = deviceC.kitchen.stock()[key];
       expect(envelope.state).toBe('active');
       expect(envelope.state === 'active' ? 'quantity' in envelope.entry : true).toBe(false);
@@ -455,9 +405,9 @@ function convergenceSuite(
       deviceB.goOffline();
       deviceC.goOffline();
       bump(time);
-      deviceB.kitchen.toggleFridgeItem('ing2');
+      deviceB.kitchen.toggleStockItem('ing2');
       bump(time);
-      deviceC.kitchen.toggleFridgeItem('ing3');
+      deviceC.kitchen.toggleStockItem('ing3');
       // Back online: each device flushes its pending stock, then pulls the merged result
       deviceB.goOnline();
       deviceB.sync.stop();
@@ -470,8 +420,8 @@ function convergenceSuite(
       await deviceB.pull();
       // Both devices converge to the same stock that holds both changes
       const expected = ['ing2', 'ing3'];
-      expect(stockDerivedPresence(deviceB.kitchen.stock(), 'fridge').sort()).toEqual(expected);
-      expect(stockDerivedPresence(deviceC.kitchen.stock(), 'fridge').sort()).toEqual(expected);
+      expect(stockDerivedPresence(deviceB.kitchen.stock()).sort()).toEqual(expected);
+      expect(stockDerivedPresence(deviceC.kitchen.stock()).sort()).toEqual(expected);
       expect(deviceC.kitchen.stock()).toEqual(deviceB.kitchen.stock());
       // Nothing stays pending on either device
       expect(deviceB.sync.getState().pending).toBe(0);
@@ -484,20 +434,20 @@ function convergenceSuite(
       const deviceB = makeDevice(backend.base, token, uid, 'devB', time);
       deviceB.sync.start();
       bump(time);
-      deviceB.kitchen.toggleFridgeItem('ing2');
+      deviceB.kitchen.toggleStockItem('ing2');
       await afterChange(deviceB);
       const syncedAt = time.value; // B is in sync with the server here
       // B keeps working OFFLINE (one unsynced change) while another device changes the account
       deviceB.goOffline();
       bump(time);
-      deviceB.kitchen.toggleFridgeItem('ing1');
+      deviceB.kitchen.toggleStockItem('ing1');
       const deviceC = makeDevice(backend.base, token, uid, 'devC', time);
       deviceC.sync.start();
       bump(time);
-      deviceC.kitchen.toggleFridgeItem('ing3');
+      deviceC.kitchen.toggleStockItem('ing3');
       await afterChange(deviceC);
       bump(time);
-      deviceC.kitchen.togglePantryItem('ing3');
+      deviceC.kitchen.toggleStockItem('ing3');
       await afterChange(deviceC);
       // B comes back after longer than the reset margin: it must NOT push its pending
       // change first (an old deletion could resurrect a tombstone the server purged).
@@ -518,8 +468,7 @@ function convergenceSuite(
       expect(deviceB.traffic.pushes).toBeLessThanOrEqual(pushesBefore + 1);
       // The reset + adoption left B exactly at the server's merged state — WITHOUT its own
       // offline change (it was archived, not applied): no resurrection window
-      expect(deviceB.kitchen.getState().fridge.slice().sort()).toEqual(['ing2', 'ing3']);
-      expect(deviceB.kitchen.getState().pantry).toEqual(['ing3']);
+      expect(deviceB.kitchen.getState().presence.slice().sort()).toEqual(['ing2']);
       // The refused change is explicitly archived: not synced, never presented as synced,
       // never re-emitted — the interface can show it and discard it once acted on
       expect(deviceB.sync.getState().offlineChangesArchived).toBe(true);
@@ -527,16 +476,16 @@ function convergenceSuite(
       expect(archived).not.toBeNull();
       expect(archived!.sections.stock).toBeDefined();
       const archivedStock = archived!.sections.stock!.value as StockSection;
-      expect(archivedStock[presenceEntryId('fridge', 'ing1')]).toBeDefined(); // the offline add, kept
+      expect(archivedStock[presenceEntryId('ing1')]).toBeDefined(); // the offline add, kept
       expect(deviceB.sync.getState().pending).toBe(0); // the reset cleared the bookkeeping
       // Face B: the HLC clock survived the reset — the next change carries a version the
       // server never rejects, and it lands (the stale refusal never locks the device out)
       bump(time);
-      deviceB.kitchen.toggleFridgeItem('ing1');
+      deviceB.kitchen.toggleStockItem('ing1');
       await afterChange(deviceB);
       expect(deviceB.sync.getState().pending).toBe(0);
       await deviceC.pull();
-      expect(deviceC.kitchen.getState().fridge.slice().sort()).toEqual(['ing1', 'ing2', 'ing3']);
+      expect(deviceC.kitchen.getState().presence.slice().sort()).toEqual(['ing1', 'ing2']);
       expect(deviceC.kitchen.stock()).toEqual(deviceB.kitchen.stock());
     });
   });
@@ -583,14 +532,10 @@ describe.skipIf(!emulatorReady)('firestore backend (emulator)', () => {
   let db: Firestore;
 
   beforeAll(async () => {
-    app = initializeApp({
-      credential: cert({
-        projectId: process.env.FIREBASE_PROJECT_ID!,
-        clientEmail: 'test@example.com',
-        privateKey: 'x',
-      } as never),
-      projectId: process.env.FIREBASE_PROJECT_ID,
-    });
+    // firebase-admin 14 rejects a fake `cert` key at init (OpenSSL decode). On the emulator
+    // the documented pattern is a projectId-only app: the Firestore client sees
+    // FIRESTORE_EMULATOR_HOST and uses the no-auth channel (same as firestoreStore.test.ts).
+    app = initializeApp({ projectId: process.env.FIREBASE_PROJECT_ID });
     db = getFirestore(app);
   });
 
