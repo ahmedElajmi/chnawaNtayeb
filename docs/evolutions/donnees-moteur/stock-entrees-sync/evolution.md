@@ -71,7 +71,7 @@ prévue de l'extraction X-14, est **[PREUVE HISTORIQUE NON RÉCUPÉRABLE PAR LES
 référence. Le rapport présent dans `.vitest/json/output.json` depuis le 25/11 est l'artefact de la
 campagne du 25/11 uniquement (X-20) : il n'est ni une reconstitution du 21/11, ni une preuve
 historique immuable tant que la politique de conservation (X-20, [RECOMMANDATION]) n'est pas mise
-en œuvre.
+en œuvre. **Rapport de clôture des lots S1/S2 (02/12/2026)** : [`preuves/lot-S1-cloture-campagne-2026-12-02.md`](preuves/lot-S1-cloture-campagne-2026-12-02.md) — stock unifié validé sur les deux voies (unitaire 1 368 passés / 0 échec ; emulator 51/51, Firestore intégral pour la première fois), comparaison F2 avant/après archivée (verdicts identiques ; écarts AR-S1-1/AR-S1-2 assumés et consignés au dossier du moteur de matching), harnais Firestore débloqué (init projectId seul, firebase-admin 14), résidus de tests legacy supprimés (`a1debug.test.ts` non suivi ; `lotF1LegacyFixture.test.ts` suivi, commité en `a1e4da8` — suppression commitée à l'intégration), S2 harnais DataStore aligné (sections `stock`/`groceryLists`, `groceryList`/`groceryMeta` conservées). Sorties brutes : `.vitest/audit-stock-unification-2026-12-02/`.
 
 ## 5. Suivis ouverts (aucun ne bloque la consolidation)
 
