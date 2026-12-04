@@ -253,6 +253,40 @@ const isIsoInstant = (value: string): boolean => ISO_TIMESTAMP.test(value) && !N
 /* Structural entry rules (no registry) + registry rules (§ 4.5)        */
 /* ------------------------------------------------------------------ */
 
+/** Detailed structural check of a (quantity, unit) pair — the socle-facing spelling of
+ * the same rule `checkStockQuantityUnit` enforces: the two must be present together, the
+ * quantity finite and strictly positive and capped, the unit a non-empty string capped.
+ * Absence of both means presence only (« j'en possède »); presence of only one is
+ * invalid (a unit without a quantity, or a quantity without its unit). */
+export function checkStockQuantityUnitDetailed(
+  quantity: unknown,
+  unit: unknown
+): 'invalid-quantity' | 'missing-unit' | 'unexpected-unit' | 'invalid-unit' | null {
+  const qAbsent = quantity === undefined || quantity === null;
+  const uAbsent = unit === undefined || unit === null;
+  if (qAbsent && uAbsent) return null;
+  if (!qAbsent) {
+    if (typeof quantity !== 'number' || !Number.isFinite(quantity) || quantity <= 0) return 'invalid-quantity';
+    if (quantity > STOCK_LIMITS.quantity) return 'invalid-quantity';
+    if (uAbsent) return 'missing-unit';
+  } else if (!uAbsent) {
+    return 'unexpected-unit';
+  }
+  if (typeof unit !== 'string' || unit.trim().length === 0 || unit.length > STOCK_LIMITS.unit) return 'invalid-unit';
+  return null;
+}
+
+/** Structural check of a (quantity, unit) pair: the two must be present together, the
+ * quantity finite and strictly positive and capped, the unit a non-empty string capped.
+ * Absence of both means presence only (« j'en possède »); presence of only one is
+ * invalid. Shared by the stock entry model and the MySQL stock socle (Étape B) so the
+ * rule lives in one place (source unique). */
+export function checkStockQuantityUnit(quantity: unknown, unit: unknown): 'quantity' | 'unit' | null {
+  const detailed = checkStockQuantityUnitDetailed(quantity, unit);
+  if (detailed === null) return null;
+  return detailed === 'invalid-quantity' ? 'quantity' : 'unit';
+}
+
 /** Structural check of a business entry (every rule that needs no registry). Returns the
  *  error code when invalid, null when the entry passes. Executed by the parser (reads),
  *  by `validateStockEntry` (writes) and therefore by both the client and the server. */
@@ -267,16 +301,8 @@ export function checkStockEntryStructure(entry: StockEntry): string | null {
   }
   if (!STOCK_ORIGINS.includes(entry.origin)) return 'origin';
   if (typeof entry.added_at !== 'string' || !isIsoInstant(entry.added_at)) return 'added-at';
-  if (entry.quantity !== undefined) {
-    if (typeof entry.quantity !== 'number' || !Number.isFinite(entry.quantity) || entry.quantity <= 0)
-      return 'quantity';
-    if (entry.quantity > STOCK_LIMITS.quantity) return 'quantity';
-    if (typeof entry.unit !== 'string' || entry.unit.trim().length === 0 || entry.unit.length > STOCK_LIMITS.unit) {
-      return 'unit';
-    }
-  } else if (entry.unit !== undefined) {
-    return 'unit'; // unit without quantity is meaningless (they are required together)
-  }
+  const quantityUnit = checkStockQuantityUnit(entry.quantity, entry.unit);
+  if (quantityUnit !== null) return quantityUnit;
   if (entry.permanent !== undefined && typeof entry.permanent !== 'boolean') return 'permanent';
   if (entry.permanent === true) {
     // A habitual stock carries no quantity (§ 4.2); the retired DLC/DDM properties are

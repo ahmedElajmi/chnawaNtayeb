@@ -17,6 +17,8 @@ import { authRoutes } from './auth/routes';
 import { adminDataRoutes } from './routes/adminDataRoutes';
 import { dataRoutes } from './routes/dataRoutes';
 import { kitchenRoutes } from './routes/kitchenRoutes';
+import { stockRoutes } from './routes/stockRoutes';
+import { createStockRepositoryFromEnv } from './infrastructure/mysql/stockRepository';
 import { backofficeAuthRoutes } from './routes/backofficeAuthRoutes';
 import { seoRoutes } from './routes/seoRoutes';
 import { VISION_PATH, visionRoutes } from './routes/visionRoutes';
@@ -130,6 +132,9 @@ export async function createApiApp({ backofficeAuthConfig, vision }: AppDependen
   // The personal kitchen data of signed-in accounts (guests keep theirs on the device;
   // the collection is server-only: never served by the data endpoints)
   app.use(kitchenRoutes(backofficeAuthConfig, dataStore));
+  // The stock socle (Étape B): MySQL adapter when the environment configures it,
+  // degraded to 503 storage_unavailable otherwise (same honesty as a null DataStore).
+  app.use(stockRoutes(backofficeAuthConfig, createStockRepositoryFromEnv()));
   app.use(adminDataRoutes(backofficeAuthConfig, dataStore, identity));
   app.use(dataRoutes(backofficeAuthConfig, dataStore, identity));
   app.use(visionRoutes(vision));

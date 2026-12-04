@@ -25,7 +25,8 @@ docs/
 │                                  scenarios-initiaux.json · LISEZMOI.md
 ├── evolutions/
 │   ├── _transverses/               traces historiques (bilan-etape-b.md, analyses/audits-consolides.md)
-│   ├── fondations-techniques/     bascule-fournisseur · contrats-api
+│   ├── fondations-techniques/ bascule-fournisseur · datastore-protocole ·
+│   │ contrats-api · socle-stock
 │   ├── donnees-moteur/            stock-entrees-sync · conversions-disponibilite ·
 │   │                              substitutions · moteur-matching · catalogue-modeles
 │   ├── consultation-catalogue/    accueil · catalogue-suggestions · fiche-mode-cuisine ·
