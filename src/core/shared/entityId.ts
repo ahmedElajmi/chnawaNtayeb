@@ -26,6 +26,8 @@ export const ENTITY_ID_PREFIXES = {
   ingredientUnit: 'IUN',
   recipeStep: 'STP',
   translation: 'TRA',
+  role: 'ROL',
+  group: 'GRP',
   language: 'LNG',
 } as const;
 

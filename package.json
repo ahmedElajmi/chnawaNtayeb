@@ -17,6 +17,8 @@
     "check": "npm run typecheck && npm run lint && npm run format:check && npm test",
     "diagnose:matching": "tsx scripts/diagnostics/matching-report.ts",
     "brand": "python scripts/build_brand.py",
+    "db:migrate": "tsx server/infrastructure/mysql/migrate-cli.ts",
+    "db:bootstrap-admin": "tsx server/authentication/bootstrap-cli.ts",
     "firebase:login": "npx firebase-tools@14 login",
     "deploy:rules": "npx firebase-tools@14 deploy --only firestore:rules",
     "build:countries": "node scripts/build_countries.mjs"
@@ -38,6 +40,7 @@
     "lucide-react": "^0.546.0",
     "minisearch": "^7.2.0",
     "motion": "^12.23.24",
+    "mysql2": "^3.26.1",
     "nanoid": "^3.3.20",
     "react": "^19.0.1",
     "react-dom": "^19.0.1",

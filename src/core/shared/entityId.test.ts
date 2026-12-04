@@ -39,7 +39,7 @@ describe('technical identifiers (chef-validated frame)', () => {
     let calls = 0;
     const id = generateUniqueEntityId(
       ENTITY_ID_PREFIXES.unit,
-      (candidate) => {
+      (_candidate) => {
         calls++;
         return calls <= 2; // collide twice, then free
       },
