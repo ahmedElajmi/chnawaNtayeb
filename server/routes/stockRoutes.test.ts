@@ -3,7 +3,13 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { stockRoutes } from './stockRoutes';
 import { createMemoryStockRepository } from '../infrastructure/memory/stockRepository';
-import { createUserSessionToken } from '../auth/sessions';
+import {
+  createMemoryAuthStore,
+  createMemorySessions,
+} from '../infrastructure/memory/authenticationStore';
+import { createUserSessionHttpBridge } from '../authentication/sessionHttp';
+import { generateOpaqueToken, sha256Hex } from '../authentication/security';
+import { DEFAULT_SECURITY_SETTINGS } from '@/core/authentication';
 
 /**
  * HTTP contract of the stock socle (Étape B, § 8 of the evolution doc), run over the
@@ -13,11 +19,31 @@ import { createUserSessionToken } from '../auth/sessions';
  * (T-5, observable through the memory adapter's updated_at stability).
  */
 
-const ADMIN_CONFIG = {
-  ok: true as const,
-  username: 'admin',
-  password: 'a-very-long-password',
-  secret: 'a-secret-long-enough-for-hmac-tests',
+/**
+ * The U2 OPAQUE session bridge on the MEMORY reference: the tokens are real U2 opaque
+ * tokens (their SHA-256 lives in the memory session store) — the legacy HMAC is never
+ * involved. The owner of each session is the fixture user id (SOC-9).
+ */
+const SESSION_SETTINGS = { ...DEFAULT_SECURITY_SETTINGS, sessionInactivityMinutes: 60, sessionAbsoluteHours: 24 } as never;
+const stockSessionStore = createMemoryAuthStore();
+const stockVerifier = createUserSessionHttpBridge({
+  sessions: createMemorySessions(stockSessionStore),
+  settings: { get: async () => SESSION_SETTINGS, save: async () => undefined },
+}).verifyBearerToken;
+
+/** Seeds one U2 opaque session for the given owner id and returns its bearer token. */
+const sessionTokenFor = (userId: string): string => {
+  const token = generateOpaqueToken();
+  stockSessionStore.sessions.set(sha256Hex(token), {
+    tokenHash: sha256Hex(token),
+    userId,
+    rememberMe: false,
+    createdAt: new Date().toISOString(),
+    lastSeenAt: new Date().toISOString(),
+    expiresAt: new Date(Date.now() + 60 * 60_000).toISOString(),
+    absoluteExpiresAt: new Date(Date.now() + 24 * 60 * 60_000).toISOString(),
+  } as never);
+  return token;
 };
 
 const UNIT = 'UNT_00000000000000000001';
@@ -40,25 +66,27 @@ beforeAll(async () => {
 
   const main = express();
   main.use(express.json());
-  main.use(stockRoutes(ADMIN_CONFIG, repository, { stockLimit: 1000 }));
-  main.use(stockRoutes(ADMIN_CONFIG, null)); // no repository wired → storage_unavailable
+  main.use(stockRoutes(repository, { sessionVerifier: stockVerifier, stockLimit: 1000 }));
+  main.use(stockRoutes(null, { sessionVerifier: stockVerifier })); // no repository wired → storage_unavailable
   await listen(main, (port) => (base = `http://127.0.0.1:${port}`));
 
   // A dedicated mount for the rate-limit probe: its own router instance with a limit of 2.
   const limited = express();
   limited.use(express.json());
-  limited.use('/limited', stockRoutes(ADMIN_CONFIG, repository, { stockLimit: 2 }));
+  limited.use('/limited', stockRoutes(repository, { sessionVerifier: stockVerifier, stockLimit: 2 }));
   await listen(limited, (port) => (limitedBase = `http://127.0.0.1:${port}/limited`));
 
   // A dedicated app without a wired repository: every route degrades to 503.
   const noRepo = express();
   noRepo.use(express.json());
-  noRepo.use(stockRoutes(ADMIN_CONFIG, null));
+  noRepo.use(stockRoutes(null, { sessionVerifier: stockVerifier }));
   await listen(noRepo, (port) => (noRepoBase = `http://127.0.0.1:${port}`));
 
-  aliceToken = createUserSessionToken('client', 'u-alice', ADMIN_CONFIG.secret).token;
-  bobToken = createUserSessionToken('client', 'u-bob', ADMIN_CONFIG.secret).token;
-  guestToken = createUserSessionToken('guest', 'guest:abc', ADMIN_CONFIG.secret).token;
+  // U2 opaque sessions for the two fixture owners; the guest token is a FOREIGN token
+  // (guests have NO U2 account): the bridge must refuse it like any unknown token.
+  aliceToken = sessionTokenFor('u-alice');
+  bobToken = sessionTokenFor('u-bob');
+  guestToken = generateOpaqueToken(); // an opaque token with NO session behind it
 });
 
 async function listen(app: express.Express, setBase: (port: number) => void): Promise<void> {

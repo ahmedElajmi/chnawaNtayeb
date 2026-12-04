@@ -505,3 +505,27 @@ Le rebranchement du client (T-9) et toute synchronisation sont **hors** de ce d�
 Rebranchement client (T-9), synchronisation (SOC-11), peuplement des référentiels (GO
 distinct), suppression de compte (T-8) — les statuts du dépôt : code présent, tests exécutés ;
 **non commité** (GO distinct), jamais « livré ».
+
+## 16. Finalisation L3 — le socle est branché sur les sessions U2 (GO L3, exécuté)
+
+Mise à jour du § 9 après finalisation : les routes `/api/stock` ne vérifient plus le
+token HMAC de l'ancien système — le propriétaire provient d'une **session opaque U2**
+(migration 004) vérifiée par un pont dédié (`server/authentication/sessionHttp.ts`) :
+le porteur du Bearer est résolu par `findByHash` (SHA-256 du token opaque, jamais
+stocké), les fenêtres idle/absolue et la révocation sont appliquées, puis le
+renouvellement glissant amorti (`touch`) est effectué — le même mécanisme validé que
+le login. **Les invités n'ont aucun compte U2 : leur token est inconnu (401)** — leur
+stock reste local (SOC-9 inchangé). L'ancien `verifyUserSessionToken` n'est plus
+utilisé par ce socle (les autres routes continuent jusqu'à leur propre rebranchement —
+U4/U5, hors périmètre). Le câblage est fail-closed : sans vérificateur, rien ne
+s'authentifie (jamais de repli silencieux vers l'ancien HMAC).
+
+Le référentiel est **peuplé de façon idempotente** depuis les graines canoniques du
+noyau (`db:seed-referentials` — 118 `ingredients`, 36 `units` au peuplement initial ;
+une ré-exécution n'insère rien ; toute divergence de graine (id trop large, doublon)
+est refusée avant écriture, jamais masquée par INSERT IGNORE). Un parcours de bout en
+bout automatisé (compte U2 réel de test, créé via la composition transactionnelle et
+**nettoyé après vérification de zéro résidu**) exerce PUT/GET/DELETE HTTP sur MySQL
+réel : validité, expiration (fenêtre idle), révocation, isolation inter-comptes,
+présence déclarée, refus métier (`unknown-ingredient`, appariement quantité/unité) et
+idempotence du DELETE (T-4) — la portée SOC-9/SOC-10 est conservée.

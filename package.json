@@ -18,6 +18,7 @@
     "diagnose:matching": "tsx scripts/diagnostics/matching-report.ts",
     "brand": "python scripts/build_brand.py",
     "db:migrate": "tsx server/infrastructure/mysql/migrate-cli.ts",
+    "db:seed-referentials": "tsx server/infrastructure/mysql/seed-referentials-cli.ts",
     "db:bootstrap-admin": "tsx server/authentication/bootstrap-cli.ts",
     "firebase:login": "npx firebase-tools@14 login",
     "deploy:rules": "npx firebase-tools@14 deploy --only firestore:rules",

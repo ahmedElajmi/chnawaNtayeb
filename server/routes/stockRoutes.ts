@@ -1,9 +1,8 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
-import { verifyUserSessionToken } from '../auth/sessions';
-import type { BackofficeAuthConfig } from '../backofficeAuth';
 import { StockRepository, StockRepositoryError } from '../stock/stockRepository';
 import { checkStockQuantityUnitDetailed } from '../../src/core/kitchen/entries';
+import type { BearerSessionVerifier } from '../authentication/sessionHttp';
 
 /**
  * HTTP module of the stock socle (Étape B — GO « Étape B Stock »): the four routes of
@@ -12,7 +11,9 @@ import { checkStockQuantityUnitDetailed } from '../../src/core/kitchen/entries';
  * in the port, and this module translates transport ⇄ codes.
  *
  * - Owner = the subject of the authenticated session ONLY (SOC-9): the payload is never
- *   consulted for identity, guests are refused (their stock stays on the device);
+ *   consulted for identity. The session is a U2 OPAQUE session verified through the
+ *   injected `sessionVerifier` (the U2 HTTP bridge — the legacy HMAC never touches this
+ *   socle). Guests have no U2 account: any guest token is simply unknown (401);
  * - errors use the standing conventions: `{ ok: false, error: 'code' }` with
  *   `invalid-credentials` (401), `invalid-input` (400, with a stable `reason` code the
  *   interface translates), `storage_unavailable` (503);
@@ -45,9 +46,8 @@ function parseUnitId(raw: unknown): string | null | undefined {
 }
 
 export function stockRoutes(
-  adminConfig: BackofficeAuthConfig,
   repository: StockRepository | null,
-  options: { stockLimit?: number } = {}
+  options: { sessionVerifier?: BearerSessionVerifier; stockLimit?: number } = {}
 ): express.Router {
   const router = express.Router();
 
@@ -58,13 +58,13 @@ export function stockRoutes(
     legacyHeaders: false,
   });
 
-  const sessionOf = (req: express.Request) => {
+  // Fail-closed: no verifier wired = NOTHING authenticates (never a silent legacy path,
+  // never a silent fallback to the old HMAC). The owner is the U2 session subject (SOC-9).
+  const sessionOf = async (req: express.Request): Promise<string | null> => {
     const header = req.headers.authorization;
     const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : null;
-    if (!adminConfig.ok || !token) return null;
-    const session = verifyUserSessionToken(token, adminConfig.secret);
-    // Guests keep their stock on the device: nothing to persist server-side (SOC-9).
-    return session && (session.kind === 'client' || session.kind === 'employee') ? session : null;
+    if (!token || !options.sessionVerifier) return null;
+    return await options.sessionVerifier(token);
   };
   const unavailable = (res: express.Response) => res.status(503).json({ ok: false, error: 'storage_unavailable' });
 
@@ -77,25 +77,25 @@ export function stockRoutes(
   };
 
   router.get('/api/stock', stockLimiter, async (req, res) => {
-    const session = sessionOf(req);
+    const session = await sessionOf(req);
     if (!session) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
     if (!repository) return unavailable(res);
     try {
-      return void res.json({ ok: true, entries: await repository.list(session.sub) });
+      return void res.json({ ok: true, entries: await repository.list(session) });
     } catch (error) {
       return sendError(res, error);
     }
   });
 
   router.get('/api/stock/:ingredientId', stockLimiter, async (req, res) => {
-    const session = sessionOf(req);
+    const session = await sessionOf(req);
     if (!session) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
     if (!repository) return unavailable(res);
     const ingredientId = parseIngredientId(req.params.ingredientId);
     if (!ingredientId)
       return res.status(400).json({ ok: false, error: 'invalid-input', reason: 'invalid-ingredient-id' });
     try {
-      const entry = await repository.get(session.sub, ingredientId);
+      const entry = await repository.get(session, ingredientId);
       if (!entry) return res.status(404).json({ ok: false, error: 'not-found' });
       return void res.json({ ok: true, entry });
     } catch (error) {
@@ -104,7 +104,7 @@ export function stockRoutes(
   });
 
   router.put('/api/stock/:ingredientId', stockLimiter, async (req, res) => {
-    const session = sessionOf(req);
+    const session = await sessionOf(req);
     if (!session) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
     if (!repository) return unavailable(res);
     const ingredientId = parseIngredientId(req.params.ingredientId);
@@ -129,7 +129,7 @@ export function stockRoutes(
     }
 
     try {
-      const entry = await repository.put(session.sub, ingredientId, {
+      const entry = await repository.put(session, ingredientId, {
         quantity: body.quantity ?? null,
         unit_id: unitId ?? null,
       });
@@ -140,14 +140,14 @@ export function stockRoutes(
   });
 
   router.delete('/api/stock/:ingredientId', stockLimiter, async (req, res) => {
-    const session = sessionOf(req);
+    const session = await sessionOf(req);
     if (!session) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
     if (!repository) return unavailable(res);
     const ingredientId = parseIngredientId(req.params.ingredientId);
     if (!ingredientId)
       return res.status(400).json({ ok: false, error: 'invalid-input', reason: 'invalid-ingredient-id' });
     try {
-      await repository.delete(session.sub, ingredientId);
+      await repository.delete(session, ingredientId);
       return void res.status(204).send(); // idempotent (T-4): 204 even when already absent
     } catch (error) {
       return sendError(res, error);

@@ -19,6 +19,9 @@ import { dataRoutes } from './routes/dataRoutes';
 import { kitchenRoutes } from './routes/kitchenRoutes';
 import { stockRoutes } from './routes/stockRoutes';
 import { createStockRepositoryFromEnv } from './infrastructure/mysql/stockRepository';
+import { createMysqlConnection, readMysqlConfig } from './infrastructure/mysql/connection';
+import { createMysqlSessionRepository, createMysqlSecuritySettingsRepository } from './infrastructure/mysql/authenticationRepository';
+import { createUserSessionHttpBridge, type BearerSessionVerifier } from './authentication/sessionHttp';
 import { backofficeAuthRoutes } from './routes/backofficeAuthRoutes';
 import { seoRoutes } from './routes/seoRoutes';
 import { VISION_PATH, visionRoutes } from './routes/visionRoutes';
@@ -132,9 +135,21 @@ export async function createApiApp({ backofficeAuthConfig, vision }: AppDependen
   // The personal kitchen data of signed-in accounts (guests keep theirs on the device;
   // the collection is server-only: never served by the data endpoints)
   app.use(kitchenRoutes(backofficeAuthConfig, dataStore));
-  // The stock socle (Étape B): MySQL adapter when the environment configures it,
-  // degraded to 503 storage_unavailable otherwise (same honesty as a null DataStore).
-  app.use(stockRoutes(backofficeAuthConfig, createStockRepositoryFromEnv()));
+  // The stock socle (Étape B, L3 finalization): MySQL adapter when the environment
+  // configures it, degraded to 503 storage_unavailable otherwise (same honesty as a null
+  // DataStore). The session check is the U2 OPAQUE session bridge (the same validated
+  // mechanisms as login — never the legacy HMAC); no MySQL configured = no verifier =
+  // fail-closed 401 (the 503 stays reachable for a valid session).
+  const stockRepository = createStockRepositoryFromEnv();
+  let stockSessionVerifier: BearerSessionVerifier | undefined;
+  if (stockRepository) {
+    const stockSessionDb = createMysqlConnection(readMysqlConfig());
+    stockSessionVerifier = createUserSessionHttpBridge({
+      sessions: createMysqlSessionRepository(stockSessionDb),
+      settings: createMysqlSecuritySettingsRepository(stockSessionDb),
+    }).verifyBearerToken;
+  }
+  app.use(stockRoutes(stockRepository, { sessionVerifier: stockSessionVerifier }));
   app.use(adminDataRoutes(backofficeAuthConfig, dataStore, identity));
   app.use(dataRoutes(backofficeAuthConfig, dataStore, identity));
   app.use(visionRoutes(vision));
