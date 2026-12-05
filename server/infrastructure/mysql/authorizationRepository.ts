@@ -127,10 +127,10 @@ export async function insertSystemRoleRow(
   name: string,
   now: number
 ): Promise<Role> {
-  const { newRoleIdAsync } = await import('../../authorization/authorizationId');
+  const { newRoleIdAsync: freshRoleIdAsync } = await import('../../authorization/authorizationId');
   const idTaken = async (candidate: string): Promise<boolean> =>
     (await trx(ROLES).where('role_id', candidate).limit(1)).length > 0;
-  const roleId = await newRoleIdAsync(idTaken);
+  const roleId = await freshRoleIdAsync(idTaken);
   try {
     await trx(ROLES).insert({
       role_id: roleId,

@@ -63,8 +63,7 @@ export interface UnitRegistrySeed {
 }
 
 /** Whether a unit id already exists in the accumulated seed (dedup guard for the D5 additions). */
-const knownIdSet = (units: readonly UnitSeedEntry[], id: string): boolean =>
-  units.some((u) => u.record.id === id);
+const knownIdSet = (units: readonly UnitSeedEntry[], id: string): boolean => units.some((u) => u.record.id === id);
 
 /** Canonical id of a factor group: the shortest key, ties broken lexicographically. */
 const canonicalOf = (keys: readonly string[]): string =>

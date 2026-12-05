@@ -201,8 +201,11 @@ export class UnitRegistryStore extends Store<UnitRegistryState> {
     if (!this.lookupCache) {
       const seed = deriveUnitRegistrySeed();
       const { dimensions } = this.getState();
-      this.lookupCache = composeRuntimeLookup(seed, this.getState().units, dimensions, (unitId, language) =>
-        this.deps.i18n.textsOf('unit', unitId, language as Language).name
+      this.lookupCache = composeRuntimeLookup(
+        seed,
+        this.getState().units,
+        dimensions,
+        (unitId, language) => this.deps.i18n.textsOf('unit', unitId, language as Language).name
       );
     }
     return this.lookupCache;

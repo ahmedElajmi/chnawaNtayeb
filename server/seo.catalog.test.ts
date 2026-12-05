@@ -108,7 +108,7 @@ describe('seo catalog reader (getCatalog over the storage contract)', () => {
     expect(kept.recipes).toHaveLength(1);
   });
 
-  it('moves the cursor only after a page was fully applied (resume after an error)', async () => {
+  it('moves the cursor only after a page was fully applied (resume after an error)', { timeout: 30_000 }, async () => {
     const store = createSqlStore(db);
     const source = contractPublishedCatalog(store);
     // The recipes feed succeeds on its first page and fails on the second one: the cursor

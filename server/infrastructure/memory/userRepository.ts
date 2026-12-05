@@ -179,5 +179,28 @@ export function createMemoryUserRepository(store: MemoryUserStore = createMemory
       emailIndex.set(normalized, userId);
       return updated;
     },
+
+    async pageUsers({ search, after, limit }) {
+      // The directory order is stable: username ascending (unique), keyset by user id.
+      // The literal-substring semantics (audit F-2): the needle is lowercase, EVERY
+      // compared field is lowercased too — the same case-insensitive alignment as the
+      // SQL adapter (LOWER(col) LIKE ? ESCAPE '\').
+      const needle = search.trim().toLowerCase();
+      const all = [...store.users.values()]
+        .filter((u) => {
+          if (u.status === 'deleted') return false; // a soft-deleted account leaves the directory
+          if (!needle) return true;
+          return (
+            u.email.toLowerCase().includes(needle) ||
+            u.username.toLowerCase().includes(needle) ||
+            u.displayName.toLowerCase().includes(needle)
+          );
+        })
+        .sort((a, b) => (a.username < b.username ? -1 : a.username > b.username ? 1 : 0));
+      const startIndex = after ? all.findIndex((u) => u.username === after) + 1 : 0;
+      const items = all.slice(startIndex, startIndex + limit);
+      const nextCursor = startIndex + limit < all.length ? (items[items.length - 1]?.username ?? null) : null;
+      return { items, total: all.length, nextCursor };
+    },
   };
 }

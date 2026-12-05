@@ -348,3 +348,20 @@ export const COLLECTIONS: Readonly<Record<string, CollectionSpec>> = {
 export function collectionSpec(name: string): CollectionSpec | null {
   return Object.prototype.hasOwnProperty.call(COLLECTIONS, name) ? (COLLECTIONS[name] ?? null) : null;
 }
+
+/**
+ * The SENSITIVE DIRECT mutations (audit R-2'): a write through the GENERIC data
+ * endpoints that reaches what an anonymous visitor sees, WITHOUT the review workflow
+ * (save → publish). The policy (server-side, never client-trusted):
+ * - a collection read `public` + write `publisher` is the live public catalog — EVERY
+ *   generic write to it is immediately visitor-visible (recipes, ingredients,
+ *   categories, units, translations…);
+ * - `themes` has NO separate publish step: the editor flips `is_published` on the very
+ *   document served to visitors, so any write is a potential instant publication.
+ * Everything else keeps its existing gates only: the `*_workspace` drafts (read
+ * `admin` — invisible to visitors until the workflow publishes them), the manager
+ * collections (matching_scenarios, admins) and the server-only collections.
+ */
+export function isSensitiveDirectMutation(spec: CollectionSpec): boolean {
+  return (spec.read === 'public' && spec.write === 'publisher') || spec.name === 'themes';
+}

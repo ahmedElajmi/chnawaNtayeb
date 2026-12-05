@@ -11,7 +11,7 @@ import {
   type StockSection,
 } from '../../src/core/kitchen';
 import { kitchenRoutes } from './kitchenRoutes';
-import { authRoutes } from '../auth/routes';
+import { createU2TestWorld, type U2TestWorld } from '../testing/u2World';
 import { createMemoryDataStore } from '../storage/memoryDataStore';
 import { resetWatermarks } from '../storage/watermark';
 import type { DataStore } from '../storage/types';
@@ -25,22 +25,6 @@ import type { DataStore } from '../storage/types';
 
 const v = (physical: number, device = 'd1', counter = 0): ElementVersion => ({ physical, counter, device });
 
-const COUNTRIES = [
-  {
-    id: 'TN',
-    dial: '+216',
-    enabled: true,
-    regions: [{ id: 'tunis', name_fr: 'Tunis', name_ar: 'تونس' }],
-    postal_digits: 4,
-  },
-];
-
-const ADMIN_CONFIG = {
-  ok: true as const,
-  username: 'admin',
-  password: 'a-very-long-password',
-  secret: 'a-secret-long-enough-for-hmac-tests',
-};
 
 const INGREDIENT_IDS = ['ingA', 'ingB', 'ingC', 'ingD', 'perm1', 'veg1'];
 for (let i = 0; i < 620; i++) INGREDIENT_IDS.push(`bulk${i}`);
@@ -49,6 +33,8 @@ let app: express.Express;
 let server: ReturnType<express.Express['listen']>;
 let base = '';
 let store: DataStore;
+
+let world: U2TestWorld = createU2TestWorld();
 
 beforeAll(async () => {
   resetWatermarks();
@@ -68,8 +54,8 @@ beforeAll(async () => {
   }
   app = express();
   app.use(express.json({ limit: '4mb' })); // 600 envelopes exceed the default body limit
-  app.use(authRoutes(ADMIN_CONFIG, store, async () => COUNTRIES));
-  app.use(kitchenRoutes(ADMIN_CONFIG, store, { syncLimit: 100000 }));
+  // (the legacy auth routes are gone — sessions come from the U2 memory world)
+  app.use(kitchenRoutes(store, { sessionVerifier: world.verifyBearerToken, syncLimit: 100000 }));
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => {
       base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -82,19 +68,9 @@ afterAll(() => {
   server?.close();
 });
 
-const register = async (email: string): Promise<string> => {
-  const res = await fetch(base + '/api/auth/register', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      email,
-      password: 'long-enough-1',
-      displayName: 'Amine',
-      address: { line: '12 rue des Oliviers', region: 'tunis', city: 'Tunis', postalCode: '1000', country: 'TN' },
-    }),
-  });
-  return ((await res.json()) as { token?: string }).token ?? '';
-};
+const register = async (email: string): Promise<string> =>
+  // One fresh U2 account + session (Lot 2 — the legacy register endpoint is gone).
+  (await world.createActiveAccount({ username: `f1stock-${email.replace(/[^a-z0-9]/gi, '-').toLowerCase()}` })).token;
 
 type Doc = { sections: Record<string, { value: unknown; updated_at: number } | undefined> };
 

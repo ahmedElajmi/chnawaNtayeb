@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { createApiApp } from './app';
 import { ensureSchema } from './storage/sqlStore';
 import { resetWatermarks } from './storage/watermark';
+import { createU2TestWorld } from './testing/u2World';
 import {
   activeEnvelope,
   presenceEntryId,
@@ -17,7 +18,6 @@ import {
   type StockEntry,
   type StockSection,
 } from '../src/core/kitchen';
-import type { BackofficeAuthConfig } from './backofficeAuth';
 
 /**
  * The provider selection (lot 1.3): one active provider chosen by DATA_STORE, an unknown
@@ -25,14 +25,8 @@ import type { BackofficeAuthConfig } from './backofficeAuth';
  * SQLite (SQLITE_PATH), the default stays Firestore (degraded when unconfigured).
  */
 
-const CONFIG: BackofficeAuthConfig = {
-  ok: true as const,
-  username: 'admin',
-  password: 'a-very-long-password',
-  secret: 'a-secret-long-enough-for-hmac-tests',
-};
-
-const deps = { backofficeAuthConfig: CONFIG, vision: null };
+const world = createU2TestWorld();
+const deps: import('./app').AppDependencies = { u2: world.deps, u3: world.authorization, vision: null };
 
 const saved = {
   DATA_STORE: process.env.DATA_STORE,
@@ -76,6 +70,68 @@ async function start(app: Express): Promise<{ base: string; close: () => Promise
     close: () => new Promise((resolve) => server.close(() => resolve())),
   };
 }
+
+describe('the login wiring (audit D-1/D-2 — the ONE MFA binding)', () => {
+  it('a world WITHOUT a bound MFA runtime still refuses every PRIVILEGED login (fail-closed), while a plain account keeps the historical U2 login', async () => {
+    process.env.DATA_STORE = 'memory';
+    process.env.NODE_ENV = 'test';
+    // The production-shaped world WITHOUT the runtime (no repository, nothing bound):
+    // the U3 oracle rides the world anyway and the privileged account is REFUSED —
+    // never a mono-factor privileged session (the exact D-1 failure mode).
+    const stripped = {
+      ...world.deps,
+      mfa: undefined,
+      mfaRepository: undefined,
+      privilegedOf: undefined,
+    } as typeof world.deps;
+    const { base, close } = await start(await createApiApp({ u2: stripped, u3: world.authorization, vision: null }));
+    // A privileged account (ADMIN_PERMISSION through the injected U3 world).
+    const privilegedName = `wiring-priv-${Date.now()}`;
+    await world.createActiveAccount({
+      username: privilegedName,
+      permissions: ['authorization.manage'],
+    });
+    const refused = await fetch(base + '/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: privilegedName, password: 'fixture-Passw0rd-1' }),
+    });
+    expect(refused.status).toBe(401); // a privileged login without a runtime: refused
+    const refusedBody = (await refused.json()) as { data?: { token?: string } };
+    expect(refusedBody.data?.token).toBeUndefined();
+    // A plain account keeps the historical one-step U2 login (the validated contract).
+    const plainName = `wiring-plain-${Date.now()}`;
+    await world.createActiveAccount({ username: plainName });
+    const plain = await fetch(base + '/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: plainName, password: 'fixture-Passw0rd-1' }),
+    });
+    expect(plain.status).toBe(200);
+    const plainBody = (await plain.json()) as { data: { token: string; mfaRequired?: boolean } };
+    expect(plainBody.data.token).not.toBe('');
+    expect(plainBody.data.mfaRequired).toBeUndefined();
+    await close();
+  });
+
+  it('a world WITH the bound runtime: the login of a privileged account NEVER yields a session — it yields a single-use challenge (the wiring under test IS the production one)', async () => {
+    process.env.DATA_STORE = 'memory';
+    process.env.NODE_ENV = 'test';
+    // world.deps carries its runtime through the SAME `bindMfaRuntime` contract as app.ts.
+    const { base, close } = await start(await createApiApp({ u2: world.deps, u3: world.authorization, vision: null }));
+    const privilegedName = `wiring-bound-${Date.now()}`;
+    await world.createActiveAccount({ username: privilegedName, permissions: ['authorization.manage'] });
+    const login = await fetch(base + '/api/v1/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ username: privilegedName, password: 'fixture-Passw0rd-1' }),
+    });
+    const body = (await login.json()) as { data: { mfaRequired?: boolean; purpose?: string; token?: string } };
+    expect(body.data.mfaRequired).toBe(true);
+    expect(body.data.token).toBeUndefined(); // never a session without the second factor
+    await close();
+  });
+});
 
 describe('DATA_STORE selection', () => {
   it('an unknown value is an explicit startup error, never a silent fallback', async () => {
@@ -309,24 +365,13 @@ describe('the dedicated /api/kitchen transport limit (lot F1 A1)', () => {
   const a1Boot = async (): Promise<{ base: string; close: () => Promise<void> }> => start(await createApiApp(deps));
 
   let a1Seq = 0;
-  const a1Register = async (base: string): Promise<string> => {
-    const res = await fetch(base + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: `a1transport${++a1Seq}@test.tn`,
-        password: 'long-enough-1',
-        displayName: 'Amine',
-        address: { line: '12 rue des Oliviers', region: 'tunis', city: 'Tunis', postalCode: '1000', country: 'TN' },
-      }),
-    });
-    const body = (await res.json()) as { token?: string };
-    if (!body.token) throw new Error(`register failed: ${res.status}`);
-    return body.token;
+  const a1Register = async (_base: string): Promise<string> => {
+    a1Seq += 1;
+    return (await world.createActiveAccount({ username: `a1transport-${a1Seq}` })).token;
   };
 
-  const a1Put = (base: string, token: string, body: string): Promise<Response> =>
-    fetch(base + '/api/kitchen', {
+  const a1Put = async (base: string, token: string, body: string): Promise<Response> => {
+    const res = await fetch(base + '/api/kitchen', {
       method: 'PUT',
       headers: {
         'Content-Type': 'application/json',
@@ -335,6 +380,8 @@ describe('the dedicated /api/kitchen transport limit (lot F1 A1)', () => {
       },
       body,
     });
+    return res;
+  };
 
   const a1StockKeys = async (base: string, token: string): Promise<string[]> => {
     const res = await fetch(base + '/api/kitchen', {

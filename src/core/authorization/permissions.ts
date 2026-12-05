@@ -16,10 +16,18 @@ export const ADMIN_PERMISSION = 'authorization.manage' as const;
 /** Unlocks an account (Authentication domain, fail-closed service callback). */
 export const UNLOCK_ACCOUNT_PERMISSION = 'authentication.accounts.unlock' as const;
 
+/** Publishes catalog content (recipes, ingredients, units, translations, themes). */
+export const CATALOG_PUBLISH_PERMISSION = 'catalog.publish' as const;
+
+/** Manages administrative content and team records (workspaces, settings, accounts). */
+export const CONTENT_MANAGE_PERMISSION = 'content.manage' as const;
+
 /** The initial registry — extended by code changes ONLY. */
 export const AUTHORIZATION_PERMISSIONS: readonly PermissionId[] = [
   ADMIN_PERMISSION,
   UNLOCK_ACCOUNT_PERMISSION,
+  CATALOG_PUBLISH_PERMISSION,
+  CONTENT_MANAGE_PERMISSION,
 ];
 
 /** Every permission known to the registry at the current instant of the code — this is

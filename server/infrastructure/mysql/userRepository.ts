@@ -300,5 +300,35 @@ export function createMysqlUserRepository(db: Knex): UserRepository {
         throw asRepositoryError(error);
       }
     },
+
+    async pageUsers({ search, after, limit }) {
+      // The search term is LOWER()-aligned for PostgreSQL (whose LIKE is case-sensitive)
+      // and the LIKE wildcards in the term are ESCAPED (audit F-1/F-2): `%`, `_` and the
+      // escape character itself match literally — the same literal-substring semantics
+      // as the memory reference, case-insensitive on both. NEVER `.whereLike` (it
+      // appends `COLLATE utf8_bin` — incompatible with utf8mb4).
+      const escapeLike = (term: string): string =>
+        term.replace(/!/g, '!!').replace(/%/g, '!%').replace(/_/g, '!_');
+      const raw = search.trim().toLowerCase();
+      const needle = `%${escapeLike(raw)}%`;
+      const likeFilter = (q: { whereRaw: (sql: string, bindings: unknown[]) => void }): void => {
+        if (!raw) return;
+        q.whereRaw(
+          "(LOWER(email) LIKE ? ESCAPE '!' OR LOWER(username) LIKE ? ESCAPE '!' OR LOWER(display_name) LIKE ? ESCAPE '!')",
+          [needle, needle, needle]
+        );
+      };
+      const base = db(TABLE).whereNot('status', 'deleted');
+      if (raw) base.andWhere(likeFilter);
+      if (after) base.andWhere('username', '>', after);
+      const rows = await base.clone().orderBy('username', 'asc').limit(limit).select('*');
+      const countRow = await db(TABLE).whereNot('status', 'deleted').where(likeFilter).count('* as n').first();
+      const total = Number((countRow as { n: number | string } | undefined)?.n ?? 0);
+      const items = rows.map((row) => rowToUser(row as UserRow));
+      // A full page MAY have a next one: the cursor is the last username; the next page
+      // answers empty when the directory is exhausted (the standard keyset pattern).
+      const nextCursor = items.length > 0 && items.length === limit ? items[items.length - 1].username : null;
+      return { items, total, nextCursor };
+    },
   };
 }

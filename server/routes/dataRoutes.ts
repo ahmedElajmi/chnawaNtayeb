@@ -1,12 +1,12 @@
 import express from 'express';
 import rateLimit from 'express-rate-limit';
 import type { DataStore, WriteOp } from '../storage/types';
-import { collectionSpec } from '../storage/collections';
+import { collectionSpec, isSensitiveDirectMutation } from '../storage/collections';
 import { computeChanges } from '../storage/gateway';
-import { contractEmployeeRights, createIdentityResolver, type IdentityResolver } from '../storage/identity';
+import type { IdentityResolver } from '../authorization/identityHttp';
+import type { SensitiveStepUpGuard } from '../authorization/stepUpPolicy';
 import { raiseWatermark } from '../storage/watermark';
 import { DocumentValidationError } from '../storage/validation';
-import type { BackofficeAuthConfig } from '../backofficeAuth';
 
 /** Body of the batched change feed: the client's newest revision per collection. */
 interface ChangesBody {
@@ -19,12 +19,18 @@ interface ChangesBody {
  * Server-only collections (users, auth, settings, version histories) never pass here.
  */
 export function dataRoutes(
-  backofficeAuthConfig: BackofficeAuthConfig,
   store: DataStore | null,
-  /** Bound identity resolver; the default reads the employee rights over the contract */
-  resolver?: IdentityResolver
+  /** The bound U2/U3 identity resolver — REQUIRED (fail-closed: without it, every call is a visitor) */
+  resolver: IdentityResolver,
+  /** The SENSITIVE-mutation policy (audit R-2'): the generic write endpoints also reach
+   *  the LIVE public catalog (recipes, ingredients, categories, units, translations,
+   *  languages, themes) — those direct mutations demand the same recent
+   *  re-authentication of THIS session as the review workflow's publish step. The
+   *  drafts (`*_workspace`) and the manager collections keep their existing gates only.
+   *  REQUIRED — its absence keeps the sensitive direct writes fail-closed (403). */
+  sensitiveStepUp?: SensitiveStepUpGuard
 ): express.Router {
-  const resolveIdentity = resolver ?? createIdentityResolver(backofficeAuthConfig, contractEmployeeRights(store));
+  const resolveIdentity = resolver;
   const router = express.Router();
 
   // Idle polls cost nothing server-side (the watermark shortcut): a generous read limit
@@ -69,6 +75,15 @@ export function dataRoutes(
     if (spec.write === 'manager' && !canManage) return null;
     return spec;
   };
+
+  /** The SENSITIVE direct-write gate (audit R-2'): fail-closed — WITHOUT a mounted guard
+   *  a sensitive mutation is refused (the same default as the admin routes). */
+  const requireSensitive: SensitiveStepUpGuard =
+    sensitiveStepUp ??
+    (async (_req, res) => {
+      res.status(403).json({ ok: false, error: 'forbidden' });
+      return false;
+    });
 
   router.post('/api/data/changes', pollLimiter, async (req, res) => {
     if (!store) return unavailable(res);
@@ -149,6 +164,7 @@ export function dataRoutes(
     if (!identity.canPublish) return forbidden(res);
     const spec = writable(req.params.name ?? '', identity.canManage);
     if (!spec) return res.status(404).json({ ok: false, error: 'unknown_collection' });
+    if (isSensitiveDirectMutation(spec) && !(await requireSensitive(req, res))) return;
     const id = req.params.id ?? '';
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return res.status(400).json({ ok: false, error: 'invalid_id' });
     const parsed = spec.parse((req.body ?? {}).doc);
@@ -168,6 +184,7 @@ export function dataRoutes(
     if (!identity.canPublish) return forbidden(res);
     const spec = writable(req.params.name ?? '', identity.canManage);
     if (!spec) return res.status(404).json({ ok: false, error: 'unknown_collection' });
+    if (isSensitiveDirectMutation(spec) && !(await requireSensitive(req, res))) return;
     const id = req.params.id ?? '';
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return res.status(400).json({ ok: false, error: 'invalid_id' });
     try {
@@ -186,6 +203,7 @@ export function dataRoutes(
     if (!identity.canPublish) return forbidden(res);
     const spec = writable(req.params.name ?? '', identity.canManage);
     if (!spec) return res.status(404).json({ ok: false, error: 'unknown_collection' });
+    if (isSensitiveDirectMutation(spec) && !(await requireSensitive(req, res))) return;
     const docs = Array.isArray((req.body ?? {}).docs) ? ((req.body as { docs: unknown[] }).docs as unknown[]) : [];
     if (!docs.length || docs.length > 200) return res.status(400).json({ ok: false, error: 'invalid_batch' });
     const ops: WriteOp[] = [];
@@ -212,6 +230,7 @@ export function dataRoutes(
     if (!identity.canPublish) return forbidden(res);
     const spec = writable(req.params.name ?? '', identity.canManage);
     if (!spec) return res.status(404).json({ ok: false, error: 'unknown_collection' });
+    if (isSensitiveDirectMutation(spec) && !(await requireSensitive(req, res))) return;
     const docs = Array.isArray((req.body ?? {}).docs) ? ((req.body as { docs: unknown[] }).docs as unknown[]) : [];
     if (docs.length > 500) return res.status(400).json({ ok: false, error: 'invalid_batch' });
     const ops: WriteOp[] = [];

@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { parseStoredIngredients, parseStoredRecipes, type Ingredient, type Recipe } from '@/core/catalog';
-import { parseStoredIngredientUnits, parseStoredTargetUnits, type IngredientUnitDoc, type TargetUnit } from '@/core/units';
+import {
+  parseStoredIngredientUnits,
+  parseStoredTargetUnits,
+  type IngredientUnitDoc,
+  type TargetUnit,
+} from '@/core/units';
 import { createBackup, BACKUP_IMPORT_MAX_CHARS } from '@/core/backup';
 import type { Versioned } from '@/core/sync';
 import { initialRecipes } from '@/core/catalog';

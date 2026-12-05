@@ -3,37 +3,24 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { presentIds, type ElementSet, type ElementVersion } from '../../src/core/kitchen';
 import { kitchenRoutes } from './kitchenRoutes';
-import { authRoutes } from '../auth/routes';
 import { dataRoutes } from './dataRoutes';
+import { createU3IdentityResolver } from '../authorization/identityHttp';
+import { createU2TestWorld, type U2TestWorld } from '../testing/u2World';
 import { createMemoryDataStore } from '../storage/memoryDataStore';
 import { resetWatermarks } from '../storage/watermark';
 import type { DataStore } from '../storage/types';
 
 const v = (at: number): ElementVersion => ({ physical: at, counter: 0, device: 'test' });
 
-const COUNTRIES = [
-  {
-    id: 'TN',
-    dial: '+216',
-    enabled: true,
-    regions: [{ id: 'tunis', name_fr: 'Tunis', name_ar: 'تونس' }],
-    postal_digits: 4,
-  },
-];
-
-const ADMIN_CONFIG = {
-  ok: true as const,
-  username: 'admin',
-  password: 'a-very-long-password',
-  secret: 'a-secret-long-enough-for-hmac-tests',
-};
-
 let app: express.Express;
 let server: ReturnType<express.Express['listen']>;
 let base = '';
 
+let world: U2TestWorld;
+
 beforeAll(async () => {
   resetWatermarks();
+  world = createU2TestWorld();
   const store: DataStore = createMemoryDataStore();
   // The stock validation checks the ingredient references against the catalog: the ids the
   // legacy pushes use are seeded as real ingredients (the registry rules are part of the
@@ -52,9 +39,9 @@ beforeAll(async () => {
   }
   app = express();
   app.use(express.json());
-  app.use(authRoutes(ADMIN_CONFIG, store, async () => COUNTRIES));
-  app.use(kitchenRoutes(ADMIN_CONFIG, store, { syncLimit: 1000 }));
-  app.use(dataRoutes(ADMIN_CONFIG, store));
+  // (the legacy auth routes are gone — sessions come from the U2 memory world)
+  app.use(kitchenRoutes(store, { sessionVerifier: world.verifyBearerToken, syncLimit: 1000 }));
+  app.use(dataRoutes(store, createU3IdentityResolver({ verifyBearerToken: world.verifyBearerToken, authorization: world.authorization })));
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => {
       base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -88,21 +75,9 @@ describe('kitchen routes over HTTP', () => {
   let guestToken = '';
 
   it('creates a client and a guest session to test with', async () => {
-    const register = await fetch(base + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'Amine@b.co',
-        password: 'long-enough-1',
-        displayName: 'Amine',
-        address: { line: '12 rue des Oliviers', region: 'tunis', city: 'Tunis', postalCode: '1000', country: 'TN' },
-      }),
-    });
-    const data = (await register.json()) as { token?: string };
-    token = data.token ?? '';
-    expect(token).not.toBe('');
-    const guest = await fetch(base + '/api/auth/guest', { method: 'POST' });
-    guestToken = ((await guest.json()) as { token?: string }).token ?? '';
+    token = (await world.createActiveAccount({ username: 'amine-mig' })).token;
+    // Guests have NO server session at all (D-C): a foreign token stands in for one.
+    guestToken = 'guest-token-with-no-session';
     expect(guestToken).not.toBe('');
   });
 

@@ -107,11 +107,14 @@ export async function register(
 /** Login by USERNAME ONLY (A-2). Unknown account, wrong password, unverified/disabled/
  *  deleted account: the same generic failure. The session is opaque — only the hash is
  *  stored; the caller receives the token once. */
-export async function login(
-  deps: Pick<AuthDeps, 'users' | 'authentication' | 'settings' | 'sessions'> & ClockDeps,
-  input: { username: string; password: string; rememberMe?: boolean },
+/** Authenticates username+password (lockout, generic failure, account state) WITHOUT
+ *  creating any session. The session creation is a SEPARATE step so the MFA policy can
+ *  interpose its challenge between the credential match and the session (Lot MFA). */
+export async function authenticateCredentials(
+  deps: Pick<AuthDeps, 'users' | 'authentication' | 'settings'> & ClockDeps,
+  input: { username: string; password: string },
   now0?: number
-): Promise<{ user: User; token: string; session: SessionRecord }> {
+): Promise<{ user: User }> {
   const now = now0 ?? deps.now?.() ?? Date.now();
   const settings = await deps.settings.get();
   const username = normalizeUsername(input.username);
@@ -143,14 +146,36 @@ export async function login(
   if (passwordNeedsUpgrade(auth.passwordPhc)) {
     await deps.authentication.updatePassword(user.userId, await hashPassword(input.password), now);
   }
+  return { user };
+}
+
+/** Creates the (full) U2 session of an authenticated account. */
+export async function createSessionForUser(
+  deps: Pick<AuthDeps, 'users' | 'settings' | 'sessions'> & ClockDeps,
+  user: User,
+  rememberMe: boolean,
+  now0?: number
+): Promise<{ token: string; session: SessionRecord }> {
+  const now = now0 ?? deps.now?.() ?? Date.now();
+  const settings = await deps.settings.get();
   const token = generateOpaqueToken();
   const session = await deps.sessions.create({
     tokenHash: sha256Hex(token),
     userId: user.userId,
-    rememberMe: input.rememberMe === true,
+    rememberMe,
     now,
     settings,
   });
+  return { token, session };
+}
+
+export async function login(
+  deps: Pick<AuthDeps, 'users' | 'authentication' | 'settings' | 'sessions'> & ClockDeps,
+  input: { username: string; password: string; rememberMe?: boolean },
+  now0?: number
+): Promise<{ user: User; token: string; session: SessionRecord }> {
+  const { user } = await authenticateCredentials(deps, input, now0);
+  const { token, session } = await createSessionForUser(deps, user, input.rememberMe === true, now0);
   return { user, token, session };
 }
 

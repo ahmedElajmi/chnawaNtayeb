@@ -14,7 +14,15 @@ import { deleteDoc, isEmptyCollection, putDoc, putDocs, replaceDocs, storedDoc, 
 function writeResult(result: HttpWriteResult, name: string): WriteResult {
   return result.ok
     ? { ok: true }
-    : { ok: false, error: result.error === 'err:write-refused' ? 'err:write-refused' : `err:${name}:unreachable` };
+    : {
+        ok: false,
+        error:
+          result.error === 'err:write-refused'
+            ? 'err:write-refused'
+            : result.error === 'err:step-up-required'
+              ? 'err:step-up-required' // recent re-authentication required (R-2' policy)
+              : `err:${name}:unreachable`,
+      };
 }
 
 export function createHttpSharedCollection<T extends Versioned>(name: string) {

@@ -310,7 +310,7 @@ export const MIGRATIONS: readonly Migration[] = [
       };
       if (!(await hasConstraint('email_tokens_purpose_chk'))) {
         await db.raw(
-          'ALTER TABLE email_tokens ADD CONSTRAINT email_tokens_purpose_chk ' + "CHECK (purpose IN ('verify','change'))"
+          "ALTER TABLE email_tokens ADD CONSTRAINT email_tokens_purpose_chk CHECK (purpose IN ('verify','change'))"
         );
       }
     },
@@ -419,6 +419,78 @@ export const MIGRATIONS: readonly Migration[] = [
       await ensureAuthorizationTriggers(db);
     },
   },
+  {
+    id: '006_mfa',
+    up: async (db) => {
+      const addCheckIfMissing = async (table: string, name: string, expression: string): Promise<void> => {
+        const result = await db.raw(
+          'SELECT COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS' +
+            ' WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?',
+          [table, name]
+        );
+        if (Number(result[0][0].n) > 0) return;
+        await db.raw(`ALTER TABLE ${table} ADD CONSTRAINT ${name} CHECK (${expression})`);
+      };
+      // The U2 MFA model (validated GO): relational columns only — NO JSON/JSONB
+      // business data, NO trigger-based security. The secret lives as an AES-256-GCM
+      // box (versioned, authenticated) — the encryption KEY lives ONLY in the
+      // deployment configuration, never in these tables.
+      // Pending enrollment (secret not confirmed yet; replaced by every new start).
+      await createIfMissing(db, 'mfa_enrollments', (t) => {
+        t.string('user_id', REFERENTIAL_ID.user).notNullable().primary();
+        t.text('secret_box').notNullable();
+        t.datetime('created_at', { precision: 3 }).notNullable();
+        t.foreign('user_id').references('user_id').inTable('users').withKeyName('mfa_enrollments_user_fk');
+      });
+      // The confirmed credential (1:1 with the account) — the single enrolled state.
+      await createIfMissing(db, 'mfa_credentials', (t) => {
+        t.string('user_id', REFERENTIAL_ID.user).notNullable().primary();
+        t.text('secret_box').notNullable();
+        t.datetime('confirmed_at', { precision: 3 }).notNullable();
+        t.foreign('user_id').references('user_id').inTable('users').withKeyName('mfa_credentials_user_fk');
+      });
+      // Recovery codes: SHA-256 hashes only, consumed at most once (guarded update).
+      await createIfMissing(db, 'mfa_recovery_codes', (t) => {
+        t.string('user_id', REFERENTIAL_ID.user).notNullable();
+        t.string('code_hash', 64).notNullable();
+        t.datetime('used_at', { precision: 3 }).nullable();
+        t.primary(['user_id', 'code_hash']);
+        t.foreign('user_id').references('user_id').inTable('users').withKeyName('mfa_recovery_user_fk');
+      });
+      // TOTP anti-replay: every accepted timestep is reserved ONCE (PK conflict =
+      // replay or concurrent second consumption). Periods are absolute counters —
+      // clock changes cannot resurrect them.
+      await createIfMissing(db, 'mfa_totp_used', (t) => {
+        t.string('user_id', REFERENTIAL_ID.user).notNullable();
+        t.bigInteger('timestep').notNullable();
+        t.datetime('consumed_at', { precision: 3 }).notNullable();
+        t.primary(['user_id', 'timestep']);
+        t.foreign('user_id').references('user_id').inTable('users').withKeyName('mfa_totp_used_user_fk');
+      });
+      // Login finalization challenges: single-use, TTL-bounded, hashed at rest — the
+      // ONLY path from a matched password to a full session when MFA is required.
+      await createIfMissing(db, 'mfa_challenges', (t) => {
+        t.string('challenge_hash', 64).notNullable().primary();
+        t.string('user_id', REFERENTIAL_ID.user).notNullable();
+        t.string('purpose', 8).notNullable();
+        t.integer('failures').notNullable().defaultTo(0);
+        t.datetime('expires_at', { precision: 3 }).notNullable();
+        t.datetime('consumed_at', { precision: 3 }).nullable();
+        t.datetime('created_at', { precision: 3 }).notNullable();
+        t.foreign('user_id').references('user_id').inTable('users').withKeyName('mfa_challenges_user_fk');
+      });
+      await addCheckIfMissing('mfa_challenges', 'mfa_challenges_purpose_chk', "purpose IN ('verify','enroll')");
+      // Recent re-authentication proofs: bound to the SESSION token hash, expired by
+      // age, invalidated with the account's sensitive transitions.
+      await createIfMissing(db, 'mfa_stepups', (t) => {
+        t.string('session_token_hash', 64).notNullable().primary();
+        t.string('user_id', REFERENTIAL_ID.user).notNullable();
+        t.datetime('verified_at', { precision: 3 }).notNullable();
+        t.foreign('user_id').references('user_id').inTable('users').withKeyName('mfa_stepups_user_fk');
+      });
+      await createIndexIfMissing(db, 'mfa_stepups_user_idx', 'mfa_stepups (user_id)');
+    },
+  },
 ];
 
 /** The `roles` triggers of the SQL defense in depth (A3-5, MySQL-only):
@@ -474,7 +546,7 @@ export async function ensureAuthorizationTriggers(db: Knex): Promise<void> {
 /** knex deprecation-safe index creation: check first, create only when absent. */
 async function createIndexIfMissing(db: Knex, name: string, definition: string): Promise<void> {
   const result = await db.raw(
-    'SELECT COUNT(*) AS n FROM information_schema.STATISTICS' + ' WHERE TABLE_SCHEMA = DATABASE() AND INDEX_NAME = ?',
+    'SELECT COUNT(*) AS n FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND INDEX_NAME = ?',
     [name]
   );
   if (Number(result[0][0].n) > 0) return;

@@ -14,6 +14,7 @@ const ERRORS: Record<string, (b: BackofficeTexts) => string> = {
   'err:not-publishable': (b) => b.errNotPublishable,
   'err:saved-locally': (b) => b.errSavedLocally,
   'err:write-refused': (b) => b.errWriteRefused,
+  'err:step-up-required': (b) => b.errStepUpRequired,
   'err:unreachable': (b) => b.errUnreachable,
   'err:invalid-email': (b) => b.errInvalidEmail,
   'err:admin-role': (b) => b.errAdminRole,

@@ -88,7 +88,9 @@ export function EquivalencesPage() {
     notify(b.eqReferenceSaved);
   };
 
-  const draftToRow = (d: RowDraft): { unit_id: string; equivalence: IngredientUnitDoc['equivalence']; active: boolean } | null => {
+  const draftToRow = (
+    d: RowDraft
+  ): { unit_id: string; equivalence: IngredientUnitDoc['equivalence']; active: boolean } | null => {
     const unitId = lookup.byToken(d.unitLabel)?.id;
     if (!unitId) {
       notify(b.eqErrUnitUnknown);
@@ -181,13 +183,20 @@ export function EquivalencesPage() {
         <p className={LABEL}>{b.eqIngredient}</p>
         {ingredient ? (
           <div className="flex items-center justify-between mt-2 gap-2">
-            <span className="text-sm font-bold text-ink truncate">{getIngredientName(ingredient) || ingredient.id}</span>
+            <span className="text-sm font-bold text-ink truncate">
+              {getIngredientName(ingredient) || ingredient.id}
+            </span>
             <button type="button" className={BTN_GHOST} onClick={() => setIngredient(null)} aria-label={b.eqCancel}>
               <X size={14} /> {b.eqCancel}
             </button>
           </div>
         ) : (
-          <IngredientSearch ingredients={ingredients} onSelect={pick} className="mt-2" placeholder={b.eqSelectIngredient} />
+          <IngredientSearch
+            ingredients={ingredients}
+            onSelect={pick}
+            className="mt-2"
+            placeholder={b.eqSelectIngredient}
+          />
         )}
       </div>
 
@@ -308,7 +317,9 @@ export function EquivalencesPage() {
                           <p className={LABEL}>{b.eqRowAccuracy}</p>
                           <select
                             value={editDraft.accuracy}
-                            onChange={(e) => setEditDraft({ ...editDraft, accuracy: e.target.value as 'exact' | 'estimated' })}
+                            onChange={(e) =>
+                              setEditDraft({ ...editDraft, accuracy: e.target.value as 'exact' | 'estimated' })
+                            }
                             className={INPUT}
                           >
                             <option value="estimated">{b.eqRowEstimated}</option>
@@ -345,7 +356,9 @@ export function EquivalencesPage() {
                           {row.equivalence.accuracy === 'exact' ? b.eqRowExact : b.eqRowEstimated}
                         </span>
                       )}
-                      {row.equivalence?.note && <span className="text-[11px] text-slate-400 italic">{row.equivalence.note}</span>}
+                      {row.equivalence?.note && (
+                        <span className="text-[11px] text-slate-400 italic">{row.equivalence.note}</span>
+                      )}
                       {row.active === false && <span className="text-[11px] text-slate-400">{b.eqRowInactive}</span>}
                       <span className="flex-1" />
                       <button
@@ -373,7 +386,12 @@ export function EquivalencesPage() {
                       >
                         {b.unitEditNamed.split(' ')[0]}
                       </button>
-                      <button type="button" className={`${BTN_GHOST} text-red-600`} onClick={() => remove(row)} aria-label={b.eqDelete}>
+                      <button
+                        type="button"
+                        className={`${BTN_GHOST} text-red-600`}
+                        onClick={() => remove(row)}
+                        aria-label={b.eqDelete}
+                      >
                         <Trash2 size={13} />
                       </button>
                     </div>

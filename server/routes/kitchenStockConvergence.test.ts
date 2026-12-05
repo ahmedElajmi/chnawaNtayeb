@@ -20,7 +20,7 @@ import { KitchenStore } from '../../src/application/kitchen/KitchenStore';
 import { KitchenSync } from '../../src/application/kitchen/KitchenSync';
 import { createLocalKitchenRepository } from '../../src/infrastructure/local/localRepositories';
 import { kitchenRoutes } from './kitchenRoutes';
-import { authRoutes } from '../auth/routes';
+import { createU2TestWorld, type U2TestWorld } from '../testing/u2World';
 import { createMemoryDataStore } from '../storage/memoryDataStore';
 import { resetWatermarks } from '../storage/watermark';
 import { createSqlStore, ensureSchema } from '../storage/sqlStore';
@@ -36,23 +36,6 @@ import type { DataStore } from '../storage/types';
  * section; the legacy conversions, tombstones, offline operations and the stale-device reset
  * are exercised end to end. The Firestore suite is skipped cleanly when the emulator is off.
  */
-
-const COUNTRIES = [
-  {
-    id: 'TN',
-    dial: '+216',
-    enabled: true,
-    regions: [{ id: 'tunis', name_fr: 'Tunis', name_ar: 'تونس' }],
-    postal_digits: 4,
-  },
-];
-
-const ADMIN_CONFIG = {
-  ok: true as const,
-  username: 'admin',
-  password: 'a-very-long-password',
-  secret: 'a-secret-long-enough-for-hmac-tests',
-};
 
 let accountCounter = 0;
 
@@ -76,13 +59,17 @@ interface Backend {
   close: () => Promise<void>;
 }
 
+/** The shared U2/U3 memory world of this suite (lazily created once). */
+let sharedWorld: U2TestWorld | null = null;
+const getWorld = (): U2TestWorld => (sharedWorld ??= createU2TestWorld());
+
 /** Boots the real routes over one DataStore and answers with the listening base URL. */
 export async function bootRoutes(store: DataStore): Promise<Backend> {
   await seedIngredients(store);
   const app = express();
   app.use(express.json());
-  app.use(authRoutes(ADMIN_CONFIG, store, async () => COUNTRIES));
-  app.use(kitchenRoutes(ADMIN_CONFIG, store, { syncLimit: 1000 }));
+  // (the legacy auth routes are gone — sessions come from the U2 memory world)
+  app.use(kitchenRoutes(store, { sessionVerifier: getWorld().verifyBearerToken, syncLimit: 1000 }));
   await new Promise<void>((resolve) => {
     void app.listen(0, () => resolve());
   }).then(() => undefined);
@@ -96,21 +83,11 @@ export async function bootRoutes(store: DataStore): Promise<Backend> {
 }
 
 /** Registers one fresh client account and returns its session token. */
-export async function registerAccount(base: string): Promise<string> {
+/** One fresh U2 account + session (Lot 2 — the legacy register endpoint is gone). */
+export async function registerAccount(_base: string): Promise<string> {
   accountCounter += 1;
-  const res = await fetch(base + '/api/auth/register', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      email: `convergence${accountCounter}@b.co`,
-      password: 'long-enough-1',
-      displayName: 'Amine',
-      address: { line: '12 rue des Oliviers', region: 'tunis', city: 'Tunis', postalCode: '1000', country: 'TN' },
-    }),
-  });
-  const data = (await res.json()) as { token?: string };
-  expect(data.token).not.toBe('');
-  return data.token!;
+  const { token } = await getWorld().createActiveAccount({ username: `convergence-${accountCounter}` });
+  return token;
 }
 
 export async function getRawDocument(
@@ -323,7 +300,7 @@ function convergenceSuite(
     let backend: Backend;
     let time: { value: number };
 
-    beforeAll(async () => {
+beforeAll(async () => {
       resetWatermarks();
       stubLocalStorage();
       time = { value: Date.now() };

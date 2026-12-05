@@ -20,7 +20,7 @@
  * never repaired.
  */
 
-import { UNIT_ID_PATTERN, unitLookupKey, type UnitDimension, type UnitInfo, type UnitKind } from './info';
+import { UNIT_ID_PATTERN, unitLookupKey, type UnitInfo, type UnitKind } from './info';
 import { TARGET_DIMENSION_CODES, type TargetDimensionCode } from './unitCorrespondence';
 import { createMemoryRegistry, type RegistryUnitAlias, type RegistryUnitLookup, type UnitRecord } from './registry';
 import { registryRecordOf } from './info';
@@ -241,7 +241,12 @@ export function composeRuntimeLookup(
   nameOf: (unitId: string, language: string) => string
 ): RegistryUnitLookup {
   const views = targetUnits.filter((u) => u.is_active !== false);
-  const targetRecords = views.map((u) => targetUnitRuntime(u, targetDimensions.find((d) => d.id === u.dimension_id)));
+  const targetRecords = views.map((u) =>
+    targetUnitRuntime(
+      u,
+      targetDimensions.find((d) => d.id === u.dimension_id)
+    )
+  );
   const targetIds = new Set(targetRecords.map((r) => r.id));
 
   // Target aliases: id, CODE, symbol and every localized name of every active target unit.

@@ -2,44 +2,33 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { kitchenRoutes } from './kitchenRoutes';
-import { authRoutes } from '../auth/routes';
 import { dataRoutes } from './dataRoutes';
+import { createU3IdentityResolver } from '../authorization/identityHttp';
+import { createU2TestWorld, type U2TestWorld } from '../testing/u2World';
+import { authHttpRoutes } from '../authentication/httpRoutes';
 import { createMemoryDataStore } from '../storage/memoryDataStore';
 import { resetWatermarks } from '../storage/watermark';
 import type { DataStore } from '../storage/types';
-
-const COUNTRIES = [
-  {
-    id: 'TN',
-    dial: '+216',
-    enabled: true,
-    regions: [{ id: 'tunis', name_fr: 'Tunis', name_ar: 'تونس' }],
-    postal_digits: 4,
-  },
-];
-
-const ADMIN_CONFIG = {
-  ok: true as const,
-  username: 'admin',
-  password: 'a-very-long-password',
-  secret: 'a-secret-long-enough-for-hmac-tests',
-};
 
 let app: express.Express;
 let server: ReturnType<express.Express['listen']>;
 let base = '';
 let store: DataStore;
 
+let world: U2TestWorld;
+
 beforeAll(async () => {
   resetWatermarks();
+  world = createU2TestWorld();
   store = createMemoryDataStore();
   app = express();
   app.use(express.json());
-  app.use(authRoutes(ADMIN_CONFIG, store, async () => COUNTRIES));
+  // (the legacy auth routes are gone — sessions come from the U2 memory world)
+  app.use(authHttpRoutes(world.deps));
   // The eviction test posts more entries than the production limiter allows in a minute:
   // the ceiling is lifted here so the route logic alone is under test.
-  app.use(kitchenRoutes(ADMIN_CONFIG, store, { syncLimit: 1000 }));
-  app.use(dataRoutes(ADMIN_CONFIG, store));
+  app.use(kitchenRoutes(store, { sessionVerifier: world.verifyBearerToken, syncLimit: 1000 }));
+  app.use(dataRoutes(store, createU3IdentityResolver({ verifyBearerToken: world.verifyBearerToken, authorization: world.authorization })));
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => {
       base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -93,9 +82,11 @@ const listEntries = async (token: string): Promise<Array<{ id: string; archived_
   return ((await read.json()) as { entries: Array<{ id: string; archived_at?: string }> }).entries;
 };
 
+/** The U2 account id behind the session (the /api/v1/auth/me contract). */
 const uidOf = async (token: string): Promise<string> => {
-  const me = await get('/api/auth/me', auth(token));
-  return ((await me.json()) as { user: { uid: string } | null }).user?.uid ?? '';
+  const me = await get('/api/v1/auth/me', auth(token));
+  if (me.status !== 200) return '';
+  return ((await me.json()) as { data: { user: { userId: string } } }).data.user.userId;
 };
 
 describe('kitchen history routes over HTTP', () => {
@@ -104,26 +95,13 @@ describe('kitchen history routes over HTTP', () => {
   let guestToken = '';
 
   it('creates two clients and a guest session to test with', async () => {
-    const register = async (email: string, name: string) => {
-      const res = await fetch(base + '/api/auth/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email,
-          password: 'long-enough-1',
-          displayName: name,
-          address: { line: '12 rue des Oliviers', region: 'tunis', city: 'Tunis', postalCode: '1000', country: 'TN' },
-        }),
-      });
-      return ((await res.json()) as { token?: string }).token ?? '';
-    };
-    token = await register('Amine@b.co', 'Amine');
-    token2 = await register('Salma@b.co', 'Salma');
-    const guest = await fetch(base + '/api/auth/guest', { method: 'POST' });
-    guestToken = ((await guest.json()) as { token?: string }).token ?? '';
+    // U2 opaque sessions (Lot 2): two real accounts, a THIRD token is a foreign
+    // token with no session behind it (guests keep their kitchen on the device).
+    token = (await world.createActiveAccount({ username: 'amine-mig' })).token;
+    token2 = (await world.createActiveAccount({ username: 'salma-mig' })).token;
+    guestToken = 'guest-token-with-no-session';
     expect(token).not.toBe('');
     expect(token2).not.toBe('');
-    expect(guestToken).not.toBe('');
   });
 
   it('refuses anonymous callers and guests on every history endpoint', async () => {
@@ -312,17 +290,7 @@ describe('kitchen history routes over HTTP', () => {
 
   it('migrates a legacy account with a surplus: the 50 newest are kept, deterministically', async () => {
     // A third account, whose archives were written before the index existed (seeded raw)
-    const register = await fetch(base + '/api/auth/register', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        email: 'Leila@b.co',
-        password: 'long-enough-1',
-        displayName: 'Leila',
-        address: { line: '12 rue des Oliviers', region: 'tunis', city: 'Tunis', postalCode: '1000', country: 'TN' },
-      }),
-    });
-    const token3 = ((await register.json()) as { token?: string }).token ?? '';
+    const token3 = (await world.createActiveAccount({ username: 'leila-mig' })).token;
     const uid = await uidOf(token3);
     expect(uid).not.toBe('');
     // 55 legacy entries sharing the same archived_at: the deterministic tie-break is the id

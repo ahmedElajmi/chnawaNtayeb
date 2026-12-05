@@ -7,6 +7,7 @@ import {
   createMemoryAuthStore,
   createMemorySessions,
 } from '../infrastructure/memory/authenticationStore';
+import { createMemoryUserRepository } from '../infrastructure/memory/userRepository';
 import { createUserSessionHttpBridge } from '../authentication/sessionHttp';
 import { generateOpaqueToken, sha256Hex } from '../authentication/security';
 import { DEFAULT_SECURITY_SETTINGS } from '@/core/authentication';
@@ -26,10 +27,25 @@ import { DEFAULT_SECURITY_SETTINGS } from '@/core/authentication';
  */
 const SESSION_SETTINGS = { ...DEFAULT_SECURITY_SETTINGS, sessionInactivityMinutes: 60, sessionAbsoluteHours: 24 } as never;
 const stockSessionStore = createMemoryAuthStore();
+const stockUsers = createMemoryUserRepository();
 const stockVerifier = createUserSessionHttpBridge({
+  users: stockUsers,
   sessions: createMemorySessions(stockSessionStore),
   settings: { get: async () => SESSION_SETTINGS, save: async () => undefined },
 }).verifyBearerToken;
+
+/** Creates the ACTIVE owner account (the unified bridge checks the account status). */
+const ownerAccount = async (userId: string, username: string): Promise<void> => {
+  await stockUsers.create({
+    username,
+    email: `${username}@stock-tests.example`,
+    firstName: 'Stock',
+    lastName: 'Fixture',
+    preferredLanguage: 'fr',
+    status: 'active',
+    userId,
+  });
+};
 
 /** Seeds one U2 opaque session for the given owner id and returns its bearer token. */
 const sessionTokenFor = (userId: string): string => {
@@ -82,8 +98,11 @@ beforeAll(async () => {
   noRepo.use(stockRoutes(null, { sessionVerifier: stockVerifier }));
   await listen(noRepo, (port) => (noRepoBase = `http://127.0.0.1:${port}`));
 
-  // U2 opaque sessions for the two fixture owners; the guest token is a FOREIGN token
+  // U2 opaque sessions for the two fixture owners (accounts created ACTIVE — the
+  // unified bridge checks the account status); the guest token is a FOREIGN token
   // (guests have NO U2 account): the bridge must refuse it like any unknown token.
+  await ownerAccount('u-alice', 'alice-stock-fixture');
+  await ownerAccount('u-bob', 'bob-stock-fixture');
   aliceToken = sessionTokenFor('u-alice');
   bobToken = sessionTokenFor('u-bob');
   guestToken = generateOpaqueToken(); // an opaque token with NO session behind it

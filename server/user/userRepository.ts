@@ -52,4 +52,15 @@ export interface UserRepository {
   /** Replaces the e-mail (normalized, unique — native constraint). `email-taken` on
    *  conflict — the transactional revalidation of the change-email flow (U2). */
   setEmail(userId: string, email: string, now: number): Promise<User | null>;
+  /** The accounts directory page (backoffice, manager only — the U3 `content.manage`
+   *  gate lives in the routes). The search matches a substring of the e-mail, the
+   *  username or the display name (case-insensitive); the order is username ascending
+   *  and the cursor is the LAST username of the previous page (keyset, stable); the
+   *  total covers the whole filtered set. Soft-deleted accounts leave the directory.
+   *  Portable: no engine-specific SQL in the contract. */
+  pageUsers(input: {
+    search: string;
+    after: string | null;
+    limit: number;
+  }): Promise<{ items: User[]; total: number; nextCursor: string | null }>;
 }

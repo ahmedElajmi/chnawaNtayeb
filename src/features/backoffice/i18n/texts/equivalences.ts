@@ -27,7 +27,8 @@ export const equivalencesTexts = defineTexts(
     eqAddSave: 'Enregistrer l’équivalence',
     eqCancel: 'Annuler',
     eqDelete: 'Retirer l’équivalence',
-    eqDeleteConfirm: 'Retirer l’équivalence « {unit} » de cet ingrédient ? La configuration reste modifiable plus tard.',
+    eqDeleteConfirm:
+      'Retirer l’équivalence « {unit} » de cet ingrédient ? La configuration reste modifiable plus tard.',
     eqSaved: 'Équivalence enregistrée.',
     eqSavedLocal: 'Enregistrée sur cet appareil seulement : la base n’a pas répondu.',
     eqDeleted: 'Équivalence retirée.',
@@ -75,7 +76,7 @@ export const equivalencesTexts = defineTexts(
       eqErrUnitEqualsRef: 'El unité elli t7awwel ma tnajjamch hiya el référence nafseha (mo9arana 7al w7edha).',
       eqErrUnitUnknown: 'Unité ma ma3roufa fi el registre.',
       eqSelectIngredient: 'Ekhtar ingrédient bech tchouf équivalences mte3ou.',
-      eqActiveToggle: 'Équivalence ncheweet to93od m7afadha 3ala el moteur ma ye5dheha.', 
+      eqActiveToggle: 'Équivalence ncheweet to93od m7afadha 3ala el moteur ma ye5dheha.',
     },
     ar: {
       eqTitle: 'المكافئات لكل مكوّن',
@@ -83,8 +84,7 @@ export const equivalencesTexts = defineTexts(
         'كم يزن أو يساوي الوحدة المعدودة لمكوّن واحد (بيضة واحدة ≈ 50 غ). التحويل قابل للتعديل من هنا دون إعادة نشر.',
       eqIngredient: 'المكوّن',
       eqReference: 'وحدة المرجع',
-      eqReferenceHint:
-        'كل مكافئات المكوّن تُعبَّر في هذه الوحدة (غ للكتلة، مل للحجم). بلا مرجع: حضور فقط، دون كمية.',
+      eqReferenceHint: 'كل مكافئات المكوّن تُعبَّر في هذه الوحدة (غ للكتلة، مل للحجم). بلا مرجع: حضور فقط، دون كمية.',
       eqReferenceSaved: 'تم حفظ المرجع.',
       eqRows: 'المكافئات المعدّة',
       eqRowUnit: 'الوحدة',

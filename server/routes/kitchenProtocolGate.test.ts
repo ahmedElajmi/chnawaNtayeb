@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { kitchenRoutes } from './kitchenRoutes';
+import { createU2TestWorld, type U2TestWorld } from '../testing/u2World';
 import { createMemoryDataStore } from '../storage/memoryDataStore';
 import { resetWatermarks } from '../storage/watermark';
-import { createUserSessionToken } from '../auth/sessions';
 import type { DataStore } from '../storage/types';
 
 /**
@@ -14,27 +14,24 @@ import type { DataStore } from '../storage/types';
  * Protocol refusals are counted by the rate limiter (they cannot bypass it).
  */
 
-const ADMIN_CONFIG = {
-  ok: true as const,
-  username: 'admin',
-  password: 'a-very-long-password',
-  secret: 'a-secret-long-enough-for-hmac-tests',
-};
 
 let app: express.Express;
 let server: ReturnType<express.Express['listen']>;
 let base = '';
 let token = '';
 
+let world: U2TestWorld;
+
 beforeAll(async () => {
   resetWatermarks();
+  world = createU2TestWorld();
   const store: DataStore = createMemoryDataStore();
   app = express();
   app.use(express.json());
-  app.use(kitchenRoutes(ADMIN_CONFIG, store, { syncLimit: 1000 }));
+  app.use(kitchenRoutes(store, { sessionVerifier: world.verifyBearerToken, syncLimit: 1000 }));
   server = app.listen(0);
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  token = createUserSessionToken('client', 'user-gate', ADMIN_CONFIG.secret).token;
+  token = (await world.createActiveAccount({ userId: 'user-gate', username: 'user-gate' })).token;
 });
 
 afterAll(() => {
@@ -146,7 +143,7 @@ describe('the protocol version gate (B22-07)', () => {
     it('counts the protocol refusals: repeated refusals eventually hit the limiter', async () => {
       const limited = express();
       limited.use(express.json());
-      limited.use(kitchenRoutes(ADMIN_CONFIG, createMemoryDataStore(), { syncLimit: 2 }));
+      limited.use(kitchenRoutes(createMemoryDataStore(), { sessionVerifier: world.verifyBearerToken, syncLimit: 2 }));
       const scoped = limited.listen(0);
       const limitBase = `http://127.0.0.1:${(scoped.address() as AddressInfo).port}`;
       try {

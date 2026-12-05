@@ -103,6 +103,7 @@ beforeAll(async () => {
   bobToken = (await login(deps, { username: bobUsername, password: PASSWORD })).token;
 
   const bridge = createUserSessionHttpBridge({
+    users: createMysqlUserRepository(db),
     sessions: createMysqlSessionRepository(db),
     settings: createMysqlSecuritySettingsRepository(db),
   }).verifyBearerToken;

@@ -479,7 +479,8 @@ export const translations = {
     selectedCount: 'ingrédient ekhtarthom',
     clearSelection: 'Fasakh el kol',
     stockLimitNotice: 'El stock houni 3emmer : limit fel blasa hedhi.',
-    stockProtectedNotice: "Hedha l'ingrédient 3andou détail (quantité, unité...) : suppression m7foudha bech ma yokhser chay.",
+    stockProtectedNotice:
+      "Hedha l'ingrédient 3andou détail (quantité, unité...) : suppression m7foudha bech ma yokhser chay.",
     addBtn: 'Zid',
     cookNowAction: 'Warrini chnowa ntayeb !',
     tierReadyTitle: 'Njem ntayebha tawa !',
@@ -899,8 +900,9 @@ export const translations = {
     searchPlaceholder: 'Rechercher un ingrédient (tomates, œufs, oignons...)',
     selectedCount: 'ingrédients sélectionnés',
     clearSelection: 'Tout effacer',
-    stockLimitNotice: 'Le stock est plein à cet emplacement : retirez un ingrédient avant d\'en ajouter.',
-    stockProtectedNotice: 'Cet ingrédient a une fiche détaillée (quantité, unité...) : la suppression est bloquée pour ne rien perdre.',
+    stockLimitNotice: "Le stock est plein à cet emplacement : retirez un ingrédient avant d'en ajouter.",
+    stockProtectedNotice:
+      'Cet ingrédient a une fiche détaillée (quantité, unité...) : la suppression est bloquée pour ne rien perdre.',
     addBtn: 'Ajouter',
     cookNowAction: 'Trouver mes recettes !',
     tierReadyTitle: 'Je peux cuisiner tout de suite !',

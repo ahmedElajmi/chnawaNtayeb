@@ -59,5 +59,7 @@ export const themesHttp: ThemeRepository = {
 function friendlyWrite(error: string): string {
   return error === 'err:write-refused'
     ? 'le serveur a refusé l’écriture (session sans droits suffisants).'
-    : 'le serveur est injoignable, réessaie plus tard.';
+    : error === 'err:step-up-required'
+      ? 'modification sensible : une re-authentification récente est exigée, reconnectez-vous.'
+      : 'le serveur est injoignable, réessaie plus tard.';
 }

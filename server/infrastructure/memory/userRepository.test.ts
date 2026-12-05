@@ -137,4 +137,37 @@ describe('User repository contract (memory reference)', () => {
     expect(error).toBeInstanceOf(UserRepositoryError);
     expect((error as UserRepositoryError).code).toBe('email-taken');
   });
+
+  // The directory search is a LITERAL case-insensitive substring match (audit F-1/F-2):
+  // `%` and `_` in the term match themselves, never act as wildcards.
+  it('the search matches literally: % and _ are never wildcards, lowercase-insensitive (F-1/F-2)', async () => {
+    const wildA = await seed({
+      username: 'wild.percent',
+      email: 'wild.percent@example.test',
+      firstName: 'Fifty%Off',
+      lastName: 'Under_score',
+      preferredLanguage: 'fr',
+    });
+    const wildB = await seed({
+      username: 'wild.plain',
+      email: 'wild.plain@example.test',
+      firstName: 'FiftyCents',
+      lastName: 'Plain',
+      preferredLanguage: 'ar',
+    });
+    // A bare `%` matches only the account whose name really contains one — the old
+    // wildcard bug answered every row of the directory.
+    const pct = await repo.pageUsers({ search: '%', after: null, limit: 10 });
+    expect(pct.items.map((u) => u.userId)).toEqual([wildA.userId]);
+    expect(pct.total).toBe(1);
+    // `_` is a literal underscore too ('Under_score' contains 'r_s', 'Plain' does not).
+    const under = await repo.pageUsers({ search: 'r_s', after: null, limit: 10 });
+    expect(under.items.map((u) => u.userId)).toEqual([wildA.userId]);
+    // Case-insensitive on every field (display name included), literal `%` inside.
+    const mixed = await repo.pageUsers({ search: 'FIFTY%OFF', after: null, limit: 10 });
+    expect(mixed.items.map((u) => u.userId)).toEqual([wildA.userId]);
+    // The sibling without wildcards stays reachable (the escape does not break the scan).
+    const plain = await repo.pageUsers({ search: 'FiftyCents', after: null, limit: 10 });
+    expect(plain.items.map((u) => u.userId)).toEqual([wildB.userId]);
+  });
 });

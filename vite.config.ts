@@ -16,6 +16,10 @@ export default defineConfig(() => {
       },
     },
     test: {
+      // React act() environment for every DOM test: the flag is a GLOBAL — a per-file
+      // set is an ordering hazard with `isolate: false` (the shared workers may or may
+      // not have run a file that set it: the intermittent catalog.test.tsx flakiness).
+      setupFiles: ['./src/test/setup.ts'],
       // Agent sessions create git worktrees under .claude/worktrees; their stale
       // test files must never run alongside the real suite.
       exclude: [...configDefaults.exclude, '**/.claude/**'],

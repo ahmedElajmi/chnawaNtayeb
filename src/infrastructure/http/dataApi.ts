@@ -53,10 +53,18 @@ async function send(method: string, url: string, body?: unknown): Promise<HttpWr
       headers: { 'Content-Type': 'application/json', ...dataHeaders() },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; revision?: number; error?: string };
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; revision?: number; error?: string | { code?: string } };
     if (res.ok && data.ok && typeof data.revision === 'number') return { ok: true, revision: data.revision };
+    if (res.status === 403) {
+      // A 403 carries a code: the STEP_UP_REQUIRED policy (R-2/R-2') is actionable — the
+      // editor re-authenticates (re-login or the MFA screen) instead of seeing a rights
+      // error for a perfectly legitimate action.
+      const code = typeof data.error === 'object' && data.error !== null ? data.error.code : undefined;
+      if (code === 'STEP_UP_REQUIRED') return { ok: false, error: 'err:step-up-required' };
+      return { ok: false, error: 'err:write-refused' };
+    }
     // The server refused the write itself (rights, invalid document): the caller shows it
-    return { ok: false, error: res.status === 403 ? 'err:write-refused' : 'err:unreachable' };
+    return { ok: false, error: 'err:unreachable' };
   } catch {
     return { ok: false, error: 'err:unreachable' };
   }

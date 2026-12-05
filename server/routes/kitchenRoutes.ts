@@ -28,8 +28,6 @@ import {
 import { BUILTIN_UNIT_OPTIONS, parseStoredTargetUnit, unitLookupKey } from '../../src/core/units';
 import { parseStoredIngredient } from '../../src/core/catalog';
 import type { DataStore, WriteOp } from '../storage/types';
-import type { BackofficeAuthConfig } from '../backofficeAuth';
-import { verifyUserSessionToken } from '../auth/sessions';
 import {
   PROTOCOL_STATUS_HEADER,
   PROTOCOL_STATUS_RECONCILIATION_REQUIRED,
@@ -423,9 +421,8 @@ function stripHistoryWrapper(doc: Record<string, unknown>): Record<string, unkno
 }
 
 export function kitchenRoutes(
-  adminConfig: BackofficeAuthConfig,
   store: DataStore | null,
-  options: { syncLimit?: number } = {}
+  options: { sessionVerifier?: (token: unknown) => Promise<string | null>; syncLimit?: number } = {}
 ): express.Router {
   const router = express.Router();
 
@@ -447,13 +444,15 @@ export function kitchenRoutes(
   }
   const retentionMs = parsedRetention ?? TOMBSTONE_RETENTION_MS;
 
-  const sessionOf = (req: express.Request) => {
+  /** The U2 opaque session check (the unified `requireSession` bridge, Lot 2 cutover):
+   *  existence, token, revocation, idle + absolute windows, ACCOUNT STATUS. Resolves to
+   *  the canonical U2 user id of the caller, or null (guests keep their kitchen on the
+   *  device — they have no U2 account at all; legacy HMAC tokens are never accepted). */
+  const sessionOf = async (req: express.Request): Promise<string | null> => {
     const header = req.headers.authorization;
     const token = typeof header === 'string' && header.startsWith('Bearer ') ? header.slice(7) : null;
-    if (!adminConfig.ok || !token) return null;
-    const session = verifyUserSessionToken(token, adminConfig.secret);
-    // Guests keep their kitchen on the device: their uid is ephemeral, there is nothing to sync
-    return session && (session.kind === 'client' || session.kind === 'employee') ? session : null;
+    if (!token || !options.sessionVerifier) return null;
+    return options.sessionVerifier(token);
   };
   const unavailable = (res: express.Response) => res.status(503).json({ ok: false, error: 'storage_unavailable' });
 
@@ -467,7 +466,8 @@ export function kitchenRoutes(
   const protocolGate =
     (routeClass: 'read' | 'write'): express.RequestHandler =>
     (req, res, next) => {
-      if (!sessionOf(req)) return next();
+      void sessionOf(req).then((uid) => {
+        if (!uid) return next();
       const declared = req.headers[PROTOCOL_VERSION_HEADER.toLowerCase()];
       const outcome = classifyProtocolVersion(declared, req.rawHeaders);
       if (outcome.status === 'supported') return next();
@@ -482,6 +482,7 @@ export function kitchenRoutes(
         return res.status(409).json({ ok: false, error: 'protocol-version-unsupported' });
       }
       return res.status(400).json({ ok: false, error: 'protocol-version-invalid' });
+      });
     };
 
   // ---- Registry cache (§ 4.5): the stock validation needs the live registries, read with a
@@ -530,16 +531,16 @@ export function kitchenRoutes(
   };
 
   router.get('/api/kitchen', syncLimiter, protocolGate('read'), async (req, res) => {
-    const session = sessionOf(req);
-    if (!session) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
+    const uid = await sessionOf(req);
+    if (!uid) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
     if (!store) return unavailable(res);
-    const doc = await store.get(KITCHEN, session.sub);
+    const doc = await store.get(KITCHEN, uid);
     return res.json({ ok: true, doc: doc && doc.deleted !== true ? doc : null });
   });
 
   router.put('/api/kitchen', syncLimiter, protocolGate('write'), async (req, res) => {
-    const session = sessionOf(req);
-    if (!session) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
+    const uid = await sessionOf(req);
+    if (!uid) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
     if (!store) return unavailable(res);
     const body = (req.body ?? {}) as Record<string, unknown>;
     if (!body.sections || typeof body.sections !== 'object') {
@@ -590,16 +591,16 @@ export function kitchenRoutes(
     for (let attempt = 0; attempt < 2; attempt++) {
       const units = attempt > 0 || needsRegistries ? await loadUnits(attempt > 0) : new Set<string>();
       const snapshot: RegistrySnapshot = { units, ingredients };
-      const result = await store.transact(KITCHEN, session.sub, (current) => {
+      const result = await store.transact(KITCHEN, uid, (current) => {
         const storedSections = current ? (current.sections as Record<string, KitchenSectionPayload>) : undefined;
         const merged = mergeSections(storedSections, incoming, retentionMs, now, snapshot);
         return {
-          next: merged.ok ? { uid: session.sub, sections: merged.sections, updated_at: updatedAt } : (current ?? null),
+          next: merged.ok ? { uid: uid, sections: merged.sections, updated_at: updatedAt } : (current ?? null),
           result: merged,
         };
       });
       if (result.ok) {
-        return res.json({ ok: true, doc: { uid: session.sub, sections: result.sections } });
+        return res.json({ ok: true, doc: { uid: uid, sections: result.sections } });
       }
       failure = result;
       const retryable = ['unknown-ingredient', 'unknown-unit', 'permanent-category'];
@@ -654,15 +655,15 @@ export function kitchenRoutes(
   };
 
   router.post('/api/kitchen/history', syncLimiter, async (req, res) => {
-    const session = sessionOf(req);
-    if (!session) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
+    const uid = await sessionOf(req);
+    if (!uid) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
     if (!store) return unavailable(res);
     const body = (req.body ?? {}) as Record<string, unknown>;
     const entry = readHistoryEntry(body.entry);
     if (!entry) return res.status(400).json({ ok: false, error: 'invalid-input' });
-    const storageId = `${session.sub}:${entry.id}`;
+    const storageId = `${uid}:${entry.id}`;
     for (let attempt = 0; ; attempt++) {
-      const { expected, seq, entries, surplus } = await historyIndexFor(session.sub);
+      const { expected, seq, entries, surplus } = await historyIndexFor(uid);
       // Re-archiving the same id replaces the entry in place: no duplicate, no eviction
       // (a retry HTTP or a double click converges to the same state).
       const sameId = entries.some((e) => e.id === entry.id);
@@ -671,25 +672,25 @@ export function kitchenRoutes(
         { id: String(entry.id), archived_at: String(entry.archived_at) },
       ].sort(olderFirst);
       const ops: WriteOp[] = [
-        { name: KITCHEN_HISTORY, id: storageId, doc: { uid: session.sub, entry_id: entry.id, ...entry } },
+        { name: KITCHEN_HISTORY, id: storageId, doc: { uid: uid, entry_id: entry.id, ...entry } },
       ];
       if (!sameId && next.length > HISTORY.entries) {
         // The oldest entry (deterministic order) leaves: its deletion marker is part of the
         // same commit as the new entry and the index update — nothing can drift apart.
         const evicted = next.shift()!;
-        ops.push({ name: KITCHEN_HISTORY, id: `${session.sub}:${evicted.id}`, doc: { deleted: true } });
+        ops.push({ name: KITCHEN_HISTORY, id: `${uid}:${evicted.id}`, doc: { deleted: true } });
       }
       for (const id of surplus) {
-        ops.push({ name: KITCHEN_HISTORY, id: `${session.sub}:${id}`, doc: { deleted: true } });
+        ops.push({ name: KITCHEN_HISTORY, id: `${uid}:${id}`, doc: { deleted: true } });
       }
       ops.push({
         name: KITCHEN_HISTORY_INDEX,
-        id: session.sub,
-        doc: { uid: session.sub, seq: seq + 1, entries: next },
+        id: uid,
+        doc: { uid: uid, seq: seq + 1, entries: next },
       });
       const result = await store.commit(ops, {
         name: KITCHEN_HISTORY_INDEX,
-        id: session.sub,
+        id: uid,
         field: 'seq',
         expected,
       });
@@ -701,11 +702,11 @@ export function kitchenRoutes(
   });
 
   router.get('/api/kitchen/history', syncLimiter, async (req, res) => {
-    const session = sessionOf(req);
-    if (!session) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
+    const uid = await sessionOf(req);
+    if (!uid) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
     if (!store) return unavailable(res);
     // The per-account index travels in the same query (no entry_id): one extra slot, filtered
-    const docs = await store.findWhere(KITCHEN_HISTORY, 'uid', session.sub, HISTORY.entries + 1);
+    const docs = await store.findWhere(KITCHEN_HISTORY, 'uid', uid, HISTORY.entries + 1);
     const entries = docs
       .filter((d) => d.deleted !== true && typeof d.entry_id === 'string')
       .sort((a, b) => archivedTimestamp(b) - archivedTimestamp(a))
@@ -714,32 +715,32 @@ export function kitchenRoutes(
   });
 
   router.delete('/api/kitchen/history/:id', syncLimiter, async (req, res) => {
-    const session = sessionOf(req);
-    if (!session) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
+    const uid = await sessionOf(req);
+    if (!uid) return res.status(401).json({ ok: false, error: 'invalid-credentials' });
     if (!store) return unavailable(res);
     const id = req.params.id;
     if (typeof id !== 'string' || id.length === 0 || id.length > HISTORY.id) {
       return res.status(404).json({ ok: false, error: 'not-found' });
     }
-    const storageId = `${session.sub}:${id}`;
+    const storageId = `${uid}:${id}`;
     const doc = await store.get(KITCHEN_HISTORY, storageId);
-    if (!doc || doc.deleted === true || doc.uid !== session.sub || doc.entry_id !== id) {
+    if (!doc || doc.deleted === true || doc.uid !== uid || doc.entry_id !== id) {
       return res.status(404).json({ ok: false, error: 'not-found' });
     }
     for (let attempt = 0; ; attempt++) {
-      const { expected, seq, entries, surplus } = await historyIndexFor(session.sub);
+      const { expected, seq, entries, surplus } = await historyIndexFor(uid);
       const ops: WriteOp[] = [{ name: KITCHEN_HISTORY, id: storageId, doc: { deleted: true } }];
       for (const evicted of surplus) {
-        ops.push({ name: KITCHEN_HISTORY, id: `${session.sub}:${evicted}`, doc: { deleted: true } });
+        ops.push({ name: KITCHEN_HISTORY, id: `${uid}:${evicted}`, doc: { deleted: true } });
       }
       ops.push({
         name: KITCHEN_HISTORY_INDEX,
-        id: session.sub,
-        doc: { uid: session.sub, seq: seq + 1, entries: entries.filter((e) => e.id !== id) },
+        id: uid,
+        doc: { uid: uid, seq: seq + 1, entries: entries.filter((e) => e.id !== id) },
       });
       const result = await store.commit(ops, {
         name: KITCHEN_HISTORY_INDEX,
-        id: session.sub,
+        id: uid,
         field: 'seq',
         expected,
       });

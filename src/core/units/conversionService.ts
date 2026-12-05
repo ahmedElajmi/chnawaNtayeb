@@ -171,7 +171,11 @@ export function createIngredientConversionService(lookup: RegistryUnitLookup): I
     const aliasTarget = context.unitAliases?.[unitLookupKey(stripped)];
     return aliasTarget ? lookup.byId(aliasTarget) : null;
   };
-  const resolvePlan = (rawUnit: string, rawTargetUnit: string, context: IngredientConversionContext): ConversionPlan => {
+  const resolvePlan = (
+    rawUnit: string,
+    rawTargetUnit: string,
+    context: IngredientConversionContext
+  ): ConversionPlan => {
     // Identity (registry-known units, written forms included — see resolveUnitRecord).
     const from = resolveUnitRecord(rawUnit, context);
     const to = resolveUnitRecord(rawTargetUnit, context);

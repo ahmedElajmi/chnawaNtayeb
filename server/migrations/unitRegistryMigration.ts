@@ -272,11 +272,12 @@ export async function migrateUnits(store: DataStore): Promise<UnitMigrationRepor
   // NEVER overwritten by the correspondence-creation branch (whose `createdIds` has no entry for
   // a code already consumed by a match — an `undefined` value would erase a valid link).
   const baseByCode = new Map<string, string>();
-  for (const match of plan.matches.filter((match) => match.target.isBase))
-    baseByCode.set(match.target.dimension as string, unitIds.get(match.unit_id) as string);
-  for (const line of UNIT_CORRESPONDENCE.filter((line) => line.isBase && usedCodes.has(line.code))) {
-    const createdId = createdIds.get(line.code);
-    if (createdId && line.dimension && !baseByCode.has(line.dimension)) baseByCode.set(line.dimension, createdId);
+  for (const entry of plan.matches.filter((match) => match.target.isBase))
+    baseByCode.set(entry.target.dimension as string, unitIds.get(entry.unit_id) as string);
+  for (const baseLine of UNIT_CORRESPONDENCE.filter((line) => line.isBase && usedCodes.has(line.code))) {
+    const createdId = createdIds.get(baseLine.code);
+    if (createdId && baseLine.dimension && !baseByCode.has(baseLine.dimension))
+      baseByCode.set(baseLine.dimension, createdId);
   }
   for (const code of ['MASS', 'VOLUME'] as const) {
     const baseId = baseByCode.get(code);

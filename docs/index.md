@@ -26,7 +26,7 @@ docs/
 ├── evolutions/
 │   ├── _transverses/               traces historiques (bilan-etape-b.md, analyses/audits-consolides.md)
 │   ├── fondations-techniques/ bascule-fournisseur · datastore-protocole · contrats-api ·
-│   │ socle-autorisation · socle-stock
+│   │ socle-autorisation · socle-stock · cutover-backend-u2u3 · mfa-totp
 │   ├── donnees-moteur/            stock-entrees-sync · conversions-disponibilite ·
 │   │                              substitutions · moteur-matching · catalogue-modeles
 │   ├── consultation-catalogue/    accueil · catalogue-suggestions · fiche-mode-cuisine ·

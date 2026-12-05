@@ -2,12 +2,11 @@ import express from 'express';
 import rateLimit from 'express-rate-limit';
 import { withoutUndefined } from '../../src/core/shared';
 import { parseStoredIngredient, parseStoredRecipe } from '../../src/core/catalog';
-import { resolveUserProfile, type AccountSummary } from '../../src/core/accounts';
+import type { AccountSummary } from '../../src/core/accounts';
 import { parsePublishedVersion, parseWorkCopy, type ReviewKind } from '../../src/core/review';
 import type { DataStore, WriteOp } from '../storage/types';
-import { contractEmployeeRights, createIdentityResolver, type IdentityResolver } from '../storage/identity';
+import type { IdentityResolver } from '../authorization/identityHttp';
 import { raiseWatermark } from '../storage/watermark';
-import type { BackofficeAuthConfig } from '../backofficeAuth';
 
 /**
  * The privileged data operations the generic /api/data endpoints cannot express:
@@ -48,27 +47,24 @@ function storedCopy(raw: Record<string, unknown>): Record<string, unknown> | nul
   return withoutUndefined({ ...rest, content: withoutUndefined(content) });
 }
 
-function summarize(raw: Record<string, unknown>): AccountSummary | null {
-  const profile = resolveUserProfile(raw);
-  if (!profile) return null;
-  return {
-    uid: profile.uid,
-    type: profile.type,
-    email: profile.email,
-    displayName: profile.displayName,
-    phone: profile.phone,
-    isAnonymous: profile.isAnonymous,
-    lastLogin: profile.lastLogin,
-  };
-}
-
 export function adminDataRoutes(
-  backofficeAuthConfig: BackofficeAuthConfig,
   store: DataStore | null,
-  /** Bound identity resolver; the default reads the employee rights over the contract */
-  resolver?: IdentityResolver
+  /** The bound U2/U3 identity resolver — REQUIRED (fail-closed: without it, every call is a visitor) */
+  resolver: IdentityResolver,
+  /** The U2 accounts (the directory and the lookup read the AUTHENTICATION domain — the
+   *  legacy `users` DataStore collection is dead since the register cutover). */
+  users?: import('../user/userRepository').UserRepository,
+  /** The SENSITIVE-mutation policy (audit R-2): a recent re-authentication of THIS
+   *  session for the operations that reach the public catalog or the shared settings.
+   *  REQUIRED — its absence keeps these mutations fail-closed (403). */
+  sensitiveStepUp?: (req: import('express').Request, res: import('express').Response) => Promise<boolean>
 ): express.Router {
-  const resolveIdentity = resolver ?? createIdentityResolver(backofficeAuthConfig, contractEmployeeRights(store));
+  const resolveIdentity = resolver;
+  /** R-2 fail-closed: the sensitive mutations are mounted ONLY with their policy guard. */
+  const requireSensitive = sensitiveStepUp ?? (async (_req, res) => {
+    forbidden(res);
+    return false;
+  });
   const router = express.Router();
 
   const writeLimiter = rateLimit({
@@ -163,6 +159,7 @@ export function adminDataRoutes(
     if (!store) return unavailable(res);
     const identity = await resolveIdentity(req);
     if (!identity.canManage) return forbidden(res);
+    if (!(await requireSensitive(req, res))) return; // R-2: sensitive (the shared matching config)
     const body = (req.body ?? {}) as Record<string, unknown>;
     const doc = body.doc as SettingsDoc;
     if (!SETTINGS_DOCS.includes(doc)) return bad(res, 'invalid_doc');
@@ -217,6 +214,7 @@ export function adminDataRoutes(
     if (!store) return unavailable(res);
     const identity = await resolveIdentity(req);
     if (!identity.canPublish) return forbidden(res);
+    if (!(await requireSensitive(req, res))) return; // R-2: sensitive (a bulk catalog write)
     const body = (req.body ?? {}) as Record<string, unknown>;
     const kind = kindOf(body.kind);
     if (!kind) return bad(res, 'invalid_kind');
@@ -246,6 +244,7 @@ export function adminDataRoutes(
     if (!store) return unavailable(res);
     const identity = await resolveIdentity(req);
     if (!identity.canPublish) return forbidden(res);
+    if (!(await requireSensitive(req, res))) return; // R-2: sensitive (reaches the PUBLIC catalog)
     const body = (req.body ?? {}) as Record<string, unknown>;
     const kind = kindOf(body.kind);
     if (!kind) return bad(res, 'invalid_kind');
@@ -278,6 +277,7 @@ export function adminDataRoutes(
     if (!store) return unavailable(res);
     const identity = await resolveIdentity(req);
     if (!identity.canPublish) return forbidden(res);
+    if (!(await requireSensitive(req, res))) return; // R-2: sensitive (removes from the PUBLIC catalog)
     const body = (req.body ?? {}) as Record<string, unknown>;
     const kind = kindOf(body.kind);
     if (!kind) return bad(res, 'invalid_kind');
@@ -299,8 +299,18 @@ export function adminDataRoutes(
   });
 
   // ------------------------------------------------------------- accounts directory (manager)
+  // The directory reads the U2 accounts (the identity is owned by the Authentication
+  // domain since the cutover); without the U2 repository the endpoint is fail-closed.
+  const summarizeUser = (u: import('../user/userRepository').User): AccountSummary => ({
+    uid: u.userId,
+    type: 'client',
+    email: u.email,
+    displayName: u.displayName,
+    phone: u.phone,
+    isAnonymous: false,
+  });
   router.get('/admin/api/accounts', async (req, res) => {
-    if (!store) return unavailable(res);
+    if (!users) return unavailable(res);
     const identity = await resolveIdentity(req);
     if (!identity.canManage) return forbidden(res);
     const type = String(req.query.type ?? 'all');
@@ -309,34 +319,33 @@ export function adminDataRoutes(
       .toLowerCase();
     const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? '25'), 10) || 25, 1), 100);
     const cursor = typeof req.query.cursor === 'string' && req.query.cursor ? req.query.cursor : null;
-    // With a search the type filter is dropped (same behaviour as before, no index pairing)
-    const page = await store.page('users', {
-      where: !search && type !== 'all' ? { field: 'type', value: type } : null,
-      prefix: search ? { field: 'email', value: search } : null,
-      after: cursor,
-      limit,
-    });
+    // With a search the type filter is dropped (same behaviour as before, no index pairing).
+    // The U2 accounts are all 'client' (guests have no account at all): a type filter other
+    // than 'all'/'client' answers an empty page.
+    if (type !== 'all' && type !== 'client') {
+      return res.json({ ok: true, items: [], total: 0, nextCursor: null });
+    }
+    const page = await users.pageUsers({ search, after: cursor, limit });
     return res.json({
       ok: true,
-      items: page.items.map(summarize).filter((v): v is AccountSummary => v !== null),
+      items: page.items.map(summarizeUser),
       total: page.total,
       nextCursor: page.nextCursor,
     });
   });
 
-  /** The account behind an e-mail (linking a member to the account they sign in with). */
+  /** The account behind an e-mail (linking a member to the account they sign in with).
+   *  The lookup reads the U2 accounts (findByEmail, normalized). */
   router.get('/admin/api/accounts/lookup', async (req, res) => {
-    if (!store) return unavailable(res);
+    if (!users) return unavailable(res);
     const identity = await resolveIdentity(req);
     if (!identity.canManage) return forbidden(res);
     const email = String(req.query.email ?? '')
       .trim()
       .toLowerCase();
     if (!email) return bad(res, 'invalid_email');
-    const found = await store.findFirst('users', 'email', email);
-    return found
-      ? res.json({ ok: true, account: { uid: found.id ?? found.uid, email } })
-      : res.json({ ok: true, account: null });
+    const found = await users.findByEmail(email);
+    return found ? res.json({ ok: true, account: { uid: found.userId, email } }) : res.json({ ok: true, account: null });
   });
 
   return router;

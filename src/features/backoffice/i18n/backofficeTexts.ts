@@ -427,6 +427,7 @@ interface CoreTexts {
   errNotPublishable: string;
   errSavedLocally: string;
   errWriteRefused: string;
+  errStepUpRequired: string;
   errUnreachable: string;
   errInvalidEmail: string;
   errAdminRole: string;
@@ -851,6 +852,8 @@ const fr: CoreTexts = {
   errSavedLocally: 'Enregistré sur cet appareil seulement : la base n’a pas accepté l’écriture.',
   errWriteRefused:
     'Enregistré sur cet appareil seulement : la base a refusé l’écriture (session non reliée ou règles non déployées).',
+  errStepUpRequired:
+    'Modification sensible refusée : une re-authentification récente est exigée. Reconnectez-vous pour continuer.',
   errUnreachable: 'Enregistré sur cet appareil seulement : la base est injoignable.',
   errInvalidEmail: 'Adresse e-mail invalide.',
   errAdminRole: 'Le rôle administrateur ne se donne pas.',
@@ -1268,6 +1271,8 @@ const derja: CoreTexts = {
   errSavedLocally: 'Tsajel 3al appareil hedha bark : el base ma 9eblettech.',
   errWriteRefused:
     'Tsajel 3al appareil hedha bark : el base rafdhet (session mouch marboutta wala règles mouch déployées).',
+  errStepUpRequired:
+    'Modification sensible rafdhet : lezem re-authentification récente. Aaamel session jdida bech tkamel.',
   errUnreachable: 'Tsajel 3al appareil hedha bark : el base ma tjewebch.',
   errInvalidEmail: 'Adresse e-mail mouch s7i7a.',
   errAdminRole: 'Role el administrateur ma yet3tach.',
@@ -1678,6 +1683,7 @@ const ar: CoreTexts = {
   errNotPublishable: 'يجب مراجعة كل الأجزاء الإلزامية قبل النشر.',
   errSavedLocally: 'حُفظ على هذا الجهاز فقط: لم تقبل قاعدة البيانات الكتابة.',
   errWriteRefused: 'حُفظ على هذا الجهاز فقط: رفضت قاعدة البيانات الكتابة (جلسة غير مرتبطة أو قواعد غير منشورة).',
+  errStepUpRequired: 'تعديل حساس مرفوض: يلزم إعادة مصادقة حديثة. أعد تسجيل الدخول للمتابعة.',
   errUnreachable: 'حُفظ على هذا الجهاز فقط: تعذّر الوصول إلى قاعدة البيانات.',
   errInvalidEmail: 'عنوان بريد إلكتروني غير صالح.',
   errAdminRole: 'لا يُمنح دور المسؤول.',
@@ -2082,6 +2088,7 @@ const derjaArabic: CoreTexts = {
   errNotPublishable: 'الأجزاء اللازمة الكل لازم يتصدّقو قبل ما تنشر.',
   errSavedLocally: 'تسجّل على الجهاز هذا برك: القاعدة ما قبلتهوش.',
   errWriteRefused: 'تسجّل على الجهاز هذا برك: القاعدة رفضت (السيسيون موش مربوطة ولا القواعد موش منشورة).',
+  errStepUpRequired: 'تعديل حسّاس مرفوض: يلزم إعادة مصادقة حديثة. أعد تسجيل الدخول للمتابعة.',
   errUnreachable: 'تسجّل على الجهاز هذا برك: القاعدة ما تجاوبش.',
   errInvalidEmail: 'الإيمايل موش صحيح.',
   errAdminRole: 'دور الأدمين ما يتعطاش.',

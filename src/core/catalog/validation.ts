@@ -217,11 +217,13 @@ export function parseStoredIngredient(raw: unknown): Ingredient | null {
   if (rawAliases !== undefined) {
     if (typeof rawAliases !== 'object' || rawAliases === null || Array.isArray(rawAliases)) return null;
     const aliasEntries = Object.entries(rawAliases as Record<string, unknown>).filter(
-      ([form, target]) => typeof form === 'string' && form.trim() !== '' && typeof target === 'string' && target.trim() !== ''
+      ([form, target]) =>
+        typeof form === 'string' && form.trim() !== '' && typeof target === 'string' && target.trim() !== ''
     );
     const aliases: Record<string, string> = {};
     for (const [form, target] of aliasEntries) aliases[form.trim()] = (target as string).trim();
-    if (Object.keys(aliases).length > 0) (renamed as { written_unit_aliases?: Record<string, string> }).written_unit_aliases = aliases;
+    if (Object.keys(aliases).length > 0)
+      (renamed as { written_unit_aliases?: Record<string, string> }).written_unit_aliases = aliases;
   }
   const withNames = {
     ...renamed,

@@ -6,28 +6,47 @@ import { createMemoryDataStore } from './storage/memoryDataStore';
 import { createSqlStore, createSqliteKnex, ensureSchema } from './storage/sqlStore';
 import { getAdminFirestore } from './firebaseAdmin';
 import type { DataStore } from './storage/types';
-import { contractEmployeeRights, createIdentityResolver, type IdentityResolver } from './storage/identity';
+import type { IdentityResolver } from './authorization/identityHttp';
+import { createU3IdentityResolver } from './authorization/identityHttp';
+import { createSensitiveStepUpGuard } from './authorization/stepUpPolicy';
+import { backofficeHttpRoutes } from './authorization/backofficeHttpRoutes';
+import { createMysqlAuthorizationPort } from './infrastructure/mysql/authorizationRepository';
+import { createMysqlMfaRepository } from './infrastructure/mysql/mfaRepository';
+import { readMfaEncryptionKey } from './authentication/mfa/config';
+import { bindMfaRuntime } from './authentication/mfa/runtime';
+import { mfaHttpRoutes } from './authentication/mfa/httpRoutes';
+import { ADMIN_PERMISSION } from '@/core/authorization';
 import { contractPublishedCatalog } from './storage/publishedCatalog';
 import { seedUnitRegistry } from './storage/unitRegistrySeed';
-import { parseStoredCountries, type CountryRecord } from '../src/core/accounts';
-import type { BackofficeAuthConfig } from './backofficeAuth';
 import type { VisionProvider } from './vision/visionProvider';
-import { accountRoutes } from './routes/accountRoutes';
-import { authRoutes } from './auth/routes';
 import { adminDataRoutes } from './routes/adminDataRoutes';
 import { dataRoutes } from './routes/dataRoutes';
 import { kitchenRoutes } from './routes/kitchenRoutes';
 import { stockRoutes } from './routes/stockRoutes';
 import { createStockRepositoryFromEnv } from './infrastructure/mysql/stockRepository';
 import { createMysqlConnection, readMysqlConfig } from './infrastructure/mysql/connection';
-import { createMysqlSessionRepository, createMysqlSecuritySettingsRepository } from './infrastructure/mysql/authenticationRepository';
-import { createUserSessionHttpBridge, type BearerSessionVerifier } from './authentication/sessionHttp';
-import { backofficeAuthRoutes } from './routes/backofficeAuthRoutes';
+import { createMysqlSessionRepository, createMysqlSecuritySettingsRepository, createMysqlAuthenticationRepository, createMysqlSecurityTokenRepository, createMysqlRegistration } from './infrastructure/mysql/authenticationRepository';
+import { createMysqlUserRepository } from './infrastructure/mysql/userRepository';
+import { createUserSessionHttpBridge } from './authentication/sessionHttp';
+import { authHttpRoutes } from './authentication/httpRoutes';
+import { FakeMailSender } from './infrastructure/memory/authenticationStore';
 import { seoRoutes } from './routes/seoRoutes';
 import { VISION_PATH, visionRoutes } from './routes/visionRoutes';
 
 export interface AppDependencies {
-  backofficeAuthConfig: BackofficeAuthConfig;
+  /** The U2 world (identity + sessions + credentials). When absent, the production
+   *  default builds it from the MySQL environment; a NULL U2 world keeps every
+   *  authenticated route fail-closed (401/503) — never a legacy fallback. */
+  u2?: import('./authentication/httpRoutes').AuthHttpDeps;
+  /** The encryption key of the MFA secrets at rest (tests inject a fixed test key;
+   *  production reads MFA_ENCRYPTION_KEY — absent = fail-closed). */
+  mfaKey?: Buffer;
+  /** The U3 authorization port (read + mutations + critical section). When absent, the
+   *  production default builds it from MySQL; tests inject the memory port of the same
+   *  world as `u2`. */
+  u3?: import('./authorization/mutationPorts').AuthorizationPort & {
+    critical: { runGuarded: <T>(work: (tx: unknown) => Promise<T>) => Promise<T> };
+  };
   /** Fridge photo AI; null = scanner disabled */
   vision: VisionProvider | null;
 }
@@ -77,7 +96,7 @@ async function createDataStore(): Promise<DataStore | null> {
  *  reference protection; above the bound body-parser answers 413 before any handler. */
 const KITCHEN_BODY_LIMIT = '3mb';
 
-export async function createApiApp({ backofficeAuthConfig, vision }: AppDependencies): Promise<express.Express> {
+export async function createApiApp({ u2, u3, mfaKey, vision }: AppDependencies): Promise<express.Express> {
   const app = express();
   // Render (and most hosts) put the app behind one proxy: needed for correct client IPs in rate limiting
   app.set('trust proxy', 1);
@@ -119,39 +138,101 @@ export async function createApiApp({ backofficeAuthConfig, vision }: AppDependen
   const dataStore = await createDataStore();
   // The server-side SEO pages read the public catalog through the same contract
   setCatalogSource(contractPublishedCatalog(dataStore));
-  // Identity of every endpoint call, bound once: employee rights read over the contract
-  const identity: IdentityResolver = createIdentityResolver(backofficeAuthConfig, contractEmployeeRights(dataStore));
-  // Enabled countries for the server-side registration validation, read through the store
-  let countriesCache: { at: number; list: CountryRecord[] } = { at: 0, list: [] };
-  const countriesProvider = async (): Promise<readonly CountryRecord[]> => {
-    if (!dataStore || Date.now() - countriesCache.at < 60_000) return countriesCache.list;
-    const changes = await dataStore.changes('countries', 0, 500);
-    countriesCache = { at: Date.now(), list: parseStoredCountries(changes.items) };
-    return countriesCache.list;
-  };
-  app.use(backofficeAuthRoutes(backofficeAuthConfig));
-  app.use(accountRoutes(backofficeAuthConfig, dataStore));
-  app.use(authRoutes(backofficeAuthConfig, dataStore, countriesProvider, identity));
+  // The U2 authentication HTTP exposure (U4 Lot 1): the MySQL-backed U2 repositories when
+  // the environment configures MySQL, a fail-closed 503 storage-unavailable router
+  // otherwise (never a fallback to the legacy HMAC). The SAME connection serves the
+  // Stock session bridge below — one U2 identity, one source of sessions.
+  const u2Deps =
+    u2 ??
+    (createStockRepositoryFromEnv()
+      ? (() => {
+        const authDb = createMysqlConnection(readMysqlConfig());
+        return {
+          users: createMysqlUserRepository(authDb),
+          authentication: createMysqlAuthenticationRepository(authDb),
+          sessions: createMysqlSessionRepository(authDb),
+          tokens: createMysqlSecurityTokenRepository(authDb),
+          settings: createMysqlSecuritySettingsRepository(authDb),
+          registration: createMysqlRegistration(authDb),
+          // Fake sender in development (no real e-mail ever sent; tokens are never
+          // logged). The SMTP adapter is a deployment-time concern (validated decision).
+          mail: new FakeMailSender(true),
+          mfaRepository: createMysqlMfaRepository(authDb),
+        };
+      })()
+    : null);
+  // The U3 authorization port (the single permission authority) is needed BEFORE the
+  // login routes mount: the MFA binding derives the privilege oracle from it.
+  const u2Bridge = u2Deps
+    ? createUserSessionHttpBridge({ users: u2Deps.users, sessions: u2Deps.sessions, settings: u2Deps.settings }).verifyBearerToken
+    : null;
+  const authorizationPort = u3 ?? (u2Deps ? createMysqlAuthorizationPort(createMysqlConnection(readMysqlConfig())) : null);
+  // The U2 MFA runtime (Lot MFA) — bound through the ONE shared helper (audit D-1/D-2:
+  // production and the E2E harness share the exact same binding; a world built here
+  // without the runtime can NEVER let a privileged account through the login).
+  const mfaService = u2Deps
+    ? bindMfaRuntime(u2Deps, {
+        key: mfaKey ?? readMfaEncryptionKey(),
+        privilegedOf: authorizationPort ? (userId) => authorizationPort.can(userId, ADMIN_PERMISSION) : undefined,
+      })
+    : null;
+  app.use(authHttpRoutes(u2Deps));
+  // The identity of EVERY endpoint call, bound once: the U2 session (subject) + the U3
+  // permissions (rights). No legacy token path survives the cutover.
+  const identity: IdentityResolver =
+    u2Bridge && authorizationPort
+      ? createU3IdentityResolver({ verifyBearerToken: u2Bridge, authorization: authorizationPort })
+      : async () => ({ owner: false, canPublish: false, canManage: false });
+  // The R-2 policy for the SENSITIVE DataStore mutations (publish/unpublish/import,
+  // settings/publish): MFA obligations + a recent re-authentication of THIS session —
+  // the ONE central guard, fail-closed without the runtime.
+  // The MFA HTTP surface of U2 (enrollment, login finalization, recovery, step-up).
+  app.use(mfaHttpRoutes(mfaService ? { auth: u2Deps!, mfa: mfaService } : null));
+  const sensitiveStepUp =
+    u2Deps && mfaService
+      ? createSensitiveStepUpGuard({
+          mfa: mfaService,
+          verifyBearerSession: createUserSessionHttpBridge({
+            users: u2Deps.users,
+            sessions: u2Deps.sessions,
+            settings: u2Deps.settings,
+          }).verifyBearerSession,
+          fail: (res, status, code, message) =>
+            res.status(status).json({ error: { code, message, details: null } }),
+        })
+      : undefined;
+  // The backoffice over U2/U3: the legacy env-password HMAC login is GONE.
+  app.use(
+    backofficeHttpRoutes(
+      u2Deps && authorizationPort && mfaService
+        ? {
+            auth: {
+              users: u2Deps.users,
+              authentication: u2Deps.authentication,
+              sessions: u2Deps.sessions,
+              settings: u2Deps.settings,
+            },
+            authorization: authorizationPort,
+            authorizationService: { users: u2Deps.users, port: authorizationPort, critical: authorizationPort.critical },
+            mfa: mfaService,
+          }
+        : null
+    )
+  );
   // The personal kitchen data of signed-in accounts (guests keep theirs on the device;
   // the collection is server-only: never served by the data endpoints)
-  app.use(kitchenRoutes(backofficeAuthConfig, dataStore));
+  app.use(kitchenRoutes(dataStore, { sessionVerifier: u2Bridge ?? undefined }));
   // The stock socle (Étape B, L3 finalization): MySQL adapter when the environment
   // configures it, degraded to 503 storage_unavailable otherwise (same honesty as a null
   // DataStore). The session check is the U2 OPAQUE session bridge (the same validated
   // mechanisms as login — never the legacy HMAC); no MySQL configured = no verifier =
   // fail-closed 401 (the 503 stays reachable for a valid session).
   const stockRepository = createStockRepositoryFromEnv();
-  let stockSessionVerifier: BearerSessionVerifier | undefined;
-  if (stockRepository) {
-    const stockSessionDb = createMysqlConnection(readMysqlConfig());
-    stockSessionVerifier = createUserSessionHttpBridge({
-      sessions: createMysqlSessionRepository(stockSessionDb),
-      settings: createMysqlSecuritySettingsRepository(stockSessionDb),
-    }).verifyBearerToken;
-  }
-  app.use(stockRoutes(stockRepository, { sessionVerifier: stockSessionVerifier }));
-  app.use(adminDataRoutes(backofficeAuthConfig, dataStore, identity));
-  app.use(dataRoutes(backofficeAuthConfig, dataStore, identity));
+  app.use(stockRoutes(stockRepository, { sessionVerifier: u2Bridge ?? undefined }));
+  app.use(adminDataRoutes(dataStore, identity, u2Deps ? u2Deps.users : undefined, sensitiveStepUp));
+  // The same R-2' policy guards the GENERIC data endpoints' direct writes to the public
+  // catalog (recipes, ingredients, categories, units, translations, languages, themes).
+  app.use(dataRoutes(dataStore, identity, sensitiveStepUp));
   app.use(visionRoutes(vision));
   app.use(seoRoutes());
   return app;

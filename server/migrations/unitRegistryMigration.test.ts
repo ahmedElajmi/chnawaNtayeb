@@ -31,9 +31,7 @@ describe('migrateUnits — M4 toward the target registry (chef order 26/11)', ()
     expect(report.legacyUnitsRead).toBe(36); // 35 correspondence units + « jaune » (D5 N4)
     expect(report.unitsConverted).toBe(35); // « jaune » is never invented a target identity
     // « jaune » stays verbatim, unresolvable (no correspondence line — D5 N4, chef 27/11):
-    expect(report.unresolvable).toEqual([
-      { unit_id: 'jaune', label: 'jaune', reason: 'no-correspondence-line' },
-    ]);
+    expect(report.unresolvable).toEqual([{ unit_id: 'jaune', label: 'jaune', reason: 'no-correspondence-line' }]);
     expect(report.legacyDimensionsRemoved).toBe(2); // the M1-era mass/volume docs retire too (m6)
     expect(report.divergences).toEqual([]); // « jaune » is not a divergence (never requalified)
     // The integrity gate MUST hold: every dimension link resolvable (C2 fix).
