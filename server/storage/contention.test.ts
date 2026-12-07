@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import knex, { type Knex } from 'knex';
+import type { Knex } from 'knex';
 import { rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -293,41 +293,16 @@ describe('SQLite file: real parallel connections', () => {
   }));
 });
 
-// Any other SQL engine: the same scenarios, run only when an instance is provided
-// (validated micro-arbitrage 2). Absent = skipped cleanly: never "compatible" untested.
-const engine = process.env.TEST_SQL_CLIENT;
-const dsn = process.env.TEST_SQL_DSN;
-describe.skipIf(!engine || !dsn)(`SQL engine under test: ${engine ?? '(none)'}`, () => {
-  let db: Knex;
-
-  beforeAll(async () => {
-    // The driver package is required by knex at construction: a requested engine without
-    // its driver fails loudly (a declared compatibility must come from a real green run).
-    db = knex({ client: engine, connection: dsn });
-    await ensureSchema(db);
-  });
-
-  afterAll(async () => {
-    await db.destroy();
-  });
-
-  contentionScenarios(`${engine} (gated)`, async () => ({
-    storeA: createSqlStore(db),
-    storeB: createSqlStore(db),
-    reset: async () => {
-      for (let attempt = 0; ; attempt++) {
-        try {
-          for (const spec of Object.values(COLLECTIONS)) await db(spec.name).delete();
-          return;
-        } catch (error) {
-          if (attempt >= 20) throw error;
-          await new Promise((resolve) => setTimeout(resolve, 25));
-        }
-      }
-    },
-    close: async () => undefined,
-  }));
-});
+// NOTE (removal of the speculative “any other SQL engine” gate): the generic SQL store
+// targets SQLite BY DESIGN (validated micro-arbitrage 2 — decided, not reopened); its
+// schema (a TEXT primary key) is structurally refused by MySQL, and production NEVER
+// backs the DataStore on another engine (the accounts and stock run NATIVE MySQL
+// repositories, not this adapter). A knob that no available engine can satisfy was a
+// permanent skipped block in every run — a dead scenario, removed rather than kept
+// skipped. The contention mechanisms stay demonstrated on the ALWAYS-RUN memory
+// reference and SQLite (above): the same scenarios, real parallel connections.
+// To re-introduce a third engine, ensureSchema must first become engine-aware (a
+// dedicated GO).
 
 describe('transact retry budget (C3: initial attempt + 3 rejeux, then a clean error)', () => {
   it('retries a conflict within the budget and succeeds', async () => {

@@ -63,15 +63,18 @@ export interface ConformityWorld {
   seedSystemRole(): Promise<'seeded' | 'unavailable'>;
   /** True when the system role can legitimately exist in this world. */
   systemRoleAvailable: boolean;
-  /** True when an ACTIVE effective administrator exists OUTSIDE the fixtures (the real
-   *  Super Admin, once the actual bootstrap has run). The last-admin guard scenarios
-   *  that assume a world with NO such holder are then structurally unbuildable (the
-   *  real attachment must never be touched) — those tests SKIP EXPLICITLY (documented,
-   *  covered by the memory reference and the core logic tests). */
-  hasRealActiveHolder: boolean;
 }
 
-export function authorizationConformity(build: () => ConformityWorld): void {
+/** `holderFreeScenarios: 'excluded'` — the host world carries a REAL active holder
+ *  (the Super Admin, never touched): the two last-admin scenarios that assume a
+ *  zero-holder base are structurally UNBUILDABLE there. They are NOT REGISTERED in
+ *  such runs (no runtime skip in the report) — a dedicated scratch-database suite
+ *  (`server/infrastructure/mysql/lastAdminGuard.test.ts`) executes them against a REAL
+ *  MySQL world that legitimately owns no holder, and the memory reference always can. */
+export function authorizationConformity(
+  build: () => ConformityWorld,
+  opts: { holderFreeScenarios?: 'excluded' } = {}
+): void {
   let world: ConformityWorld;
   let admin: User;
   let bob: User;
@@ -162,7 +165,10 @@ export function authorizationConformity(build: () => ConformityWorld): void {
     });
 
     it('disables and re-enables a role: the contribution follows exactly', async () => {
-      const role = await createRole(world.deps, adminId(), { name: 'conformity-toggle', permissions: [UNLOCK_ACCOUNT_PERMISSION] });
+      const role = await createRole(world.deps, adminId(), {
+        name: 'conformity-toggle',
+        permissions: [UNLOCK_ACCOUNT_PERMISSION],
+      });
       await world.deps.port.grantUserRole(bob.userId, role.roleId, world.deps.now?.() ?? Date.now());
       expect(await canUser(world.deps, bob.userId, UNLOCK_ACCOUNT_PERMISSION)).toBe(true);
       await disableRole(world.deps, adminId(), role.roleId);
@@ -221,36 +227,27 @@ export function authorizationConformity(build: () => ConformityWorld): void {
   });
 
   describe('the last-admin guard', () => {
-    it('rolls back a revocation that would leave ZERO active effective administrator', async (ctx) => {
-      if (world.hasRealActiveHolder) {
-        // DOCUMENTED skip (never silent): with a REAL Super Admin (outside the
-        // fixtures) the world can no longer reach ZERO active administrators through
-        // this revocation — the scenario needs a holder-free base, which is
-        // structurally unbuildable without touching the real attachment (forbidden).
-        // The guard logic stays covered by the memory reference and the core tests.
-        console.warn('[conformity] SKIP (documented): last-admin zero-holder scenario needs no real active holder (post-bootstrap world).');
-        ctx.skip();
-        return;
-      }
-      const holdersBefore = await countActiveAdmins(world.deps);
-      expect(holdersBefore).toBeGreaterThanOrEqual(1);
-      // admin is the ONLY holder: removing its permission must roll back
-      expect(await codeOf(() => revokePermission(world.deps, adminId(), adminRoleId, ADMIN_PERMISSION))).toBe(
-        'last-admin'
-      );
-      // the permission SURVIVES (rollback, nothing partial)
-      expect(await canUser(world.deps, adminId(), ADMIN_PERMISSION)).toBe(true);
-    });
+    if (opts.holderFreeScenarios === 'excluded') {
+      // NOT REGISTERED here on purpose (never a runtime skip): the host world carries the
+      // real Super Admin. The dedicated scratch-database suite exercises these two
+      // scenarios on a REAL MySQL world, and the memory reference always can.
+    } else {
+      it('rolls back a revocation that would leave ZERO active effective administrator', async () => {
+        const holdersBefore = await countActiveAdmins(world.deps);
+        expect(holdersBefore).toBeGreaterThanOrEqual(1);
+        // admin is the ONLY holder: removing its permission must roll back
+        expect(await codeOf(() => revokePermission(world.deps, adminId(), adminRoleId, ADMIN_PERMISSION))).toBe(
+          'last-admin'
+        );
+        // the permission SURVIVES (rollback, nothing partial)
+        expect(await canUser(world.deps, adminId(), ADMIN_PERMISSION)).toBe(true);
+      });
 
-    it('refuses a role disable that would strand the last administrator', async (ctx) => {
-      if (world.hasRealActiveHolder) {
-        console.warn('[conformity] SKIP (documented): the stranding scenario needs no real active holder (post-bootstrap world) — covered by the memory reference.');
-        ctx.skip();
-        return;
-      }
-      expect(await codeOf(() => disableRole(world.deps, adminId(), adminRoleId))).toBe('last-admin');
-      expect(await canUser(world.deps, adminId(), ADMIN_PERMISSION)).toBe(true);
-    });
+      it('refuses a role disable that would strand the last administrator', async () => {
+        expect(await codeOf(() => disableRole(world.deps, adminId(), adminRoleId))).toBe('last-admin');
+        expect(await canUser(world.deps, adminId(), ADMIN_PERMISSION)).toBe(true);
+      });
+    }
 
     it('a SECOND active administrator releases the guard (the revocation then succeeds)', async () => {
       const roleId = await makeAdmin(bob);
@@ -260,7 +257,10 @@ export function authorizationConformity(build: () => ConformityWorld): void {
     });
 
     it('counts a GROUP-carried administrator as a holder (every grant path)', async () => {
-      const role = await createRole(world.deps, adminId(), { name: 'conformity-admin-via-group', permissions: [ADMIN_PERMISSION] });
+      const role = await createRole(world.deps, adminId(), {
+        name: 'conformity-admin-via-group',
+        permissions: [ADMIN_PERMISSION],
+      });
       const group = await createGroup(world.deps, adminId(), { name: 'conformity-admin-group' });
       await addRoleToGroup(world.deps, adminId(), group.groupId, role.roleId);
       await addUserToGroup(world.deps, adminId(), bob.userId, group.groupId);
@@ -292,7 +292,10 @@ export function authorizationConformity(build: () => ConformityWorld): void {
     });
 
     it('unions the group-carried permissions; a disabled group contributes nothing', async () => {
-      const role = await createRole(world.deps, adminId(), { name: 'conformity-group-role', permissions: [UNLOCK_ACCOUNT_PERMISSION] });
+      const role = await createRole(world.deps, adminId(), {
+        name: 'conformity-group-role',
+        permissions: [UNLOCK_ACCOUNT_PERMISSION],
+      });
       const group = await createGroup(world.deps, adminId(), { name: 'conformity-group-2' });
       await addRoleToGroup(world.deps, adminId(), group.groupId, role.roleId);
       await addUserToGroup(world.deps, adminId(), carol.userId, group.groupId);
@@ -306,7 +309,9 @@ export function authorizationConformity(build: () => ConformityWorld): void {
       await addUserToGroup(world.deps, adminId(), carol.userId, group.groupId);
       expect(await effectivePermissionsFor(world.deps, carol.userId)).toHaveLength(1);
       // refusals
-      expect(await codeOf(() => addRoleToGroup(world.deps, adminId(), group.groupId, 'ROL_ghost'))).toBe('unknown-role');
+      expect(await codeOf(() => addRoleToGroup(world.deps, adminId(), group.groupId, 'ROL_ghost'))).toBe(
+        'unknown-role'
+      );
       expect(await codeOf(() => addRoleToGroup(world.deps, adminId(), 'GRP_ghost', role.roleId))).toBe('unknown-group');
       // a member makes the group in-use
       expect(await codeOf(() => deleteGroup(world.deps, adminId(), group.groupId))).toBe('group-in-use');
@@ -326,7 +331,9 @@ export function authorizationConformity(build: () => ConformityWorld): void {
       await grantRoleToUser(world.deps, adminId(), carol.userId, role.roleId);
       await grantRoleToUser(world.deps, adminId(), carol.userId, role.roleId); // idempotent
       expect(await canUser(world.deps, carol.userId, ADMIN_PERMISSION)).toBe(false);
-      expect(await codeOf(() => grantRoleToUser(world.deps, adminId(), carol.userId, 'ROL_ghost'))).toBe('unknown-role');
+      expect(await codeOf(() => grantRoleToUser(world.deps, adminId(), carol.userId, 'ROL_ghost'))).toBe(
+        'unknown-role'
+      );
       expect(await codeOf(() => grantRoleToUser(world.deps, adminId(), 'u-ghost', role.roleId))).toBe('unknown-user');
       await revokeRoleFromUser(world.deps, adminId(), carol.userId, role.roleId);
       expect(await effectivePermissionsFor(world.deps, carol.userId)).toEqual([]);

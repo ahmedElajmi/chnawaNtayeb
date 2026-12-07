@@ -15,7 +15,11 @@ import { ADMIN_PERMISSION, ALL_PERMISSIONS } from '@/core/authorization';
 import { createMysqlConnection, readMysqlConfig } from './connection';
 import { MIGRATIONS, runMigrations } from './migrations';
 import { createMysqlUserRepository } from './userRepository';
-import { createMysqlAuthorizationPort, createMysqlSystemRoleStore, acquireAuthorizationGuard } from './authorizationRepository';
+import {
+  createMysqlAuthorizationPort,
+  createMysqlSystemRoleStore,
+  acquireAuthorizationGuard,
+} from './authorizationRepository';
 import { AuthorizationError } from '../../authorization/ports';
 import { authorizationConformity } from '../../authorization/conformity';
 import { bootstrapAdmin } from '../../authentication/service';
@@ -60,14 +64,6 @@ const closeBootstrap = async (): Promise<void> => {
 
 let db: Knex | null = null;
 const dbh = (): Knex => (db ??= createMysqlConnection(readMysqlConfig()));
-
-/**
- * True when an ACTIVE effective administrator exists OUTSIDE the test fixtures (the
- * real Super Admin, since the actual bootstrap). The last-admin scenarios that assume
- * a holder-free world then SKIP explicitly (documented) — the real attachment must
- * never be touched.
- */
-let realHolderPresent = false;
 
 const cleanup = async (): Promise<void> => {
   if (!db) return;
@@ -126,24 +122,27 @@ const cleanup = async (): Promise<void> => {
   });
 };
 
+/** True when an ACTIVE effective administrator exists OUTSIDE the fixtures (the real
+ *  Super Admin, since the actual bootstrap): the A3-13 bootstrap concurrency observes a
+ *  CLOSED creation channel in that world (both runs refused GLOBALLY). */
+let realHolderPresent = false;
+
 beforeAll(async () => {
   if (!configured) return;
   dbh();
   await runMigrations(dbh(), MIGRATIONS);
   await cleanup();
-  // Active effective administrators OUTSIDE the fixtures (real Super Admin included):
-  // same model as countActiveAdminHolders, minus the fixture usernames.
   const rows = await dbh().raw(
-    "SELECT COUNT(DISTINCT u.user_id) AS n " +
-      "FROM users u " +
+    'SELECT COUNT(DISTINCT u.user_id) AS n ' +
+      'FROM users u ' +
       "WHERE u.status = 'active' AND u.username NOT LIKE 'u-auth-%' " +
-      "AND ( " +
-      "EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.role_id = ur.role_id " +
+      'AND ( ' +
+      'EXISTS (SELECT 1 FROM user_roles ur JOIN roles r ON r.role_id = ur.role_id ' +
       "WHERE ur.user_id = u.user_id AND r.status = 'active' AND r.is_system = 1) " +
-      "OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id " +
-      "JOIN roles r ON r.role_id = ur.role_id " +
+      'OR EXISTS (SELECT 1 FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id ' +
+      'JOIN roles r ON r.role_id = ur.role_id ' +
       "WHERE ur.user_id = u.user_id AND r.status = 'active' AND rp.permission_id = 'authorization.manage') " +
-      ")"
+      ')'
   );
   realHolderPresent = Number(rows[0][0].n) > 0;
 });
@@ -156,41 +155,48 @@ afterAll(async () => {
 });
 
 describe.skipIf(!configured)('Authorization conformity — real local MySQL', () => {
-  authorizationConformity(() => {
-    const repo = createMysqlUserRepository(dbh());
-    const port = createMysqlAuthorizationPort(dbh());
-    let counter = 0;
-    return {
-      deps: { users: repo, port, critical: port.critical },
-      user: async (index: number) =>
-        repo.create({
-          username: `u-auth-test-${index}-${counter++}`,
-          email: `u-auth-test-${index}-${counter}@example.test`,
-          firstName: `Fix${index}`,
-          lastName: 'Ture',
-          preferredLanguage: 'fr',
-          status: 'active',
-        }),
-      seedRole: async (userId: string, permissions: string[], name: string) => {
-        const role = await port.createRole(name, permissions, Date.now());
-        await port.grantUserRole(userId, role.roleId, Date.now());
-        return role.roleId;
-      },
-      systemRoleAvailable: bootstrapConfigured,
-      hasRealActiveHolder: realHolderPresent,
-      seedSystemRole: async (): Promise<'seeded' | 'unavailable'> => {
-        // The system-role line can ONLY be created through the bootstrap identity (the
-        // A3-5 trigger refuses everything else) — the legitimate mechanism, no bypass.
-        if (!bootstrapConfigured) return 'unavailable';
-        const roles = createMysqlSystemRoleStore(bh());
-        const existing = await roles.findSystemRole();
-        if (existing) return 'seeded';
-        await roles.createSystemRole('super-admin', Date.now());
-        return 'seeded';
-      },
-      cleanup,
-    };
-  });
+  // holderFreeScenarios: 'excluded' — the REAL Super Admin lives in this database and is
+  // never touched: the two zero-holder scenarios are structurally unbuildable here. They
+  // run AGAINST A REAL MySQL WORLD in the dedicated scratch-database suite
+  // (lastAdminGuard.test.ts) and against the memory reference. Registered nowhere here:
+  // no runtime skip is ever reported.
+  authorizationConformity(
+    () => {
+      const repo = createMysqlUserRepository(dbh());
+      const port = createMysqlAuthorizationPort(dbh());
+      let counter = 0;
+      return {
+        deps: { users: repo, port, critical: port.critical },
+        user: async (index: number) =>
+          repo.create({
+            username: `u-auth-test-${index}-${counter++}`,
+            email: `u-auth-test-${index}-${counter}@example.test`,
+            firstName: `Fix${index}`,
+            lastName: 'Ture',
+            preferredLanguage: 'fr',
+            status: 'active',
+          }),
+        seedRole: async (userId: string, permissions: string[], name: string) => {
+          const role = await port.createRole(name, permissions, Date.now());
+          await port.grantUserRole(userId, role.roleId, Date.now());
+          return role.roleId;
+        },
+        systemRoleAvailable: bootstrapConfigured,
+        seedSystemRole: async (): Promise<'seeded' | 'unavailable'> => {
+          // The system-role line can ONLY be created through the bootstrap identity (the
+          // A3-5 trigger refuses everything else) — the legitimate mechanism, no bypass.
+          if (!bootstrapConfigured) return 'unavailable';
+          const roles = createMysqlSystemRoleStore(bh());
+          const existing = await roles.findSystemRole();
+          if (existing) return 'seeded';
+          await roles.createSystemRole('super-admin', Date.now());
+          return 'seeded';
+        },
+        cleanup,
+      };
+    },
+    { holderFreeScenarios: 'excluded' } // the zero-holder scenarios live in lastAdminGuard.test.ts
+  );
 
   it('confers the WHOLE registry dynamically (system role, privileged seed)', async (ctx) => {
     if (!bootstrapConfigured) {
@@ -218,20 +224,22 @@ describe.skipIf(!configured)('Authorization conformity — real local MySQL', ()
 
 describe.skipIf(!configured)('Authorization — MySQL-specific guarantees', () => {
   it('fails CLOSED when the anchor row is absent (rollback, storage-unavailable)', async () => {
-    await db!.transaction(async (trx) => {
-      await trx('authorization_guard').del(); // simulate the absence (rolled back below)
-      let observed: unknown = null;
-      try {
-        await acquireAuthorizationGuard(trx);
-      } catch (error) {
-        observed = error;
-      }
-      expect(observed).toBeInstanceOf(AuthorizationError);
-      expect((observed as AuthorizationError).code).toBe('storage-unavailable');
-      throw new Error('rollback-driver'); // undo the deletion — nothing is committed
-    }).catch((error) => {
-      if (!(error instanceof Error) || error.message !== 'rollback-driver') throw error;
-    });
+    await db!
+      .transaction(async (trx) => {
+        await trx('authorization_guard').del(); // simulate the absence (rolled back below)
+        let observed: unknown = null;
+        try {
+          await acquireAuthorizationGuard(trx);
+        } catch (error) {
+          observed = error;
+        }
+        expect(observed).toBeInstanceOf(AuthorizationError);
+        expect((observed as AuthorizationError).code).toBe('storage-unavailable');
+        throw new Error('rollback-driver'); // undo the deletion — nothing is committed
+      })
+      .catch((error) => {
+        if (!(error instanceof Error) || error.message !== 'rollback-driver') throw error;
+      });
     // the guard row SURVIVES (the rollback undid the deletion)
     const rows = await dbh()('authorization_guard').where('guard_id', 1);
     expect(rows).toHaveLength(1);
@@ -266,7 +274,9 @@ describe.skipIf(!configured)('Authorization — MySQL-specific guarantees', () =
     // exactly one global refusal, `super-admin-exists` (both branches use it)
     expect(
       refused.every(
-        (r) => (r as PromiseRejectedResult).reason instanceof AuthorizationError && (r as PromiseRejectedResult).reason.code === 'super-admin-exists'
+        (r) =>
+          (r as PromiseRejectedResult).reason instanceof AuthorizationError &&
+          (r as PromiseRejectedResult).reason.code === 'super-admin-exists'
       )
     ).toBe(true);
     if (realHolderPresent) {
@@ -291,7 +301,9 @@ describe.skipIf(!configured)('Authorization — MySQL-specific guarantees', () =
       expect(holders).toEqual([...ALL_PERMISSIONS]);
     }
     // no NEW system role line appeared (the anchor serialized the two runs)
-    const sysCount = Number(((await dbh().raw('SELECT COUNT(*) AS n FROM roles WHERE is_system = 1'))[0][0] as { n: number }).n);
+    const sysCount = Number(
+      ((await dbh().raw('SELECT COUNT(*) AS n FROM roles WHERE is_system = 1'))[0][0] as { n: number }).n
+    );
     expect(sysCount).toBe(1);
   });
 
@@ -328,7 +340,9 @@ describe.skipIf(!configured)('Authorization — MySQL-specific guarantees', () =
     const rows = await dbh()('users').where('username', `u-auth-boot2-${stamp}`);
     expect(rows).toHaveLength(0); // the account does NOT exist
     // and still exactly ONE system role line in total (no growth, nothing partial)
-    const sysCount = Number(((await dbh().raw('SELECT COUNT(*) AS n FROM roles WHERE is_system = 1'))[0][0] as { n: number }).n);
+    const sysCount = Number(
+      ((await dbh().raw('SELECT COUNT(*) AS n FROM roles WHERE is_system = 1'))[0][0] as { n: number }).n
+    );
     expect(sysCount).toBe(1);
   });
 
@@ -349,31 +363,43 @@ describe.skipIf(!configured)('Authorization — MySQL-specific guarantees', () =
     // no data change survives, no trigger is bypassed or disabled.
     const attempts: Array<{ test: string; result: string; errno?: number }> = [];
     try {
-      await dbh().transaction(async (trx) => {
-        await trx.raw(
-          "INSERT INTO roles (role_id, name, is_system, status, created_at, updated_at) VALUES ('ROL_99999999999999999901', 'conformity-trigger-probe', 0, 'active', NOW(3), NOW(3))"
-        );
-        const attempt = async (label: string, sql: string): Promise<void> => {
-          try {
-            const r = await trx.raw(sql);
-            attempts.push({ test: label, result: `ACCEPTED (affected: ${(r[0] as { affectedRows?: number }).affectedRows ?? 0})` });
-          } catch (error) {
-            const err = error as { errno?: number };
-            attempts.push({ test: label, result: `REFUSED (errno ${err.errno})`, errno: err.errno });
-          }
-        };
-        // anti-promotion ASCENDING: an ordinary role can NEVER become the system one
-        await attempt('UPDATE is_system 0->1', "UPDATE roles SET is_system = 1 WHERE role_id = 'ROL_99999999999999999901'");
-        // ordinary roles keep working (no side effect on non-system rows)
-        await attempt('UPDATE name (must pass)', "UPDATE roles SET name = 'conformity-trigger-probe-2' WHERE role_id = 'ROL_99999999999999999901'");
-        // the INSERT reservation for the bootstrap identity (runtime account)
-        await attempt(
-          'INSERT is_system=1 by the runtime identity',
-          "INSERT INTO roles (role_id, name, is_system, status, created_at, updated_at) VALUES ('ROL_99999999999999999902', 'conformity-forged-system', 1, 'active', NOW(3), NOW(3))"
-        );
-        // explicit rollback driver — nothing below commits
-        throw new Error('__FORCE_ROLLBACK__');
-      }, { isolationLevel: 'read committed' });
+      await dbh().transaction(
+        async (trx) => {
+          await trx.raw(
+            "INSERT INTO roles (role_id, name, is_system, status, created_at, updated_at) VALUES ('ROL_99999999999999999901', 'conformity-trigger-probe', 0, 'active', NOW(3), NOW(3))"
+          );
+          const attempt = async (label: string, sql: string): Promise<void> => {
+            try {
+              const r = await trx.raw(sql);
+              attempts.push({
+                test: label,
+                result: `ACCEPTED (affected: ${(r[0] as { affectedRows?: number }).affectedRows ?? 0})`,
+              });
+            } catch (error) {
+              const err = error as { errno?: number };
+              attempts.push({ test: label, result: `REFUSED (errno ${err.errno})`, errno: err.errno });
+            }
+          };
+          // anti-promotion ASCENDING: an ordinary role can NEVER become the system one
+          await attempt(
+            'UPDATE is_system 0->1',
+            "UPDATE roles SET is_system = 1 WHERE role_id = 'ROL_99999999999999999901'"
+          );
+          // ordinary roles keep working (no side effect on non-system rows)
+          await attempt(
+            'UPDATE name (must pass)',
+            "UPDATE roles SET name = 'conformity-trigger-probe-2' WHERE role_id = 'ROL_99999999999999999901'"
+          );
+          // the INSERT reservation for the bootstrap identity (runtime account)
+          await attempt(
+            'INSERT is_system=1 by the runtime identity',
+            "INSERT INTO roles (role_id, name, is_system, status, created_at, updated_at) VALUES ('ROL_99999999999999999902', 'conformity-forged-system', 1, 'active', NOW(3), NOW(3))"
+          );
+          // explicit rollback driver — nothing below commits
+          throw new Error('__FORCE_ROLLBACK__');
+        },
+        { isolationLevel: 'read committed' }
+      );
       throw new Error('the rollback driver must have thrown');
     } catch (error) {
       expect((error as Error).message).toBe('__FORCE_ROLLBACK__');

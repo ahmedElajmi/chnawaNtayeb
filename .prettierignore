@@ -9,3 +9,5 @@ docs/encyclopedie/mockups
 docs/evolutions/**/analyses/
 docs/evolutions/**/preuves/
 docs/reference-visuelle/site/
+.audit-stock/
+deploy/

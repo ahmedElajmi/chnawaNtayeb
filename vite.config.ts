@@ -48,6 +48,35 @@ export default defineConfig(() => {
         },
         {
           test: {
+            name: 'dom',
+            // The DOM lane (every @vitest-environment happy-dom file): ISOLATED. The DOM
+            // suites share React providers and container mocks through module state —
+            // with `isolate: false` the shared workers let a mock/container lease from
+            // one file bleed into another (the intermittent catalog.test.tsx flake:
+            // a provider rendered the DEVICE-default language instead of the fixture's).
+            // Full isolation per file makes every DOM suite order-independent.
+            isolate: true,
+            include: [
+              'src/features/backoffice/BackofficeLoginModal.test.tsx',
+              'src/features/backoffice/shell/StepUpGate.test.tsx',
+              'src/features/catalog/components/catalog.test.tsx',
+              'src/shared/ui/AvatarButton.test.tsx',
+              'src/shared/ui/LinkTabs.test.tsx',
+              'src/shared/ui/PageHeading.test.tsx',
+              'src/shared/ui/Skeleton.test.tsx',
+              'src/shared/ui/EmptyState.test.tsx',
+              'src/shared/ui/Sheet.test.tsx',
+              'src/app/providers/ThemeContext.test.tsx',
+              'src/app/layout/ProfilePanel.test.tsx',
+              'src/app/layout/BrandMark.test.tsx',
+              'src/app/layout/PillTab.test.tsx',
+            ],
+            exclude: [...configDefaults.exclude, '**/.claude/**'],
+            sequence: { groupOrder: 2 },
+          },
+        },
+        {
+          test: {
             name: 'unit',
             include: ['**/*.{test,spec}.?(c|m)[jt]s?(x)'],
             exclude: [
@@ -57,6 +86,19 @@ export default defineConfig(() => {
               'server/storage/firestoreStore.attempt.test.ts',
               'server/storage/firestoreStore.order.test.ts',
               'server/routes/kitchenStockConvergence.test.ts',
+              'src/features/backoffice/BackofficeLoginModal.test.tsx',
+              'src/features/backoffice/shell/StepUpGate.test.tsx',
+              'src/features/catalog/components/catalog.test.tsx',
+              'src/shared/ui/AvatarButton.test.tsx',
+              'src/shared/ui/LinkTabs.test.tsx',
+              'src/shared/ui/PageHeading.test.tsx',
+              'src/shared/ui/Skeleton.test.tsx',
+              'src/shared/ui/EmptyState.test.tsx',
+              'src/shared/ui/Sheet.test.tsx',
+              'src/app/providers/ThemeContext.test.tsx',
+              'src/app/layout/ProfilePanel.test.tsx',
+              'src/app/layout/BrandMark.test.tsx',
+              'src/app/layout/PillTab.test.tsx',
             ],
           },
         },

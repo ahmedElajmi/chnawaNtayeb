@@ -17,9 +17,20 @@
 
 Les tests sont à côté du code (`*.test.ts`). La configuration Vitest vit dans le bloc
 `test` de `vite.config.ts` : les worktrees Git créés sous `.claude/` (par des sessions d'agent)
-sont exclus de la découverte (`exclude`) et l'isolation par worker est désactivée
-(`isolate: false`, la suite ne teste que de la logique pure, ~6 s gagnées). Un worktree périmé
-ne peut donc plus faire échouer `npm test`.
+sont exclus de la découverte (`exclude`). Trois lanes :
+
+- **`unit`** (`isolate: false`) — toute la logique pure, workers partagés (~6 s gagnées) ;
+- **`dom`** (`isolate: true`) — les 14 suites `happy-dom` (interfaces) : un fichier DOM par
+  worker. La lane est isolée parce que les suites DOM partagent l'état de module
+  (providers React, mocks du conteneur) : sur des workers partagés, un fichier peut en
+  teinter un autre (l'intermittence connue de `catalog.test.tsx` — un provider rendait la
+  langue par défaut de l'appareil au lieu de la fixture). L'isolation rend chaque suite
+  indépendante de l'ordre ;
+- **`emulator`** — les suites Firestore, séquentielles (voir plus bas).
+
+MySQL : les suites marquées `e2e-mysql` / repository exigent `MYSQL_USER`/`MYSQL_DATABASE`
+(fichier `.env` sourcé, conteneur `dev-mysql` actif) — sans serveur, la suite ne fabrique
+jamais d'instance fictive. Un worktree périmé ne peut donc plus faire échouer `npm test`.
 
 | Type                     | Exemples                                                                                                                          |
 | ------------------------ | --------------------------------------------------------------------------------------------------------------------------------- |
@@ -40,39 +51,51 @@ Principes :
 - Horloge, aléatoire et ids sont injectés pour des tests déterministes.
 - Une suggestion jugée fausse dans l'application devient d'abord un scénario du chef (backoffice).
 
-### Deux projets Vitest : `emulator` et `unit` (lot T1)
+### Trois projets Vitest : `unit`, `dom`, `emulator`
 
 Les suites qui utilisent l'émulateur Firestore partagent **la même base** et effacent des
 collections entre leurs tests ; exécutées en parallèle, elles s'interfèrent (compteurs de
 révisions effacés, fausses corruptions `sync_counter_corrupt`, pertes de mise à jour). La
-configuration Vitest les sépare donc en deux projets :
+configuration Vitest les sépare donc :
 
-- **`emulator`** : les deux fichiers qui touchent `FIRESTORE_EMULATOR_HOST`
+- **`emulator`** : les fichiers qui touchent `FIRESTORE_EMULATOR_HOST`
   (`server/storage/firestoreStore.test.ts`, `server/routes/kitchenStockConvergence.test.ts`),
   exécutés **séquentiellement** (`fileParallelism: false`) — une seule suite émulateur à la fois ;
-- **`unit`** : tous les autres tests, avec le parallélisme conservé.
+- **`unit`** (`isolate: false`) : toute la logique pure, avec le parallélisme conservé ;
+- **`dom`** (`isolate: true`) : les suites `happy-dom`, un worker par fichier.
 
 **Convention obligatoire** : tout nouveau fichier de test qui initialise un client Firestore
 (`FIRESTORE_EMULATOR_HOST`) est ajouté **au `include` du projet `emulator` ET à l'`exclude` du
-projet `unit` — les deux à la fois**. Un fichier qui touche l'émulateur n'a qu'une maison : la
-lane `emulator`. Un oubli reste visible : le garde de révisions annonce bruyamment toute
-interférence (`sync_counter_corrupt`) au lieu de l'absorber.
+projet `unit` — les deux à la fois**. Un fichier `happy-dom` est ajouté au `include` du projet
+`dom` ET à l'`exclude` du `unit`. Un oubli reste visible : le garde de révisions annonce
+bruyamment toute interférence (`sync_counter_corrupt`) au lieu de l'absorber.
 
 ### Campagnes avec l'émulateur Firestore
 
-L'émulateur écoute sur `127.0.0.1:8080` ; les tests chargent un certificat factice via le
-préchargeur `scripts/diagnostics/tmp-admin-cert-preload.cjs` (Node refuse une PEM de test sans
-lui) :
+`firebase-tools` exige un **JDK 21** (`sudo apt-get install openjdk-21-jre-headless`) et
+s'installe sans toucher au manifeste (`npm install --no-save firebase-tools`). La recette
+vérifiée sur le poste (le port 8080 du poste peut être occupé) : un fichier de config
+dédié `firebase.emulator-8082.json` (dans le dépôt — **jamais le `firebase.json`, qui porte
+les règles de production**) — puis `emulators:exec`, qui lance l'émulateur, exécute la
+commande et rend la main
+(l'application `firebase-admin` sur l'émulateur n'a besoin de rien d'autre : un
+`initializeApp({ projectId })`, sans certificat) :
+
+`firebase.emulator-8082.json` :
+
+```json
+{ "emulators": { "firestore": { "host": "127.0.0.1", "port": 8082 } } }
+```
 
 ```bash
-# Campagne complète (les deux projets tournent ensemble, suites émulateur sérialisées)
-NODE_OPTIONS="--require ./scripts/diagnostics/tmp-admin-cert-preload.cjs" \
-FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 FIREBASE_PROJECT_ID=demo-chnawa-f1 npm test
+# Campagne complète AVEC émulateur + MySQL : 0 suite ignorée
+set -a; . ./.env; set +a   # MYSQL_* pour les suites réelles
+FIRESTORE_EMULATOR_HOST=127.0.0.1:8082 FIREBASE_PROJECT_ID=demo-chnawa \
+  npx firebase emulators:exec --config firebase.emulator-8082.json \
+  --only firestore --project demo-chnawa -- 'npx vitest run'
 
-# Campagne séquentielle de référence (tous les fichiers à la suite)
-... npm test -- --testTimeout=30000 --no-file-parallelism
-
-# Sans émulateur : les suites Firestore sont ignorées (describe.skipIf)
+# Sans émulateur/MySQL : les suites correspondantes ne tournent pas (describe.skipIf —
+# visible et nominatif, jamais un succès silencieux)
 npm test
 ```
 
@@ -154,21 +177,21 @@ Prettier : apostrophes simples, lignes de 120 caractères. Ignorés : `dist`, `p
 **Critères d'acceptation transversaux (17 § 22)** — font partie des critères des lots concernés,
 rappelés dans chaque mini-rapport :
 
-| Sujet | Vérification à garantir | Lot(s) concerné(s) |
-|-------|-------------------------|--------------------|
-| Migration | sauvegarde exploitable, retour arrière et **contrôle d'intégrité avant/après** | 1.5, 6a.1–6a.3, 6b.7b |
-| Double exécution du moteur | même entrée et contexte → résultats comparables ; **divergences identifiées et explicables** | 6b.6 |
-| Configuration du moteur | validation des paramètres, défauts, limites, **détection des configurations incohérentes** | 4.3, 5c.4, 6b.8 |
-| Publication | **aucune configuration non validée publiée accidentellement** | 4.3, 6b.8 |
-| Restauration | crée une **nouvelle version traçable**, sans effacer l'historique | 4.3, 6b.8 |
-| Permissions | **contrôle côté serveur**, pas uniquement masquage des boutons | 3.2, 3.3, 6b.8 |
-| Mode hors ligne | préservation des modifications locales, tombstones, sync et **résolution des conflits** | 6b.7a, 6b.7b |
-| Performance | mesures **reproductibles** sur corpus représentatif, p95/p99, **comparaison avec la référence** | 1.4, 5a.3, 6b.6 |
-| Sécurité | vérification des accès API, rôles, données et **opérations sensibles** | 3.x, chaque lot serveur |
-| Mobile | **parité fonctionnelle réelle** du back-office, pas seulement responsive | chaque lot d'interface |
-| Budget | **aucun service payant indispensable** au fonctionnement normal | tous (V12 budget zéro) |
-| Chaîne de publication | publication par **génération** cohérente : garde optimiste à l'activation (initialisation explicite incluse), reprise après interruption, dépendances vérifiées, **une activation par publication logique (jamais de découpage automatique)**, **slugs résolus par l'index de la génération active**, **références des versions historiques couvertes avant tout retrait de composant**, autorisation vérifiée **dans la transaction de mutation** avec protocole de verrouillage commun, **redirections 301 pointant l'identité de page et résolues par la génération active** | 4.3, 4.6, 7.3, 7.4 |
-| Groupes & rôles | domaines verrouillés **en base** (FK composites + CHECK), dernier super admin, invalidation ciblée des permissions, **contrôle transactionnel avant toute mutation autorisée** | 3.1–3.5, 4.3 |
+| Sujet                      | Vérification à garantir                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | Lot(s) concerné(s)      |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- |
+| Migration                  | sauvegarde exploitable, retour arrière et **contrôle d'intégrité avant/après**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 1.5, 6a.1–6a.3, 6b.7b   |
+| Double exécution du moteur | même entrée et contexte → résultats comparables ; **divergences identifiées et explicables**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    | 6b.6                    |
+| Configuration du moteur    | validation des paramètres, défauts, limites, **détection des configurations incohérentes**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      | 4.3, 5c.4, 6b.8         |
+| Publication                | **aucune configuration non validée publiée accidentellement**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   | 4.3, 6b.8               |
+| Restauration               | crée une **nouvelle version traçable**, sans effacer l'historique                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               | 4.3, 6b.8               |
+| Permissions                | **contrôle côté serveur**, pas uniquement masquage des boutons                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  | 3.2, 3.3, 6b.8          |
+| Mode hors ligne            | préservation des modifications locales, tombstones, sync et **résolution des conflits**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         | 6b.7a, 6b.7b            |
+| Performance                | mesures **reproductibles** sur corpus représentatif, p95/p99, **comparaison avec la référence**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | 1.4, 5a.3, 6b.6         |
+| Sécurité                   | vérification des accès API, rôles, données et **opérations sensibles**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | 3.x, chaque lot serveur |
+| Mobile                     | **parité fonctionnelle réelle** du back-office, pas seulement responsive                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | chaque lot d'interface  |
+| Budget                     | **aucun service payant indispensable** au fonctionnement normal                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 | tous (V12 budget zéro)  |
+| Chaîne de publication      | publication par **génération** cohérente : garde optimiste à l'activation (initialisation explicite incluse), reprise après interruption, dépendances vérifiées, **une activation par publication logique (jamais de découpage automatique)**, **slugs résolus par l'index de la génération active**, **références des versions historiques couvertes avant tout retrait de composant**, autorisation vérifiée **dans la transaction de mutation** avec protocole de verrouillage commun, **redirections 301 pointant l'identité de page et résolues par la génération active** | 4.3, 4.6, 7.3, 7.4      |
+| Groupes & rôles            | domaines verrouillés **en base** (FK composites + CHECK), dernier super admin, invalidation ciblée des permissions, **contrôle transactionnel avant toute mutation autorisée**                                                                                                                                                                                                                                                                                                                                                                                                  | 3.1–3.5, 4.3            |
 
 ## Branches et versions
 
@@ -232,7 +255,6 @@ prévu.
 **Aucune modification du code sur la seule base de ce document** : les phases et leurs
 spécifications sont validées avant leur exécution.
 
-
 ## Annexe — V12 § 31 — Qualité du code : exigence permanente
 
 > **Transfert verbatim** de `docs/encyclopedie/15-catalogue-organise.md` (lignes 941-973), Étape C. Source supprimée au nettoyage autorisé après contrôle de non-perte.
@@ -269,7 +291,6 @@ de retirer quoi que ce soit.
 **justification concrète** — une architecture experte mais pragmatique, performante et
 adaptée aux moyens réels du projet. La sur-ingénierie est traitée comme un risque à
 part entière (§ 27) et vérifiée en revue de chaque phase.
-
 
 ## Annexe — V12 § 32 — Contrôle de la consolidation (checklist de la revue)
 
@@ -375,4 +396,3 @@ autorisation automatique de développer les lots suivants) :
 5. **validation explicite avant réalisation** ;
 6. rapport de réalisation et résultats des tests ;
 7. validation avant le lot suivant.
-
