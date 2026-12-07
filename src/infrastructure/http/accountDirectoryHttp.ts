@@ -1,5 +1,11 @@
 import type { AccountSummary } from '@/core/accounts';
-import type { AccountDirectoryPage, AccountDirectoryQuery, AccountDirectoryRepository } from '@/application';
+import type {
+  AccountDirectoryPage,
+  AccountDirectoryQuery,
+  AccountDirectoryRepository,
+  WriteResult,
+} from '@/application';
+import { runSensitive } from '@/application/backoffice/stepUpRun';
 import { dataHeaders } from './dataApi';
 
 /**
@@ -36,16 +42,27 @@ export const accountDirectoryHttp: AccountDirectoryRepository = {
     }
   },
 
-  /** Clears the lockout of an account (server endpoint, manager session). */
+  /** Clears the lockout of an account (server endpoint, manager session). The R-2
+   *  policy demands a recent step-up: the assisted continuation offers the proof. */
   unlock: async (uid) => {
-    try {
-      const res = await fetch(`/admin/api/accounts/${encodeURIComponent(uid)}/unlock`, {
-        method: 'POST',
-        headers: dataHeaders(),
-      });
-      return res.ok;
-    } catch {
-      return false;
-    }
+    return runSensitive(async () => {
+      try {
+        const res = await fetch(`/admin/api/accounts/${encodeURIComponent(uid)}/unlock`, {
+          method: 'POST',
+          headers: dataHeaders(),
+        });
+        if (res.ok) return { ok: true } as WriteResult;
+        const data = (await res.json().catch(() => ({}))) as { error?: { code?: string } };
+        return {
+          ok: false,
+          error:
+            res.status === 403 && data.error?.code === 'STEP_UP_REQUIRED'
+              ? 'err:step-up-required'
+              : 'err:write-refused',
+        };
+      } catch {
+        return { ok: false, error: 'err:unreachable' };
+      }
+    });
   },
 };

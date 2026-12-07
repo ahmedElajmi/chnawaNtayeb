@@ -18,14 +18,20 @@ function authErrorText(t: TranslationDictionary, error: UserAuthError, minPasswo
       return t.authErrorInvalidCredentials;
     case 'email-in-use':
       return t.authErrorEmailInUse;
+    case 'username-in-use':
+      return t.authErrorUsernameTaken;
     case 'weak-password':
       return t.authErrorWeakPassword.replace('{n}', String(minPasswordLength));
     case 'invalid-email':
       return t.authErrorInvalidEmail;
+    case 'invalid-code':
+      return t.mfaErrorInvalidCode;
     case 'too-many-attempts':
       return t.errorTooManyAttempts;
     case 'locked':
       return t.authErrorLocked;
+    case 'reauth-required':
+      return t.accountReauthHint;
     case 'network':
       return t.errorNetwork;
     case 'disabled':
@@ -45,6 +51,7 @@ function fieldErrorText(t: TranslationDictionary, error: FieldError): string {
     address: 'accountFieldAddress',
     language: 'accountFieldLanguage',
     'name-length': 'accountNamePlaceholder',
+    username: 'accountUsernameHint',
   };
   return String(t[keyOf[error.message]]);
 }
@@ -64,15 +71,32 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
   const { profile: accountProfile, accountProfileStore } = useAccountProfile();
   const { countries: allCountries, enabled } = useCountries();
   const { t, language, setLanguage } = useLanguage();
+  const [username, setUsername] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  // Registration extras (all optional except the name)
-  const [displayName, setDisplayName] = useState('');
+  // Registration extras (U2: username is THE login id, the names are stored, the
+  // display name is derived server-side, the address is NOT an account field)
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [phone, setPhone] = useState('');
   const [withAddress, setWithAddress] = useState(false);
   const [address, setAddress] = useState<Address>(EMPTY_ADDRESS);
   const [preferredLanguage, setPreferredLanguage] = useState<Language>(language);
+  // The second factor of a login in progress (a challenge, NEVER a session)
+  const [mfa, setMfa] = useState<Extract<import('@/application').UserLoginOutcome, { ok: 'mfa-required' }> | null>(
+    null
+  );
+  const [mfaCode, setMfaCode] = useState('');
+  // The recovery codes ONCE shown after the enrollment is confirmed through this form
+  const [recoveryShown, setRecoveryShown] = useState<string[] | null>(null);
+  // The e-mail verification: the account is created PENDING (no session before it)
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null);
+  const [verificationToken, setVerificationToken] = useState('');
+  // Step-up re-authentication when the password change demands a fresh proof
+  const [reauthNeeded, setReauthNeeded] = useState(false);
+  const [reauthPassword, setReauthPassword] = useState('');
+  const [reauthCode, setReauthCode] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<FieldError[]>([]);
@@ -82,7 +106,7 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
   const [formOpen, setFormOpen] = useState(false);
   // Live password rules of the site (the backoffice configures them)
   const [criteria, setCriteria] = useState<PasswordCriteria>(DEFAULT_CRITERIA);
-  // Profile editing (signed-in accounts)
+  // Profile editing (signed-in accounts; the display name is derived, never authored)
   const [editing, setEditing] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
   const [savedNote, setSavedNote] = useState(false);
@@ -163,11 +187,12 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
         return;
       }
       const input = {
+        username: username.trim().toLowerCase(),
         email,
         password,
-        displayName: displayName || undefined,
+        firstName,
+        lastName,
         phone: phone || undefined,
-        address: withAddress ? address : undefined,
         preferredLanguage,
       };
       const errors = validateRegistration(input, enabled, criteria.minLength);
@@ -179,19 +204,81 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
     setIsLoading(true);
     try {
       if (mode === 'register') {
+        // A PENDING account: no session is delivered — the visitor verifies the e-mail.
         await userAuth.register({
+          username: username.trim().toLowerCase(),
           email,
           password,
-          displayName: displayName || undefined,
+          firstName,
+          lastName,
           phone: phone || undefined,
-          address: withAddress ? address : undefined,
           preferredLanguage,
         });
-        await setLanguage(preferredLanguage);
-      } else await userAuth.loginWithEmail(email, password);
+        setPendingEmail(email);
+        setFormOpen(false);
+        setErrorMsg(null);
+      } else {
+        const outcome = await userAuth.login(username.trim().toLowerCase(), password);
+        if (outcome.ok === 'mfa-required') {
+          // The second factor is due — show the code form instead of closing.
+          setMfa(outcome);
+          setMfaCode('');
+          setIsLoading(false);
+          return;
+        }
+      }
       setPassword('');
       setConfirmPassword('');
       onClose();
+    } catch (err) {
+      showError(err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  /** Finalizes the login of the second factor (a challenge, NOT a session, until now). */
+  const handleMfaVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!mfa) return;
+    setErrorMsg(null);
+    setIsLoading(true);
+    try {
+      if (mfa.purpose === 'enroll') {
+        // The enrollment is confirmed here: the recovery codes are shown ONCE.
+        const codes = await userAuth.finishMfaEnrollment(mfa.challenge, mfaCode);
+        setRecoveryShown(codes);
+        setIsLoading(false);
+        return; // the visitor reads the codes first; the session IS signed in
+      }
+      await userAuth.finishMfaLogin(mfa.challenge, mfaCode);
+      setMfa(null);
+      setMfaCode('');
+      onClose();
+    } catch (err) {
+      showError(err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  /** The password change demands a fresh proof: prove it, then retry once. */
+  const handleReauth = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!currentUser) return;
+    setErrorMsg(null);
+    setIsLoading(true);
+    try {
+      await userAuth.proveStepUp(reauthPassword, reauthCode.trim() || null);
+      setReauthNeeded(false);
+      setReauthPassword('');
+      setReauthCode('');
+      await userAuth.changePassword(currentPassword, newPassword);
+      setChangingPassword(false);
+      setCurrentPassword('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setSavedNote(true);
     } catch (err) {
       showError(err);
     } finally {
@@ -231,9 +318,10 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
     setSavingProfile(true);
     try {
       const result = await accountProfileStore.update(currentUser.uid, {
-        displayName,
+        firstName,
+        lastName,
         phone,
-        address: withAddress ? address : undefined,
+        address: withAddress ? address : undefined, // the address stays on the DEVICE
         preferredLanguage,
       });
       if (!result.ok) setFieldErrors(result.errors);
@@ -262,6 +350,43 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
       setCurrentPassword('');
       setNewPassword('');
       setConfirmNewPassword('');
+      setSavedNote(true);
+    } catch (err) {
+      if (userAuth.errorCode(err) === 'reauth-required') {
+        // A stale session: the explicit step-up flow opens below (NOT a login).
+        setReauthNeeded(true);
+        return;
+      }
+      showError(err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  /** Consumption of the registration verification token (VErfication = activation). */
+  const verifyRegistration = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg(null);
+    setIsLoading(true);
+    try {
+      await userAuth.verifyRegistration(verificationToken.trim());
+      setPendingEmail(null);
+      setVerificationToken('');
+      setMode('login');
+      setSavedNote(true);
+    } catch (err) {
+      showError(err);
+    } finally {
+      setIsLoading(false);
+    }
+  };
+
+  const resendVerification = async () => {
+    if (!pendingEmail) return;
+    setErrorMsg(null);
+    setIsLoading(true);
+    try {
+      await userAuth.resendRegistrationVerification(pendingEmail);
       setSavedNote(true);
     } catch (err) {
       showError(err);
@@ -355,20 +480,34 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
             </div>
             <form onSubmit={handleEmailAuth} className="space-y-3">
               <div>
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">{t.accountEmail}</label>
-                <div className="relative mt-1">
-                  <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder={t.accountEmailPlaceholder}
-                    autoComplete="email"
-                    className={`w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl bg-card border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand${addressErrors.has('email') ? ' border-rose-400' : ''}`}
-                    required
-                  />
-                </div>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">{t.accountUsername}</label>
+                <input
+                  type="text"
+                  value={username}
+                  onChange={(e) => setUsername(e.target.value)}
+                  placeholder={t.accountUsernameHint}
+                  autoComplete="username"
+                  className={`w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-card border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand${addressErrors.has('username') ? ' border-rose-400' : ''}`}
+                  required
+                />
               </div>
+              {mode === 'register' && (
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">{t.accountEmail}</label>
+                  <div className="relative mt-1">
+                    <Mail className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder={t.accountEmailPlaceholder}
+                      autoComplete="email"
+                      className={`w-full pl-9 pr-3 py-2 text-xs sm:text-sm rounded-xl bg-card border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand${addressErrors.has('email') ? ' border-rose-400' : ''}`}
+                      required
+                    />
+                  </div>
+                </div>
+              )}
 
               <div>
                 <label className="text-xs font-bold text-slate-700 dark:text-slate-300">{t.accountPassword}</label>
@@ -411,19 +550,40 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
                 </div>
               )}
 
-              {/* Registration extras: name, phone, optional address, preferred language */}
+              {/* Registration extras (U2): username is THE login id, the names are stored
+                  (the display name is derived server-side), the address is NOT an account
+                  field — it stays on the device (checkout convenience). */}
               {mode === 'register' && (
                 <>
-                  <div>
-                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">{t.accountName}</label>
-                    <input
-                      type="text"
-                      value={displayName}
-                      onChange={(e) => setDisplayName(e.target.value)}
-                      placeholder={t.accountNamePlaceholder}
-                      maxLength={60}
-                      className={`mt-1 w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-card border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand${addressErrors.has('displayName') ? ' border-rose-400' : ''}`}
-                    />
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        {t.accountFirstName}
+                      </label>
+                      <input
+                        type="text"
+                        value={firstName}
+                        onChange={(e) => setFirstName(e.target.value)}
+                        autoComplete="given-name"
+                        maxLength={50}
+                        className={`mt-1 w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-card border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand${addressErrors.has('firstName') ? ' border-rose-400' : ''}`}
+                        required
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        {t.accountLastName}
+                      </label>
+                      <input
+                        type="text"
+                        value={lastName}
+                        onChange={(e) => setLastName(e.target.value)}
+                        autoComplete="family-name"
+                        maxLength={50}
+                        className={`mt-1 w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-card border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand${addressErrors.has('lastName') ? ' border-rose-400' : ''}`}
+                        required
+                      />
+                    </div>
                   </div>
                   <div>
                     <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
@@ -436,6 +596,39 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
                       <p className="mt-1 text-[10px] text-rose-600">{t.accountFieldPhone}</p>
                     )}
                   </div>
+                  <div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const next = !withAddress;
+                        setWithAddress(next);
+                        if (next && !address.line && !address.city)
+                          setAddress({ ...EMPTY_ADDRESS, country: enabled[0]?.id ?? 'TN' });
+                      }}
+                      className="text-xs font-bold text-accent-text hover:underline"
+                    >
+                      {withAddress ? t.accountAddressTitle : t.accountAddressAdd}
+                    </button>
+                    {withAddress && (
+                      <div className="mt-2">
+                        <AddressFields
+                          address={address}
+                          onChange={setAddress}
+                          countries={enabled}
+                          language={language}
+                          errors={addressErrors}
+                          placeholders={{
+                            line: t.accountAddressLine,
+                            region: t.accountAddressRegion,
+                            city: t.accountAddressCity,
+                            postal: t.accountAddressPostal,
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                  {/* The address is a DEVICE convenience (checkout): kept locally, never
+                      sent to the account — the U2 registration contract has no address. */}
                   <div>
                     <button
                       type="button"
@@ -499,6 +692,110 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
                 <span>{mode === 'register' ? t.accountCreateMine : t.accountSignIn}</span>
               </button>
             </form>
+
+            {/* THE SECOND FACTOR (login): a challenge, never a session — the code form
+                opens over the credentials form. Purpose enroll shows the otpauth URI. */}
+            {mfa && (
+              <form onSubmit={handleMfaVerify} className="mt-4 space-y-3 p-3 rounded-xl bg-card border border-line">
+                {mfa.purpose === 'enroll' && mfa.otpauthUri && (
+                  <div className="space-y-1">
+                    <p className="text-xs font-bold text-ink">{t.mfaEnrollTitle}</p>
+                    <p className="text-[11px] text-slate-500 break-all" dir="ltr">
+                      {mfa.otpauthUri}
+                    </p>
+                    <p className="text-[10px] text-slate-400" dir="ltr">
+                      {mfa.secretBase32}
+                    </p>
+                  </div>
+                )}
+                <p className="text-xs text-slate-500">{mfa.purpose === 'enroll' ? t.mfaEnrollHint : t.mfaCodeHint}</p>
+                <div>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">{t.mfaCodeLabel}</label>
+                  <input
+                    type="text"
+                    value={mfaCode}
+                    onChange={(e) => setMfaCode(e.target.value)}
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    maxLength={20}
+                    autoFocus
+                    className="mt-1 w-full px-3 py-2 text-sm tracking-[0.3em] rounded-xl bg-card border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand"
+                    dir="ltr"
+                    required
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={isLoading}
+                  className="w-full py-2.5 rounded-xl bg-brand text-on-brand font-bold text-xs sm:text-sm hover:bg-brand-strong transition flex items-center justify-center gap-2 shadow-sm disabled:opacity-50"
+                >
+                  {isLoading ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
+                  <span>{t.mfaCodeSubmit}</span>
+                </button>
+              </form>
+            )}
+
+            {/* The recovery codes ONCE shown at the enrollment confirmation (never again) */}
+            {recoveryShown && (
+              <div className="mt-4 p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200 dark:border-emerald-800 space-y-2">
+                <p className="text-xs font-bold text-emerald-700 dark:text-emerald-300">{t.mfaRecoveryShownTitle}</p>
+                <ul
+                  className="text-xs font-mono text-emerald-800 dark:text-emerald-200 grid grid-cols-2 gap-1"
+                  dir="ltr"
+                >
+                  {recoveryShown.map((c) => (
+                    <li key={c}>{c}</li>
+                  ))}
+                </ul>
+                <p className="text-[10px] text-emerald-700 dark:text-emerald-300">{t.mfaRecoveryShownHint}</p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setRecoveryShown(null);
+                    onClose();
+                  }}
+                  className="w-full py-2 rounded-lg bg-emerald-600 text-white font-bold text-xs"
+                >
+                  {t.accountSaved}
+                </button>
+              </div>
+            )}
+
+            {/* The e-mail verification: the account was created PENDING (no session) */}
+            {pendingEmail && (
+              <div className="mt-4 p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800 space-y-2">
+                <p className="text-xs font-bold text-amber-800 dark:text-amber-200">{t.accountVerifyBanner}</p>
+                <p className="text-[11px] text-amber-700 dark:text-amber-300">{pendingEmail}</p>
+                <form onSubmit={verifyRegistration} className="space-y-2">
+                  <input
+                    type="text"
+                    value={verificationToken}
+                    onChange={(e) => setVerificationToken(e.target.value)}
+                    placeholder={t.accountVerifyTokenPlaceholder}
+                    className="w-full px-3 py-2 text-xs rounded-xl bg-card border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand"
+                    dir="ltr"
+                    required
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="flex-1 py-2 rounded-lg bg-brand text-on-brand font-bold text-xs disabled:opacity-50"
+                    >
+                      {t.accountVerifySubmit}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={resendVerification}
+                      disabled={isLoading}
+                      className="flex-1 py-2 rounded-lg border border-slate-300 dark:border-slate-700 text-ink font-semibold text-xs disabled:opacity-50"
+                    >
+                      {t.accountVerifyResend}
+                    </button>
+                  </div>
+                </form>
+              </div>
+            )}
 
             <div className="relative flex items-center justify-center">
               <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
@@ -578,7 +875,8 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
                   <button
                     type="button"
                     onClick={() => {
-                      setDisplayName(profile?.displayName ?? '');
+                      setFirstName(profile?.firstName ?? '');
+                      setLastName(profile?.lastName ?? '');
                       setPhone(profile?.phone ?? '');
                       setAddress(profile?.address ?? EMPTY_ADDRESS);
                       setWithAddress(!!profile?.address);
@@ -611,14 +909,25 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
                 className="p-4 rounded-2xl bg-card border border-slate-200 dark:border-slate-700/80 space-y-3"
               >
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {t.accountName}
+                  {t.accountFirstName}
                   <input
                     type="text"
-                    value={displayName}
-                    onChange={(e) => setDisplayName(e.target.value)}
-                    placeholder={t.accountNamePlaceholder}
-                    maxLength={60}
-                    className={`mt-1 w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-surface border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand${addressErrors.has('displayName') ? ' border-rose-400' : ''}`}
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    autoComplete="given-name"
+                    maxLength={50}
+                    className={`mt-1 w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-surface border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand${addressErrors.has('firstName') ? ' border-rose-400' : ''}`}
+                  />
+                </label>
+                <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
+                  {t.accountLastName}
+                  <input
+                    type="text"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    autoComplete="family-name"
+                    maxLength={50}
+                    className={`mt-1 w-full px-3 py-2 text-xs sm:text-sm rounded-xl bg-surface border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand${addressErrors.has('lastName') ? ' border-rose-400' : ''}`}
                   />
                 </label>
                 <label className="block text-xs font-bold text-slate-700 dark:text-slate-300">
@@ -738,6 +1047,45 @@ export const UserAccountModal: React.FC<UserAccountModalProps> = ({ isOpen, onCl
                       className="w-full py-2 rounded-xl bg-brand text-on-brand font-bold text-xs hover:bg-brand-strong transition disabled:opacity-50"
                     >
                       {isLoading ? <Loader2 className="w-4 h-4 animate-spin inline" /> : t.accountChangePassword}
+                    </button>
+                  </form>
+                )}
+
+                {/* The STEP-UP re-authentication (NOT a login): an explicit proof of THIS
+                    session when the password change reported a stale recent-proof. */}
+                {reauthNeeded && (
+                  <form
+                    onSubmit={handleReauth}
+                    className="mt-3 space-y-2 text-left p-3 rounded-xl bg-amber-50 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800"
+                  >
+                    <p className="text-xs font-bold text-amber-800 dark:text-amber-200">{t.accountReauthTitle}</p>
+                    <p className="text-[11px] text-amber-700 dark:text-amber-300">{t.accountReauthHint}</p>
+                    <PasswordInput
+                      value={reauthPassword}
+                      onChange={setReauthPassword}
+                      placeholder={t.accountCurrentPassword}
+                      autoComplete="current-password"
+                      required
+                      ariaLabel={t.accountCurrentPassword}
+                      toggleLabels={eyeLabels}
+                    />
+                    <input
+                      type="text"
+                      value={reauthCode}
+                      onChange={(e) => setReauthCode(e.target.value)}
+                      placeholder={t.mfaCodeLabel}
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      maxLength={20}
+                      dir="ltr"
+                      className="w-full px-3 py-2 text-sm tracking-[0.3em] rounded-xl bg-card border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand"
+                    />
+                    <button
+                      type="submit"
+                      disabled={isLoading}
+                      className="w-full py-2 rounded-xl bg-amber-600 text-white font-bold text-xs disabled:opacity-50"
+                    >
+                      {isLoading ? <Loader2 className="w-4 h-4 animate-spin inline" /> : t.accountReauthSubmit}
                     </button>
                   </form>
                 )}

@@ -20,16 +20,20 @@ function jsonResponse(status: number, body: unknown): Response {
   return { ok: status < 400, status, json: async () => body } as unknown as Response;
 }
 
-const PROFILE: UserProfile = {
-  uid: 'u1',
-  type: 'client',
+/** The U2 publicUser shape ({data:{user}} envelope). */
+const USER = {
+  userId: 'u1',
+  username: 'amine',
   email: 'amine@b.co',
-  displayName: 'Amine',
-  isAnonymous: false,
-  lastLogin: '2026-01-01T00:00:00.000Z',
+  firstName: 'Amine',
+  lastName: 'Ben Salah',
+  displayName: 'Amine Ben Salah',
+  phone: '+21620123456',
+  preferredLanguage: 'fr',
+  status: 'active',
 };
 
-describe('account profile through the server', () => {
+describe('account profile through the server (U2 contract)', () => {
   beforeEach(() => _resetUserAuthGatewayForTests());
   afterEach(() => vi.unstubAllGlobals());
 
@@ -38,9 +42,13 @@ describe('account profile through the server', () => {
     saveUserSession(CLIENT_SESSION);
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => jsonResponse(200, { ok: true, kind: 'client', user: PROFILE }))
+      vi.fn(async (url: string) => {
+        expect(url).toBe('/api/v1/auth/me');
+        return jsonResponse(200, { data: { user: USER }, meta: {} });
+      })
     );
-    await expect(accountProfileHttpGateway.read('u1')).resolves.toMatchObject({ displayName: 'Amine' });
+    const read = await accountProfileHttpGateway.read('u1');
+    expect(read).toMatchObject({ displayName: 'Amine Ben Salah', phone: '+21620123456', email: 'amine@b.co' });
     await expect(accountProfileHttpGateway.read('someone-else')).resolves.toBeNull();
   });
 
@@ -52,7 +60,7 @@ describe('account profile through the server', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it('writes the editable fields to the server and reports the outcome', async () => {
+  it('writes the identity fields to the server and keeps the address on the device', async () => {
     stubLocalStorage();
     saveUserSession(CLIENT_SESSION);
     vi.stubGlobal(
@@ -60,15 +68,32 @@ describe('account profile through the server', () => {
       vi.fn(async (_url: string, init?: RequestInit) => {
         expect(init?.method).toBe('PUT');
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        expect(body.displayName).toBe('Amine B.');
-        return jsonResponse(200, { ok: true });
+        expect(body.firstName).toBe('Amine');
+        expect(body.lastName).toBe('Ben Salah');
+        expect(body.phone).toBe('+21620123456');
+        expect(body.preferredLanguage).toBe('fr');
+        return jsonResponse(200, { data: { user: USER }, meta: {} });
       })
     );
-    await expect(accountProfileHttpGateway.write({ ...PROFILE, displayName: 'Amine B.' })).resolves.toBe(true);
+    await expect(
+      accountProfileHttpGateway.write({
+        ...USER,
+        uid: 'u1',
+        type: 'client',
+        isAnonymous: false,
+      } as unknown as UserProfile)
+    ).resolves.toBe(true);
     vi.stubGlobal(
       'fetch',
-      vi.fn(async () => jsonResponse(400, { ok: false, error: 'invalid-input' }))
+      vi.fn(async () => jsonResponse(400, { error: { code: 'VALIDATION_ERROR', message: 'x', details: null } }))
     );
-    await expect(accountProfileHttpGateway.write(PROFILE)).resolves.toBe(false);
+    await expect(
+      accountProfileHttpGateway.write({
+        ...USER,
+        uid: 'u1',
+        type: 'client',
+        isAnonymous: false,
+      } as unknown as UserProfile)
+    ).resolves.toBe(false);
   });
 });

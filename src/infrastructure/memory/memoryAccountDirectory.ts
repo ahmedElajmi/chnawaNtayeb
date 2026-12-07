@@ -1,5 +1,10 @@
 import { resolveUserProfile, type AccountSummary } from '@/core/accounts';
-import type { AccountDirectoryPage, AccountDirectoryQuery, AccountDirectoryRepository } from '@/application';
+import type {
+  AccountDirectoryPage,
+  AccountDirectoryQuery,
+  AccountDirectoryRepository,
+  WriteResult,
+} from '@/application';
 
 /** In-memory directory over a fixed list of stored profiles (reference implementation). */
 export function createMemoryAccountDirectory(initial: unknown[]): AccountDirectoryRepository & { docs: unknown[] } {
@@ -30,8 +35,8 @@ export function createMemoryAccountDirectory(initial: unknown[]): AccountDirecto
       return { items, total: all.length, nextCursor: start + limit < all.length ? all[start + limit - 1].uid : null };
     },
 
-    async unlock(): Promise<boolean> {
-      return true;
+    async unlock(): Promise<WriteResult> {
+      return { ok: true };
     },
   };
 }

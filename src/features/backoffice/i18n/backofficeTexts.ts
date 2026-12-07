@@ -428,6 +428,22 @@ interface CoreTexts {
   errSavedLocally: string;
   errWriteRefused: string;
   errStepUpRequired: string;
+  /** Lot 3 — the step-up modal (assisted continuation of a sensitive write) */
+  stepUpTitle: string;
+  stepUpSubtitle: string;
+  stepUpPassword: string;
+  stepUpCode: string;
+  stepUpCodeHint: string;
+  stepUpSubmit: string;
+  stepUpContinue: string;
+  stepUpVerifiedHint: string;
+  stepUpErrorInvalid: string;
+  stepUpErrorRate: string;
+  stepUpErrorSession: string;
+  /** Lot 3 finalization — the backoffice MFA login step (challenge → second factor) */
+  loginMfaCode: string;
+  loginMfaHint: string;
+  loginMfaSubmit: string;
   errUnreachable: string;
   errInvalidEmail: string;
   errAdminRole: string;
@@ -853,7 +869,22 @@ const fr: CoreTexts = {
   errWriteRefused:
     'Enregistré sur cet appareil seulement : la base a refusé l’écriture (session non reliée ou règles non déployées).',
   errStepUpRequired:
-    'Modification sensible refusée : une re-authentification récente est exigée. Reconnectez-vous pour continuer.',
+    'Modification sensible suspendue : une vérification récente de votre identité est demandée (vérification annulée ou indisponible).',
+  stepUpTitle: 'Vérification de sécurité',
+  stepUpSubtitle: 'Cette modification est sensible : confirmez votre identité pour continuer.',
+  stepUpPassword: 'Mot de passe',
+  stepUpCode: 'Code de vérification',
+  stepUpCodeHint:
+    "Le code à 6 chiffres de votre application d'authentification, ou un code de récupération (à usage unique).",
+  stepUpSubmit: 'Vérifier',
+  stepUpContinue: "Continuer l'action",
+  stepUpVerifiedHint: 'Identité vérifiée. Vous pouvez relancer la modification interrompue.',
+  stepUpErrorInvalid: 'Mot de passe ou code incorrect.',
+  stepUpErrorRate: 'Trop de tentatives : réessayez dans quelques minutes.',
+  stepUpErrorSession: 'Session expirée : reconnectez-vous avant de continuer.',
+  loginMfaCode: 'Code de vérification',
+  loginMfaHint: "Code à 6 chiffres de votre application d'authentification ou code de récupération (à usage unique).",
+  loginMfaSubmit: 'Vérifier et se connecter',
   errUnreachable: 'Enregistré sur cet appareil seulement : la base est injoignable.',
   errInvalidEmail: 'Adresse e-mail invalide.',
   errAdminRole: 'Le rôle administrateur ne se donne pas.',
@@ -1272,7 +1303,21 @@ const derja: CoreTexts = {
   errWriteRefused:
     'Tsajel 3al appareil hedha bark : el base rafdhet (session mouch marboutta wala règles mouch déployées).',
   errStepUpRequired:
-    'Modification sensible rafdhet : lezem re-authentification récente. Aaamel session jdida bech tkamel.',
+    'Modification sensible mou3atta : lezem verification récente mta3 rou7ek (el vérification tannét wala ma tnajemch).',
+  stepUpTitle: 'Vérification de sécurité',
+  stepUpSubtitle: 'Modification sensible hedhi : akkad rou7ek bech tkamel.',
+  stepUpPassword: 'Mot de passe',
+  stepUpCode: 'Code de vérification',
+  stepUpCodeHint: "Code 6 chiffres mta3 l'application d'authentification, wala code de récupération (marra barka).",
+  stepUpSubmit: 'Vérifier',
+  stepUpContinue: 'Kamel el modification',
+  stepUpVerifiedHint: 'Rou7ek tsakket. Tnajem t3awed tebda el modification el mou3atta.',
+  stepUpErrorInvalid: 'Mot de passe wala code mouch s7i7.',
+  stepUpErrorRate: 'Barcha tentatives : 3awed ba3d chwaya.',
+  stepUpErrorSession: 'Session tamet : a3mel session jdida 9bal ma tkamel.',
+  loginMfaCode: 'Code de vérification',
+  loginMfaHint: "Code 6 chiffres mta3 l'application d'authentification wala code de récupération (marra barka).",
+  loginMfaSubmit: 'Vérifier wela od5ol',
   errUnreachable: 'Tsajel 3al appareil hedha bark : el base ma tjewebch.',
   errInvalidEmail: 'Adresse e-mail mouch s7i7a.',
   errAdminRole: 'Role el administrateur ma yet3tach.',
@@ -1683,7 +1728,21 @@ const ar: CoreTexts = {
   errNotPublishable: 'يجب مراجعة كل الأجزاء الإلزامية قبل النشر.',
   errSavedLocally: 'حُفظ على هذا الجهاز فقط: لم تقبل قاعدة البيانات الكتابة.',
   errWriteRefused: 'حُفظ على هذا الجهاز فقط: رفضت قاعدة البيانات الكتابة (جلسة غير مرتبطة أو قواعد غير منشورة).',
-  errStepUpRequired: 'تعديل حساس مرفوض: يلزم إعادة مصادقة حديثة. أعد تسجيل الدخول للمتابعة.',
+  errStepUpRequired: 'التعديل الحسّاس موقوف: يلزم تحقق حديث من هويتك (تم إلغاء التحقق أو تعذّر).',
+  stepUpTitle: 'التحقق الأمني',
+  stepUpSubtitle: 'هذا تعديل حسّاس: أكّد هويتك للمتابعة.',
+  stepUpPassword: 'كلمة المرور',
+  stepUpCode: 'رمز التحقق',
+  stepUpCodeHint: 'الرمز المكوّن من 6 أرقام من تطبيق المصادقة، أو رمز استرجاع (لاستعمال واحد).',
+  stepUpSubmit: 'تحقق',
+  stepUpContinue: 'متابعة الإجراء',
+  stepUpVerifiedHint: 'تم التحقق من الهوية. يمكنك إعادة الإجراء المقطوع.',
+  stepUpErrorInvalid: 'كلمة المرور أو الرمز غير صحيح.',
+  stepUpErrorRate: 'محاولات كثيرة: أعد المحاولة بعد قليل.',
+  stepUpErrorSession: 'انتهت الجلسة: سجّل الدخول من جديد قبل المتابعة.',
+  loginMfaCode: 'رمز التحقق',
+  loginMfaHint: 'الرمز المكوّن من 6 أرقام من تطبيق المصادقة أو رمز استرجاع (لاستعمال واحد).',
+  loginMfaSubmit: 'تحقّق وادخل',
   errUnreachable: 'حُفظ على هذا الجهاز فقط: تعذّر الوصول إلى قاعدة البيانات.',
   errInvalidEmail: 'عنوان بريد إلكتروني غير صالح.',
   errAdminRole: 'لا يُمنح دور المسؤول.',
@@ -2088,7 +2147,21 @@ const derjaArabic: CoreTexts = {
   errNotPublishable: 'الأجزاء اللازمة الكل لازم يتصدّقو قبل ما تنشر.',
   errSavedLocally: 'تسجّل على الجهاز هذا برك: القاعدة ما قبلتهوش.',
   errWriteRefused: 'تسجّل على الجهاز هذا برك: القاعدة رفضت (السيسيون موش مربوطة ولا القواعد موش منشورة).',
-  errStepUpRequired: 'تعديل حسّاس مرفوض: يلزم إعادة مصادقة حديثة. أعد تسجيل الدخول للمتابعة.',
+  errStepUpRequired: 'التعديل الحسّاس موقّف: يلزم تثبّت حديث من هويتك (التثبّت تلغى ولا ما نجمش).',
+  stepUpTitle: 'التثبّت الأمني',
+  stepUpSubtitle: 'هذا تعديل حسّاس: ثبّت شنوّة أنت قبل ما تكمل.',
+  stepUpPassword: 'كلمة السر',
+  stepUpCode: 'رمز التثبّت',
+  stepUpCodeHint: 'الرمز 6 أرقام متاع تطبيق المصادقة، ولا رمز استرجاع (مارّة وحدة).',
+  stepUpSubmit: 'تثبّت',
+  stepUpContinue: 'كمّل الإجراء',
+  stepUpVerifiedHint: 'تثبّتت الهوية. تنجم تعاود بداية التعديل المقطوع.',
+  stepUpErrorInvalid: 'كلمة السر ولا الرمز ماعملش.',
+  stepUpErrorRate: 'برشا محاولات: عاود بعد شويّة.',
+  stepUpErrorSession: 'الجلسة سالت: سجّل دخولك من جديد قبل ما تكمل.',
+  loginMfaCode: 'رمز التثبّت',
+  loginMfaHint: 'الرمز 6 أرقام متاع تطبيق المصادقة ولا رمز استرجاع (مارّة وحدة).',
+  loginMfaSubmit: 'تثبّت و ادخل',
   errUnreachable: 'تسجّل على الجهاز هذا برك: القاعدة ما تجاوبش.',
   errInvalidEmail: 'الإيمايل موش صحيح.',
   errAdminRole: 'دور الأدمين ما يتعطاش.',

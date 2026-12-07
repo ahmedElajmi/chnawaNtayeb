@@ -1,4 +1,4 @@
-import type { BackofficeLoginError, BackofficeLoginResult } from '@/application';
+import type { BackofficeLoginError, BackofficeLoginResult, FinalizedBackofficeLogin } from '@/application';
 
 /**
  * super-admin (admin) session on the client.
@@ -52,14 +52,50 @@ export async function loginBackoffice(username: string, password: string): Promi
     return { ok: false, error: 'unreachable' };
   }
 
-  const data = await res.json().catch(() => ({}));
+  const data = (await res.json().catch(() => ({}))) as {
+    success?: unknown;
+    token?: unknown;
+    mfaRequired?: unknown;
+    challenge?: unknown;
+    purpose?: unknown;
+  };
+  // A PRIVILEGED enrolled account receives a challenge INSTEAD of a token (Lot 3):
+  // the login is only HALF-DONE — the UI must ask the second factor and finalize it
+  // through `finalizeMfaLogin` (the server holds the only truth about it).
+  if (res.ok && data.mfaRequired === true && typeof data.challenge === 'string' && data.challenge) {
+    return { ok: 'mfa-required' as const, challenge: data.challenge, purpose: 'verify' as const };
+  }
   if (!res.ok || !data.success || typeof data.token !== 'string') {
     return { ok: false, error: loginErrorOf(res.status) };
   }
 
-  setBackofficeToken(data.token);
+  setBackofficeToken(String(data.token));
   // The session itself is the write authority now: the server checks it on every request
   return { ok: true, cloud: 'connected' };
+}
+
+/** Completes a backoffice login for an ENROLLED account: the second factor (TOTP or
+ *  recovery code) is verified by the SERVER against the single-use challenge. The
+ *  challenge of the backoffice is always purpose `verify` (an enrolment is refused
+ *  there by design — the standard U2 login flow owns it). No token before success,
+ *  and the tokens of the errors never leak more than a domain code. */
+export async function finalizeMfaLoginBackoffice(challenge: string, code: string): Promise<FinalizedBackofficeLogin> {
+  let res: Response;
+  try {
+    res = await fetch('/api/v1/auth/mfa/verify', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ challenge, code }),
+    });
+  } catch {
+    return { ok: false, error: 'unreachable' };
+  }
+  const data = (await res.json().catch(() => ({}))) as { token?: unknown; error?: { code?: string } };
+  if (res.ok && typeof data.token === 'string' && data.token) {
+    setBackofficeToken(data.token);
+    return { ok: true, cloud: 'connected' };
+  }
+  return { ok: false, error: loginErrorOf(res.status) }; // wrong code, expired/replayed challenge — all 'invalid'; 429 → 'too-many-attempts'
 }
 
 /** Asks the server whether the stored token is still valid. Clears it when it is not. */

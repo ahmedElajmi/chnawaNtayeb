@@ -72,6 +72,34 @@ export function authHeaders(): Record<string, string> {
   return session ? { Authorization: `Bearer ${session.token}` } : {};
 }
 
+/* The ADDRESS of the checkout is a DEVICE field: it lives in localStorage (never in the
+ * U2 account — the server identity carries no address), and the profile gateway merges
+ * it back in when it renders the account profile. */
+
+const ADDRESS_KEY = 'profile_address';
+
+/** The address saved on THIS device, or null when none was stored (or it is corrupt). */
+export function readDeviceAddress<T>(): T | null {
+  try {
+    const raw = localStorage.getItem(ADDRESS_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw) as T;
+  } catch {
+    return null;
+  }
+}
+
+/** Replaces the device address (null clears it). Never throws: a full/quota-broken
+ *  storage is not worth blocking the edition of the profile. */
+export function saveDeviceAddress<T>(address: T | null): void {
+  try {
+    if (address === null) localStorage.removeItem(ADDRESS_KEY);
+    else localStorage.setItem(ADDRESS_KEY, JSON.stringify(address));
+  } catch {
+    // the device storage stays best-effort (private mode, quota) — the account is intact
+  }
+}
+
 /** Client-safe password criteria served by /api/auth/password-criteria. */
 export const DEFAULT_PASSWORD_CRITERIA: PasswordCriteria = {
   minLength: 8,
@@ -82,16 +110,15 @@ export const DEFAULT_PASSWORD_CRITERIA: PasswordCriteria = {
 
 export async function fetchPasswordCriteria(): Promise<PasswordCriteria> {
   try {
-    const res = await fetch('/api/auth/password-criteria');
+    const res = await fetch('/api/v1/auth/password-criteria');
     if (!res.ok) return DEFAULT_PASSWORD_CRITERIA;
-    const data = (await res.json()) as { criteria?: Record<string, unknown> };
-    const c = data.criteria ?? {};
+    const data = (await res.json()) as { data?: { criteria?: Record<string, unknown> } };
+    const c = data.data?.criteria ?? {};
     return {
-      minLength:
-        typeof c.min_length === 'number' && c.min_length > 0 ? c.min_length : DEFAULT_PASSWORD_CRITERIA.minLength,
-      digit: c.require_digit === true,
-      uppercase: c.require_uppercase === true,
-      special: c.require_special === true,
+      minLength: typeof c.minLength === 'number' && c.minLength > 0 ? c.minLength : DEFAULT_PASSWORD_CRITERIA.minLength,
+      digit: c.requireDigit === true,
+      uppercase: c.requireUppercase === true,
+      special: c.requireSpecial === true,
     };
   } catch {
     return DEFAULT_PASSWORD_CRITERIA;

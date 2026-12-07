@@ -2,6 +2,7 @@ import type { DayPlan } from '@/core/planning';
 import type { AccountSummary, PasswordPolicy, RegistrationInput, UserProfile } from '@/core/accounts';
 
 export type { PasswordPolicy };
+export type { RegistrationInput };
 import type { ElementSet, SetSectionName, StockSection, StockWriteOutcome } from '@/core/kitchen';
 import type { GroceryHistoryEntry, GroceryList } from '@/core/grocery';
 import type { MatchingConfig, MatchingScenario } from '@/core/matching';
@@ -330,6 +331,8 @@ export interface ThemeRepository {
 export interface AppUser {
   uid: string;
   email: string | null;
+  /** The login identifier (the display name is derived from the profile). */
+  username?: string;
   isAnonymous: boolean;
 }
 
@@ -337,13 +340,32 @@ export interface AppUser {
 export type UserAuthError =
   | 'invalid-credentials'
   | 'email-in-use'
+  | 'username-in-use'
   | 'weak-password'
   | 'invalid-email'
+  | 'invalid-code'
   | 'too-many-attempts'
   | 'locked'
+  | 'reauth-required'
   | 'network'
   | 'disabled'
   | 'unknown';
+
+/** The MFA challenge of a login (the SECOND factor is due before any session):
+ *  `verify` = an enrolled account proving its factor; `enroll` = the first login of a
+ *  privileged account, carrying the ONCE-SHOWN otpauth URI and secret. A challenge is
+ *  never a session: the token only exists after the second factor is validated. */
+export interface MfaLoginChallenge {
+  challenge: string;
+  purpose: 'verify' | 'enroll';
+  otpauthUri?: string;
+  secretBase32?: string;
+}
+
+/** The outcome of a site login: either signed in (the gateway stored the session and
+ *  every listener has fired) or stopped at the second factor (`finishMfaLogin` then
+ *  finalizes it — an incomplete MFA login delivers NO usable authentication). */
+export type UserLoginOutcome = { ok: 'session' } | ({ ok: 'mfa-required' } & MfaLoginChallenge);
 
 /** Password rules of the site, shown live in the registration and change forms. */
 export interface PasswordCriteria {
@@ -360,9 +382,21 @@ export interface UserAuthGateway {
   passwordCriteria(): Promise<PasswordCriteria>;
   /** Calls `listener` now and on every sign-in / sign-out; returns the unsubscribe function */
   subscribe(listener: (user: AppUser | null) => void): () => void;
+  /** A guest keeps its data on THIS device only: no server identity, no bearer token. */
   loginAsGuest(): Promise<void>;
-  loginWithEmail(email: string, password: string): Promise<void>;
-  /** Creates the account and its profile (name, phone, address, preferred language) */
+  /** The username IS the login identifier (arbitrage A-2); an enrolled account gets a
+   *  `mfa-required` outcome and NO session until `finishMfaLogin` succeeds. */
+  login(username: string, password: string): Promise<UserLoginOutcome>;
+  /** Finalizes a `verify` challenge (second factor validated → the session is signed
+   *  in and stored). Throws a UserAuthError otherwise. */
+  finishMfaLogin(challenge: string, code: string): Promise<void>;
+  /** Finalizes an `enroll` challenge: confirms the enrollment, signs the session in,
+   *  and returns the ONCE-SHOWN recovery codes (never displayed again). */
+  finishMfaEnrollment(challenge: string, code: string): Promise<string[]>;
+  /** Proves a fresh re-authentication of the CURRENT session (login vs step-up are two
+   *  different things: this enrolls NO session, it records the recent proof). */
+  proveStepUp(password: string, code: string | null): Promise<void>;
+  /** Creates the PENDING account (no session before the e-mail verification) */
   register(input: RegistrationInput): Promise<void>;
   logout(): Promise<void>;
   /** Why a sign-in failed, as a code the interface translates */
@@ -371,6 +405,15 @@ export interface UserAuthGateway {
   isSuperAdminAccount(user: AppUser): boolean;
   /** Changes the password, re-checking the current one */
   changePassword(currentPassword: string, newPassword: string): Promise<void>;
+  /** Requests the password-reset e-mail (the identifier may be the username or the e-mail;
+   *  the answer is the same generic success either way). */
+  requestPasswordReset(identifier: string): Promise<void>;
+  /** Consumes a password-reset token (all sessions revoked afterwards). */
+  resetPassword(token: string, newPassword: string): Promise<void>;
+  /** Consumes the registration e-mail verification token. */
+  verifyRegistration(token: string): Promise<void>;
+  /** Sends the registration verification e-mail again (rate-limited server-side). */
+  resendRegistrationVerification(email: string): Promise<void>;
 }
 
 /** Profile of any signed-in account (clients and employees alike), read and edited by its owner. */
@@ -407,8 +450,10 @@ export interface AccountDirectoryPage {
 
 export interface AccountDirectoryRepository {
   list(query: AccountDirectoryQuery): Promise<AccountDirectoryPage>;
-  /** Clears the lockout of an account (super-admin or manager session on the server). */
-  unlock(uid: string): Promise<boolean>;
+  /** Clears the lockout of an account (super-admin or manager session on the server).
+   *  The unlocking is a SENSITIVE write (R-2): the refusal carries the "err:*" codes
+   *  (step-up, rights) so the interface offers the assisted continuation. */
+  unlock(uid: string): Promise<WriteResult>;
 }
 
 /** Password policy of the site: read and saved by the super admin in the backoffice. */
@@ -471,11 +516,26 @@ export type CloudStatus = 'connected' | 'local-only';
  */
 export type BackofficeLoginError = 'unreachable' | 'invalid' | 'too-many-attempts' | 'unavailable';
 
-export type BackofficeLoginResult = { ok: true; cloud: CloudStatus } | { ok: false; error: BackofficeLoginError };
+export type BackofficeLoginResult =
+  | { ok: true; cloud: CloudStatus }
+  | { ok: false; error: BackofficeLoginError }
+  /** The password matched an ENROLLED privileged account: the server issues a
+   *  single-use challenge INSTEAD of a token (Lot 3). No session exists yet — the
+   *  second factor finalizes it through `finalizeMfaLogin`. */
+  | { ok: 'mfa-required'; challenge: string; purpose: 'verify' };
+
+/** A login outcome once the MFA step is resolved (or never required). */
+export type FinalizedBackofficeLogin = Exclude<
+  BackofficeLoginResult,
+  { ok: 'mfa-required'; challenge: string; purpose: 'verify' }
+>;
 
 /** Admin (super-admin) session. Only the server decides who is admin. */
 export interface BackofficeSessionGateway {
   login(username: string, password: string): Promise<BackofficeLoginResult>;
+  /** Finalizes an MFA challenge from `login` (TOTP or a recovery code) — the SERVER
+   *  owns the verification; the returned token is the session itself. */
+  finalizeMfaLogin(challenge: string, code: string): Promise<FinalizedBackofficeLogin>;
   hasStoredSession(): boolean;
   verifySession(): Promise<boolean>;
   connectCloud(): Promise<CloudStatus>;

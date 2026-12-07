@@ -3,7 +3,13 @@ import express from 'express';
 import type { AddressInfo } from 'node:net';
 import type { Knex } from 'knex';
 import { createMysqlConnection, readMysqlConfig } from '../infrastructure/mysql/connection';
-import { createMysqlSessionRepository, createMysqlSecuritySettingsRepository, createMysqlAuthenticationRepository, createMysqlRegistration, createMysqlSecurityTokenRepository } from '../infrastructure/mysql/authenticationRepository';
+import {
+  createMysqlSessionRepository,
+  createMysqlSecuritySettingsRepository,
+  createMysqlAuthenticationRepository,
+  createMysqlRegistration,
+  createMysqlSecurityTokenRepository,
+} from '../infrastructure/mysql/authenticationRepository';
 import { createMysqlUserRepository } from '../infrastructure/mysql/userRepository';
 import { createMysqlAuthorizationPort } from '../infrastructure/mysql/authorizationRepository';
 import { createMysqlMfaRepository } from '../infrastructure/mysql/mfaRepository';
@@ -157,7 +163,11 @@ beforeAll(async () => {
   managerUserId.value = manager.userId;
   plainUserId.value = plain.userId;
   // The manager carries a REAL U3 role (registry-validated permission ids).
-  const role = await authorization.createRole(roleName, [ADMIN_PERMISSION, CATALOG_PUBLISH_PERMISSION, CONTENT_MANAGE_PERMISSION], nowMs);
+  const role = await authorization.createRole(
+    roleName,
+    [ADMIN_PERMISSION, CATALOG_PUBLISH_PERMISSION, CONTENT_MANAGE_PERMISSION],
+    nowMs
+  );
   createdRoleId.value = role.roleId;
   await authorization.grantUserRole(manager.userId, role.roleId, nowMs);
 
@@ -200,7 +210,11 @@ beforeAll(async () => {
   e2eMfa = mfaService;
   e2eResolver = resolver;
 
-  plainToken = (await post('/api/v1/auth/login', { username: plainUsername, password: PASSWORD }).then((r) => r.json() as Promise<{ data: { token: string } }>)).data.token;
+  plainToken = (
+    await post('/api/v1/auth/login', { username: plainUsername, password: PASSWORD }).then(
+      (r) => r.json() as Promise<{ data: { token: string } }>
+    )
+  ).data.token;
   expect(plainToken).not.toBe('');
   // The manager is PRIVILEGED: the first login yields the once-shown enrollment
   // (secret) and the session comes ONLY from the challenge finalization — the SAME
@@ -208,9 +222,19 @@ beforeAll(async () => {
   const first = await post('/api/v1/auth/login', { username: managerUsername, password: PASSWORD });
   const firstBody = (await first.json()) as { data: { purpose: string; secretBase32?: string; challenge: string } };
   expect(firstBody.data.purpose).toBe('enroll');
-  const totp = new TOTP({ issuer: 'Cutover E2E', label: managerEmail, algorithm: 'SHA1', digits: 6, period: 30, secret: Secret.fromBase32(firstBody.data.secretBase32!) });
+  const totp = new TOTP({
+    issuer: 'Cutover E2E',
+    label: managerEmail,
+    algorithm: 'SHA1',
+    digits: 6,
+    period: 30,
+    secret: Secret.fromBase32(firstBody.data.secretBase32!),
+  });
   managerTotp = totp;
-  const confirm = await post('/api/v1/auth/mfa/challenge/enroll', { challenge: firstBody.data.challenge, code: totp.generate() });
+  const confirm = await post('/api/v1/auth/mfa/challenge/enroll', {
+    challenge: firstBody.data.challenge,
+    code: totp.generate(),
+  });
   expect(confirm.status).toBe(200);
   const confirmedBody = (await confirm.json()) as { data: { token: string; recoveryCodes?: string[] } };
   managerToken = confirmedBody.data.token;
@@ -285,7 +309,11 @@ describe('the U2/U3 cutover on the real MySQL', () => {
 
   it('drives the kitchen through the unified U2 bridge on MySQL', async () => {
     if (!configured) return;
-    const push = await put('/api/kitchen', { sections: {} }, { ...auth(managerToken), 'X-Kitchen-Protocol-Version': '1' });
+    const push = await put(
+      '/api/kitchen',
+      { sections: {} },
+      { ...auth(managerToken), 'X-Kitchen-Protocol-Version': '1' }
+    );
     expect(push.status).toBe(200);
     const read = await get('/api/kitchen', { ...auth(managerToken), 'X-Kitchen-Protocol-Version': '1' });
     expect(read.status).toBe(200);
@@ -304,7 +332,11 @@ describe('the U2/U3 cutover on the real MySQL', () => {
     expect(body.data.mfaRequired).toBe(true);
     expect(body.data.token).toBeUndefined(); // the password alone never returns a token
     // The challenge is NOT a session: the privileged DataStore surface stays closed.
-    const push = await put('/api/kitchen', { sections: {} }, { ...auth(body.data.challenge), 'X-Kitchen-Protocol-Version': '1' });
+    const push = await put(
+      '/api/kitchen',
+      { sections: {} },
+      { ...auth(body.data.challenge), 'X-Kitchen-Protocol-Version': '1' }
+    );
     expect(push.status).toBe(401);
     const accounts = await get('/admin/api/accounts', auth(body.data.challenge));
     expect(accounts.status).toBe(403); // the DataStore resolver answers 403 to a visitor
@@ -331,20 +363,27 @@ describe('the U2/U3 cutover on the real MySQL', () => {
 
   it('writes the team ONLY through the U3 mutations (grant then revoke, guarded)', async () => {
     if (!configured) return;
-    const grant = await post(`/admin/api/authorization/users/${plainUserId.value}/roles`, { roleId: createdRoleId.value }, auth(managerToken));
+    const grant = await post(
+      `/admin/api/authorization/users/${plainUserId.value}/roles`,
+      { roleId: createdRoleId.value },
+      auth(managerToken)
+    );
     expect(grant.status).toBe(200);
     const view = await get(`/admin/api/authorization/users/${plainUserId.value}`, auth(managerToken));
     expect(view.status).toBe(200);
     const v = (await view.json()) as { data: { roleIds: string[] } };
     expect(v.data.roleIds).toContain(createdRoleId.value);
-    const revoke = await fetch(`${base}/admin/api/authorization/users/${plainUserId.value}/roles/${createdRoleId.value}`, {
-      method: 'DELETE',
-      headers: auth(managerToken),
-    });
+    const revoke = await fetch(
+      `${base}/admin/api/authorization/users/${plainUserId.value}/roles/${createdRoleId.value}`,
+      {
+        method: 'DELETE',
+        headers: auth(managerToken),
+      }
+    );
     expect(revoke.status).toBe(200);
   });
 
-  it('the GENERIC data endpoints refuse sensitive direct writes without a fresh step-up, accept them with one, refuse an expired one — drafts stay open (audit R-2\')', async () => {
+  it("the GENERIC data endpoints refuse sensitive direct writes without a fresh step-up, accept them with one, refuse an expired one — drafts stay open (audit R-2')", async () => {
     if (!configured) return;
     expect(e2eMfa).not.toBeNull();
     expect(e2eResolver).not.toBeNull();
@@ -354,9 +393,15 @@ describe('the U2/U3 cutover on the real MySQL', () => {
     const proofless = await prooflessLogin!(managerUsername);
     // WITHOUT a proof: every sensitive direct verb is refused (PUT, DELETE, batch, replace).
     expect((await put('/api/data/recipes/r2p-r1', { doc: R2P_RECIPE }, auth(proofless))).status).toBe(403);
-    expect((await fetch(base + '/api/data/recipes/r2p-r1', { method: 'DELETE', headers: auth(proofless) })).status).toBe(403);
-    expect((await post('/api/data/recipes', { docs: [{ ...R2P_RECIPE, id: 'r2p-r2' }] }, auth(proofless))).status).toBe(403);
-    expect((await post('/api/data/recipes/replace', { docs: [{ ...R2P_RECIPE, id: 'r2p-r3' }] }, auth(proofless))).status).toBe(403);
+    expect(
+      (await fetch(base + '/api/data/recipes/r2p-r1', { method: 'DELETE', headers: auth(proofless) })).status
+    ).toBe(403);
+    expect((await post('/api/data/recipes', { docs: [{ ...R2P_RECIPE, id: 'r2p-r2' }] }, auth(proofless))).status).toBe(
+      403
+    );
+    expect(
+      (await post('/api/data/recipes/replace', { docs: [{ ...R2P_RECIPE, id: 'r2p-r3' }] }, auth(proofless))).status
+    ).toBe(403);
     // themes: a direct write is a potential instant publication → sensitive too.
     expect((await put('/api/data/themes/r2p-t1', { doc: { id: 'r2p-t1' } }, auth(proofless))).status).toBe(403);
     // Activity does NOT renew the proof: the authenticated read below touches the
@@ -368,16 +413,25 @@ describe('the U2/U3 cutover on the real MySQL', () => {
     const otherBody = (await otherSession.json()) as { data: { challenge?: string } };
     // A spare RECOVERY code finalizes this second login (one-time, hashed, independent
     // of the ±1 TOTP window the file's earlier verifications already consumed).
-    const otherVerify = await post('/api/v1/auth/mfa/verify', { challenge: otherBody.data.challenge, code: managerRecoveryCodes[0] });
+    const otherVerify = await post('/api/v1/auth/mfa/verify', {
+      challenge: otherBody.data.challenge,
+      code: managerRecoveryCodes[0],
+    });
     expect(otherVerify.status).toBe(200);
     expect((await put('/api/data/recipes/r2p-r1', { doc: R2P_RECIPE }, auth(proofless))).status).toBe(403);
     // The DRAFTS are preserved (U3 gate only, no step-up): the admin-read collection.
-    expect((await put('/api/data/migration_region_ids/r2p-m1', { doc: { id: 'r2p-m1' } }, auth(proofless))).status).toBe(200);
+    expect(
+      (await put('/api/data/migration_region_ids/r2p-m1', { doc: { id: 'r2p-m1' } }, auth(proofless))).status
+    ).toBe(200);
 
     // WITH the fresh proof (the manager's MFA-finalized session): the same verbs open.
     expect((await put('/api/data/recipes/r2p-r1', { doc: R2P_RECIPE }, auth(managerToken))).status).toBe(200);
-    expect((await post('/api/data/recipes', { docs: [{ ...R2P_RECIPE, id: 'r2p-r2' }] }, auth(managerToken))).status).toBe(200);
-    expect((await fetch(base + '/api/data/recipes/r2p-r1', { method: 'DELETE', headers: auth(managerToken) })).status).toBe(200);
+    expect(
+      (await post('/api/data/recipes', { docs: [{ ...R2P_RECIPE, id: 'r2p-r2' }] }, auth(managerToken))).status
+    ).toBe(200);
+    expect(
+      (await fetch(base + '/api/data/recipes/r2p-r1', { method: 'DELETE', headers: auth(managerToken) })).status
+    ).toBe(200);
     // The proof is BOUND to the session: after the logout the session is DEAD — the
     // U3 resolver sees a visitor and the write is refused (fail-closed; the proof row
     // itself is unusable without a live session).
@@ -418,7 +472,10 @@ describe('the U2/U3 cutover on the real MySQL', () => {
     // A REAL MFA login (through the main app): its session carries the fresh proof.
     const realLogin = await post('/api/v1/auth/login', { username: managerUsername, password: PASSWORD });
     const realBody = (await realLogin.json()) as { data: { challenge: string } };
-    const realVerify = await post('/api/v1/auth/mfa/verify', { challenge: realBody.data.challenge, code: managerRecoveryCodes[1] });
+    const realVerify = await post('/api/v1/auth/mfa/verify', {
+      challenge: realBody.data.challenge,
+      code: managerRecoveryCodes[1],
+    });
     expect(realVerify.status).toBe(200);
     const provenToken = ((await realVerify.json()) as { data: { token: string } }).data.token;
     expect((await putC('/api/data/recipes/r2p-r4', { doc: R2P_RECIPE }, auth(provenToken))).status).toBe(200);
@@ -426,6 +483,72 @@ describe('the U2/U3 cutover on the real MySQL', () => {
     expect((await putC('/api/data/recipes/r2p-r5', { doc: R2P_RECIPE }, auth(provenToken))).status).toBe(403);
     guardNow = Date.now(); // the age check is the gate: back within the TTL, valid again
     expect((await putC('/api/data/recipes/r2p-r6', { doc: R2P_RECIPE }, auth(provenToken))).status).toBe(200);
+  });
+
+  it('the BACKOFFICE MFA login flow over real MySQL: a challenge is NEVER a token, the second factor finalizes, the enrollment is refused there (fail-closed by design)', async () => {
+    if (!configured) return;
+    // A plain (non-admin) account authenticates but is NOT an administrator: the backoffice
+    // answers the GENERIC credential failure — it never reveals which accounts exist.
+    const plain = await post('/admin/api/login', { username: plainUsername, password: PASSWORD });
+
+    expect(plain.status).toBe(401);
+    // The enrolled MANAGER: the password match yields a challenge, no token yet.
+    const first = await post('/admin/api/login', { username: managerUsername, password: PASSWORD });
+
+    expect(first.status).toBe(200);
+    const challengeRes = (await first.json()) as {
+      mfaRequired: boolean;
+      challenge: string;
+      purpose: string;
+      token?: string;
+    };
+    expect(challengeRes.mfaRequired).toBe(true);
+    expect(challengeRes.purpose).toBe('verify');
+    expect(challengeRes.token).toBeUndefined(); // a challenge is NOT a session
+    // A wrong code fails INSIDE the budget, the SAME challenge still finalizes after —
+    // (R-3 bounded retry, consumed only by a success).
+    const wrong = await post('/api/v1/auth/mfa/verify', { challenge: challengeRes.challenge, code: '000000' });
+
+    expect(wrong.status).toBe(401);
+    const done = await post('/api/v1/auth/mfa/verify', {
+      challenge: challengeRes.challenge,
+      code: managerRecoveryCodes[2],
+    });
+    expect(done.status).toBe(200);
+    const { token } = ((await done.json()) as { data: { token: string } }).data;
+    expect(token).toBeTruthy();
+    // The challenge is single-use: replaying it (fresh code) is refused.
+    const replay = await post('/api/v1/auth/mfa/verify', {
+      challenge: challengeRes.challenge,
+      code: managerRecoveryCodes[3],
+    });
+
+    expect(replay.status).toBe(401);
+    // The obtained token IS the backoffice session (U2 + U3 admin-gate + MFA obligations).
+    const verified = await fetch(`${base}/admin/api/verify`, { headers: auth(token) });
+    expect(verified.status).toBe(200);
+    expect(((await verified.json()) as { valid?: boolean }).valid).toBe(true);
+  });
+
+  it('a DOUBLE submission of a sensitive write causes NO double effect on real MySQL (idempotence, Lot 3)', async () => {
+    if (!configured) return;
+    // A REAL MFA login: the double submission is tried with a session whose proof is fresh.
+    const dblLogin = await post('/api/v1/auth/login', { username: managerUsername, password: PASSWORD });
+    const dblChallenge = ((await dblLogin.json()) as { data: { challenge: string } }).data.challenge;
+    const dblVerify = await post('/api/v1/auth/mfa/verify', { challenge: dblChallenge, code: managerRecoveryCodes[4] });
+    expect(dblVerify.status).toBe(200);
+    const dblToken = ((await dblVerify.json()) as { data: { token: string } }).data.token;
+    const once = await put('/api/data/recipes/r2p-dbl', { doc: { ...R2P_RECIPE, id: 'r2p-dbl' } }, auth(dblToken));
+    expect(once.status).toBe(200);
+    const again = await put('/api/data/recipes/r2p-dbl', { doc: { ...R2P_RECIPE, id: 'r2p-dbl' } }, auth(dblToken));
+    expect(again.status).toBe(200); // the retry is accepted — and it lands the SAME document (upsert)
+    // Exactly one document behind this id, with the written content (never appended,
+    // never duplicated): the PK and the upsert semantics are the idempotence.
+    const doc = await fetch(`${base}/api/data/recipes/r2p-dbl`, { headers: auth(dblToken) });
+    expect(doc.status).toBe(200);
+    const stored = ((await doc.json()) as { doc?: { name_fr?: string; ingredients?: unknown[] } }).doc;
+    expect(stored?.name_fr).toBe('Ojja');
+    expect(stored?.ingredients).toHaveLength(1); // a double-write would have appended a second row
   });
 
   it('finds the real Super Admin system role untouched (read-only assertion)', async () => {

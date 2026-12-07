@@ -41,22 +41,26 @@ export class AccountProfileStore extends Store<AccountProfileState> {
     if (this.getState().loading) this.setState({ profile: stored, loading: false });
   }
 
-  /** Validates and writes the editable fields; the returned profile is the one now shown. */
+  /** Validates and writes the editable fields, U2-shaped: the identity is edited as the
+   *  first and last names (the display name is derived server-side, never authored),
+   *  plus the phone (empty = cleared), the address (a DEVICE field — the server never
+   *  stores it) and the preferred language. The returned profile is the one now shown. */
   async update(
     uid: string,
-    patch: Partial<Pick<UserProfile, 'displayName' | 'phone' | 'address' | 'preferredLanguage'>>
+    patch: Partial<Pick<UserProfile, 'firstName' | 'lastName' | 'phone' | 'address' | 'preferredLanguage'>>
   ): Promise<AccountProfileUpdateResult> {
     const current = this.getState().profile ?? resolveUserProfile({ uid });
     if (!current) return { ok: false, errors: [] };
     const errors = validateProfileUpdate(patch, this.countries());
     if (errors.length) return { ok: false, errors };
     const clean: UserProfile = { ...current };
-    clean.displayName = (patch.displayName ?? '').trim() || undefined;
+    clean.firstName = patch.firstName?.trim() ? patch.firstName.trim() : current.firstName;
+    clean.lastName = patch.lastName?.trim() ? patch.lastName.trim() : current.lastName;
     clean.phone = patch.phone?.trim() ? patch.phone.trim() : undefined;
     const address = patch.address;
     const hasAddress = address && (address.line.trim() || address.city.trim() || address.postalCode.trim());
     clean.address = hasAddress ? address : undefined;
-    clean.preferredLanguage = patch.preferredLanguage || undefined;
+    clean.preferredLanguage = patch.preferredLanguage || current.preferredLanguage;
     const ok = await this.repo.write(clean);
     if (!ok) return { ok: false, errors: [] };
     this.setState({ profile: clean });

@@ -6,6 +6,7 @@ import { PATHS, BACKOFFICE_PAGES } from '@/shared/paths';
 import { BackofficeLoginModal } from './BackofficeLoginModal';
 import { BackofficeLayout, SubPagesOutlet, useAllowedSections } from './shell/BackofficeLayout';
 import { NotifyProvider } from './shell/NotifyContext';
+import { StepUpGate } from './shell/StepUpGate';
 import { RecipeEditorProvider } from './shell/RecipeEditorContext';
 import { IngredientEditorProvider } from './shell/IngredientEditorContext';
 
@@ -41,6 +42,7 @@ export default function BackofficePage() {
 
   return (
     <NotifyProvider>
+      <StepUpGate />
       <RecipeEditorProvider>
         <IngredientEditorProvider>
           <Routes>

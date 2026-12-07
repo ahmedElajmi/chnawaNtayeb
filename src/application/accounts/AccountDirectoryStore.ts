@@ -1,5 +1,5 @@
 import type { AccountSummary } from '@/core/accounts';
-import type { AccountDirectoryRepository, AccountTypeFilter } from '../ports';
+import type { AccountDirectoryRepository, AccountTypeFilter, WriteResult } from '../ports';
 import { Store } from '../store';
 
 const PAGE_SIZE = 24;
@@ -48,8 +48,9 @@ export class AccountDirectoryStore extends Store<AccountDirectoryState> {
     await this.load({ users: [], total: 0, search: this.getState().search, type, loading: true, hasMore: false }, null);
   }
 
-  /** Clears the lockout of an account (backoffice action). */
-  async unlock(uid: string): Promise<boolean> {
+  /** Clears the lockout of an account (backoffice action) — the result carries the
+   *  "err:*" codes (step-up, rights) instead of a plain boolean. */
+  async unlock(uid: string): Promise<WriteResult> {
     return this.repo.unlock(uid);
   }
 

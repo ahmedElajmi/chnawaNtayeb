@@ -3,7 +3,7 @@ import { Loader2, Mail, Search, Unlock } from 'lucide-react';
 import { useAccountDirectory, useContainer } from '@/app/ContainerContext';
 import { useLanguage } from '@/app/providers/LanguageContext';
 import { useBackofficeText } from '../i18n/useBackofficeText';
-import { useNotify } from '../shell/NotifyContext';
+import { translateMessage, useNotify } from '../shell/NotifyContext';
 
 const INPUT =
   'px-3 py-2 text-xs rounded-xl bg-surface border border-slate-200 dark:border-slate-700 focus:outline-none focus:ring-2 focus:ring-brand';
@@ -117,8 +117,13 @@ export function ClientsPage() {
                 <button
                   type="button"
                   onClick={async () => {
-                    const ok = await directory.unlock(user.uid);
-                    notify(ok ? b.clientsUnlocked : b.securitySaveFailed, !ok);
+                    // Sensitive write (R-2): the step-up modal handles `err:step-up-required`,
+                    // the other refusals surface their translated code directly.
+                    const result = await directory.unlock(user.uid);
+                    notify(
+                      result.ok ? b.clientsUnlocked : translateMessage(b, result.error ?? b.securitySaveFailed),
+                      !result.ok
+                    );
                   }}
                   className="text-[11px] font-bold text-accent-text inline-flex items-center gap-1 hover:underline"
                 >

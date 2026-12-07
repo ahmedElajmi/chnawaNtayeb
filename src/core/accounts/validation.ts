@@ -1,5 +1,6 @@
 import { parsePhoneNumberFromString } from 'libphonenumber-js';
 import { isLanguage } from '../shared';
+import { isValidUsername } from '../user/username';
 import type { Address, CountryRecord, FieldError, RegistrationInput, UserProfile } from './types';
 import { countryById } from './countries';
 
@@ -88,26 +89,31 @@ export function validateAddress(address: Address | null, countries: readonly Cou
   return errors;
 }
 
-/** Full registration check: every error names its field so the form can mark the input. */
+/** Full registration check, U2-shaped: the username IS the login id (arbitrage A-2),
+ *  the first and last names are stored (the display name is derived server-side), the
+ *  preferred language is obligatory. Every error names its field so the form marks it. */
 export function validateRegistration(
   input: RegistrationInput,
-  countries: readonly CountryRecord[],
+  _countries: readonly CountryRecord[],
   minPasswordLength: number
 ): FieldError[] {
   const errors: FieldError[] = [];
+  if (!isValidUsername(input.username)) errors.push({ field: 'username', message: 'username' });
   if (!isValidEmail(input.email)) errors.push({ field: 'email', message: 'email' });
   if (typeof input.password !== 'string' || input.password.length < minPasswordLength) {
     errors.push({ field: 'password', message: 'password-length' });
   }
-  if (input.displayName !== undefined) {
-    const name = cleanText(input.displayName);
-    if (!name || name.length > MAX_NAME) errors.push({ field: 'displayName', message: 'name-length' });
+  for (const field of ['firstName', 'lastName'] as const) {
+    const value = input[field];
+    if (typeof value !== 'string' || !value.trim()) {
+      errors.push({ field, message: 'required' });
+    } else if (value.trim().length > MAX_NAME) {
+      errors.push({ field, message: 'name-length' });
+    }
   }
   if (input.phone !== undefined && input.phone.trim() && !normalizePhone(input.phone)) {
     errors.push({ field: 'phone', message: 'phone' });
   }
-  const address = readAddress(input.address);
-  if (address) errors.push(...validateAddress(address, countries));
   if (input.preferredLanguage !== undefined && !isLanguage(input.preferredLanguage)) {
     errors.push({ field: 'preferredLanguage', message: 'language' });
   }
@@ -141,15 +147,23 @@ export function resolveUserProfile(raw: unknown): UserProfile | null {
   return profile;
 }
 
-/** Profile update from the client: only the fields a user may edit, revalidated. */
+/** Profile update from the client, U2-shaped: the identity fields the user may edit
+ *  (the display name is derived from them server-side) plus the phone, the address
+ *  (kept on the DEVICE — never an account field) and the preferred language. */
 export function validateProfileUpdate(
-  patch: Pick<RegistrationInput, 'displayName' | 'phone' | 'address' | 'preferredLanguage'>,
+  patch: Pick<RegistrationInput, 'phone' | 'preferredLanguage'> & {
+    firstName?: string;
+    lastName?: string;
+    address?: Address;
+  },
   countries: readonly CountryRecord[]
 ): FieldError[] {
   const errors: FieldError[] = [];
-  if (patch.displayName !== undefined) {
-    const name = cleanText(patch.displayName);
-    if (!name || name.length > MAX_NAME) errors.push({ field: 'displayName', message: 'name-length' });
+  for (const field of ['firstName', 'lastName'] as const) {
+    const name = patch[field];
+    if (name !== undefined && (!name.trim() || name.trim().length > MAX_NAME)) {
+      errors.push({ field, message: 'name-length' });
+    }
   }
   if (patch.phone !== undefined && patch.phone.trim() && !normalizePhone(patch.phone)) {
     errors.push({ field: 'phone', message: 'phone' });

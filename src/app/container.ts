@@ -72,6 +72,7 @@ import { passwordPolicyGateway } from '@/infrastructure/http/passwordPolicyGatew
 import { userAuthHttpGateway } from '@/infrastructure/http/userAuthHttpGateway';
 import { visionHttpGateway } from '@/infrastructure/http/visionHttpGateway';
 import { createMiniSearchEngine } from '@/infrastructure/minisearch/miniSearchEngine';
+import { stepUpHttp } from '@/infrastructure/http/stepUpHttp';
 
 /** Rights of an account that is neither the super-admin nor a member of the team. */
 const NO_RIGHTS: RoleDefinition = { id: 'none', label: {}, permissions: [] };
@@ -382,6 +383,7 @@ export function createContainer() {
     // Services (ports used directly by a screen)
     preferences,
     themes: themesHttp,
+    stepUpProver: stepUpHttp,
     userAuth: userAuthHttpGateway,
     accountCreation: accountHttpGateway,
     backofficePolicy: passwordPolicyGateway,

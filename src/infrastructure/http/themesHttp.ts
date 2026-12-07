@@ -1,5 +1,6 @@
 import { isValidTheme, pickThemeFields, validateTheme, type AppTheme } from '@/core/theme';
 import type { ThemeRepository, WriteResult } from '@/application';
+import { runSensitive } from '@/application/backoffice/stepUpRun';
 import { storage } from '@/infrastructure/local/storage';
 import { dataHeaders, deleteDoc, putDoc } from './dataApi';
 
@@ -46,20 +47,26 @@ export const themesHttp: ThemeRepository = {
     if (theme.is_builtin) return { ok: false, error: 'Les thèmes intégrés ne peuvent pas être modifiés.' };
     const clean = { ...pickThemeFields(theme), updated_at: new Date().toISOString() };
     const { id, revision: _r, ...doc } = clean as AppTheme & { revision?: number };
-    const result = await putDoc('themes', id, doc as Record<string, unknown>);
+    // `themes` publishes instantly (no separate publish step): the R-2' policy demands
+    // a step-up proof — the assisted continuation applies like for the catalog.
+    const result = await runSensitive(() => putDoc('themes', id, doc as Record<string, unknown>));
     return result.ok ? { ok: true } : { ok: false, error: friendlyWrite(result.error) };
   },
   remove: async (themeId): Promise<WriteResult> => {
-    const result = await deleteDoc('themes', themeId);
+    const result = await runSensitive(() => deleteDoc('themes', themeId));
     return result.ok ? { ok: true } : { ok: false, error: friendlyWrite(result.error) };
   },
   saveActiveSnapshot: (snapshot) => storage.saveActiveThemeSnapshot(snapshot),
 };
 
-function friendlyWrite(error: string): string {
+function friendlyWrite(error: string | undefined): string {
+  // The code-keyed refusals (the notify translates `err:*` anywhere) stay CODES so the
+  // message follows the current language; only the local theme validation keeps French.
   return error === 'err:write-refused'
     ? 'le serveur a refusé l’écriture (session sans droits suffisants).'
     : error === 'err:step-up-required'
-      ? 'modification sensible : une re-authentification récente est exigée, reconnectez-vous.'
-      : 'le serveur est injoignable, réessaie plus tard.';
+      ? 'err:step-up-required'
+      : error === 'err:unreachable'
+        ? 'err:unreachable'
+        : 'le serveur est injoignable, réessaie plus tard.';
 }

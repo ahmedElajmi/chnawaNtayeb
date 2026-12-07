@@ -1,5 +1,6 @@
 import type { BackofficeSessionGateway } from '@/application';
 import {
+  finalizeMfaLoginBackoffice,
   getBackofficeToken,
   loginBackoffice,
   logoutBackoffice,
@@ -9,6 +10,7 @@ import {
 /** Admin session checked by our server: every data write carries this session. */
 export const backofficeSessionHttpGateway: BackofficeSessionGateway = {
   login: loginBackoffice,
+  finalizeMfaLogin: finalizeMfaLoginBackoffice,
   hasStoredSession: () => Boolean(getBackofficeToken()),
   verifySession: () => verifyBackofficeSession(),
   connectCloud: async () => ((await verifyBackofficeSession()) ? 'connected' : 'local-only'),

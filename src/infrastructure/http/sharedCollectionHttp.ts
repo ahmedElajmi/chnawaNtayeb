@@ -1,6 +1,7 @@
 import { withoutUndefined } from '@/core/shared';
 import type { Versioned } from '@/core/sync';
 import type { RemoteChanges, SharedCollectionSource, SharedCollectionWriter, WriteResult } from '@/application';
+import { runSensitive } from '@/application/backoffice/stepUpRun';
 import { dataPoller } from './dataPoller';
 import { deleteDoc, isEmptyCollection, putDoc, putDocs, replaceDocs, storedDoc, type HttpWriteResult } from './dataApi';
 
@@ -33,29 +34,34 @@ export function createHttpSharedCollection<T extends Versioned>(name: string) {
     },
   };
 
+  // Every write of a public-catalog collection can be refused by the R-2' step-up
+  // policy: it is offered to the assisted continuation (the modal proves the identity,
+  // the USER relaunches — these writes are idempotent, so one retry is safe).
   const writer: SharedCollectionWriter<T> = {
     async put(item) {
-      const result = await putDoc(name, item.id, storedDoc(item));
+      const result = await runSensitive(() => putDoc(name, item.id, storedDoc(item)));
       if (result.ok) dataPoller.refresh();
       return writeResult(result, name);
     },
 
     async remove(id) {
-      const result = await deleteDoc(name, id);
+      const result = await runSensitive(() => deleteDoc(name, id));
       if (result.ok) dataPoller.refresh();
       return writeResult(result, name);
     },
 
     async putAll(items) {
-      const result = await putDocs(name, items.map(storedDoc));
+      const result = await runSensitive(() => putDocs(name, items.map(storedDoc)));
       if (result.ok) dataPoller.refresh();
       return writeResult(result, name);
     },
 
     async replaceAll(items) {
-      const result = await replaceDocs(
-        name,
-        items.map((i) => withoutUndefined(storedDoc(i)))
+      const result = await runSensitive(() =>
+        replaceDocs(
+          name,
+          items.map((i) => withoutUndefined(storedDoc(i)))
+        )
       );
       if (result.ok) dataPoller.refresh();
       return writeResult(result, name);

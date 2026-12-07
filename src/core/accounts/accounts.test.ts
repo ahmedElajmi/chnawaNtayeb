@@ -106,9 +106,11 @@ describe('validateAddress', () => {
 
 describe('validateRegistration', () => {
   const input = {
+    username: 'amine',
     email: 'amine@example.com',
     password: 'long-enough-1',
-    displayName: 'Amine',
+    firstName: 'Amine',
+    lastName: 'Ben Salah',
     phone: '+21620123456',
     preferredLanguage: 'derja',
   };
@@ -127,28 +129,30 @@ describe('validateRegistration', () => {
 
   it('names the field of every problem', () => {
     const errors = validateRegistration(
-      { email: 'not-an-email', password: 'short', displayName: '', phone: '20123456', preferredLanguage: 'de' },
+      {
+        ...input,
+        username: 'Am!',
+        email: 'not-an-email',
+        password: 'short',
+        firstName: '',
+        phone: '20123456',
+        preferredLanguage: 'de',
+      },
       initialCountries,
       8
     );
-    expect(errors.map((e) => e.field)).toEqual(['email', 'password', 'displayName', 'phone', 'preferredLanguage']);
+    expect(errors.map((e) => e.field)).toEqual([
+      'username',
+      'email',
+      'password',
+      'firstName',
+      'phone',
+      'preferredLanguage',
+    ]);
   });
 
-  it('accepts an optional empty address block and a full one', () => {
-    expect(
-      validateRegistration(
-        { ...input, address: { line: '', region: '', city: '', postalCode: '', country: '' } },
-        initialCountries,
-        8
-      )
-    ).toEqual([]);
-    expect(
-      validateRegistration(
-        { ...input, address: { line: 'Rue', region: 'tunis', city: 'Tunis', postalCode: '1000', country: 'TN' } },
-        initialCountries,
-        8
-      )
-    ).toEqual([]);
+  it('accepts an optional phone and normalizes nothing itself (the server normalizes)', () => {
+    expect(validateRegistration({ ...input, phone: undefined }, initialCountries, 8)).toEqual([]);
   });
 });
 
@@ -178,7 +182,10 @@ describe('resolveUserProfile', () => {
 
 describe('validateProfileUpdate', () => {
   it('checks only the editable fields', () => {
-    expect(validateProfileUpdate({ displayName: 'Amine' }, initialCountries)).toEqual([]);
+    expect(validateProfileUpdate({ firstName: 'Amine', lastName: 'Ben Salah' }, initialCountries)).toEqual([]);
+    expect(validateProfileUpdate({ firstName: '' }, initialCountries)).toEqual([
+      { field: 'firstName', message: 'name-length' },
+    ]);
     expect(validateProfileUpdate({ phone: 'bad' }, initialCountries)).toEqual([{ field: 'phone', message: 'phone' }]);
     expect(validateProfileUpdate({ preferredLanguage: 'de' }, initialCountries)).toEqual([
       { field: 'preferredLanguage', message: 'language' },

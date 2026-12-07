@@ -1,4 +1,4 @@
-import type { MfaServiceDeps } from './ports';
+import { DEFAULT_MFA_POLICY, type MfaPolicy, type MfaServiceDeps } from './ports';
 
 /** The ONE production/test wiring of the U2 MFA runtime into an `AuthHttpDeps` world.
  *
@@ -23,7 +23,14 @@ export function bindMfaRuntime(
     mfaRepository?: import('./ports').MfaRepository;
     privilegedOf?: (userId: string) => Promise<boolean>;
   },
-  options: { key?: Buffer | null; privilegedOf?: (userId: string) => Promise<boolean>; issuer?: string }
+  options: {
+    key?: Buffer | null;
+    privilegedOf?: (userId: string) => Promise<boolean>;
+    issuer?: string;
+    /** Deployment-window policy overrides (Lot 3): ONLY the deployment composes them
+     *  (validated at startup), never a client decision. Defaults stay fail-safe. */
+    policy?: Partial<MfaPolicy>;
+  }
 ): MfaServiceDeps | null {
   if (deps.mfa) return deps.mfa; // already bound (injected world) — never a second runtime
   // The privilege oracle rides the world EVEN WITHOUT a runtime: the no-runtime login
@@ -36,6 +43,7 @@ export function bindMfaRuntime(
     key: options.key ?? null, // absent key = fail-closed on every secret operation
     privilegedOf: options.privilegedOf ?? (async () => true),
     issuer: options.issuer ?? 'Chnawa Ntayeb',
+    policy: { ...DEFAULT_MFA_POLICY, ...options.policy },
   };
   deps.mfa = mfa;
   return mfa;

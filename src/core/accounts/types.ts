@@ -56,6 +56,8 @@ export interface UserProfile {
   uid: string;
   type: AccountType;
   email?: string;
+  firstName?: string;
+  lastName?: string;
   displayName?: string;
   /** E.164 number (+21620123456); the dial code is part of the value, never a separate field */
   phone?: string;
@@ -68,20 +70,25 @@ export interface UserProfile {
   lastLogin?: string;
 }
 
-/** Input of the registration form (optional fields validated, not stored when empty). */
+/** Input of the registration form, shaped by the U2 contract: the username IS the login
+ *  identifier (arbitrage A-2 — the e-mail is verified but never a login id), the first
+ *  and last names are stored (the display name is DERIVED from them server-side), and
+ *  the preferred language is obligatory. The address is NOT an account field — it stays
+ *  on the device (profile, local). Optional fields are validated, not stored when empty. */
 export interface RegistrationInput {
+  username: string;
   email: string;
   password: string;
-  displayName?: string;
+  firstName: string;
+  lastName: string;
   phone?: string;
-  address?: Address;
   preferredLanguage?: string;
 }
 
 /** A field-level validation error, displayed on the input it belongs to. */
 export interface FieldError {
   field: string;
-  message: 'required' | 'email' | 'password-length' | 'phone' | 'address' | 'language' | 'name-length';
+  message: 'required' | 'email' | 'password-length' | 'phone' | 'address' | 'language' | 'name-length' | 'username';
 }
 
 /** Lightweight view of an account for the backoffice directory (never the favorites or the fridge). */

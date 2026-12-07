@@ -324,6 +324,27 @@ export interface TranslationDictionary {
   authErrorDisabled: string;
   authErrorLocked: string;
   authErrorUnknown: string;
+  // Site account modal (U2 rebranded: username login, MFA second factor, e-mail verification)
+  accountUsername: string;
+  accountUsernameHint: string;
+  accountFirstName: string;
+  accountLastName: string;
+  authErrorUsernameTaken: string;
+  mfaCodeLabel: string;
+  mfaCodeHint: string;
+  mfaCodeSubmit: string;
+  mfaEnrollTitle: string;
+  mfaEnrollHint: string;
+  mfaRecoveryShownTitle: string;
+  mfaRecoveryShownHint: string;
+  mfaErrorInvalidCode: string;
+  accountVerifyBanner: string;
+  accountVerifyTokenPlaceholder: string;
+  accountVerifySubmit: string;
+  accountVerifyResend: string;
+  accountReauthTitle: string;
+  accountReauthHint: string;
+  accountReauthSubmit: string;
   errorNetwork: string;
   errorTooManyAttempts: string;
   backofficeLoginTitle: string;
@@ -765,6 +786,26 @@ export const translations = {
     authErrorDisabled: 'El tari9a hedhi mta3 el dokhoul msakra tawa.',
     authErrorLocked: 'El compte tesakkar ba3d barcha mo7awlet. 3awed ba3d chwaya wala ithilna.',
     authErrorUnknown: 'Famma ghalta. 3awed.',
+    accountUsername: 'Esmit el compte',
+    accountUsernameHint: '3-32 7ourouf, lettres minuscules w chiffres',
+    accountFirstName: 'Esma',
+    accountLastName: 'La9ab',
+    authErrorUsernameTaken: 'Esmit el compte me3roukh. A5tar 7ed a5her.',
+    mfaCodeLabel: 'Code 6 chiffres (wala code de secours)',
+    mfaCodeHint: 'Code mta3 l application mte3ek, wala code de secours.',
+    mfaCodeSubmit: 'A9bel wala od5ol',
+    mfaEnrollTitle: 'Activez la double authentification',
+    mfaEnrollHint: 'Scanni l URL hedhi (wala la cle) fel application mte3ek. Hedhi tetchar marrar wa7da.',
+    mfaRecoveryShownTitle: 'Codes de secours',
+    mfaRecoveryShownHint: 'Sajelhom me3ak bel a7sen - homa ma yet3awdouch yetcharlou.',
+    mfaErrorInvalidCode: 'Code ghalet wala el défi tefa. 3awed.',
+    accountVerifyBanner: 'Chouf el email mte3ek: fama code de vérification taqdestou bech tactive el compte.',
+    accountVerifyTokenPlaceholder: 'Code de vérification',
+    accountVerifySubmit: 'Activer el compte',
+    accountVerifyResend: 'Sift el email marra okhra',
+    accountReauthTitle: 'Confirme el mot de passe mte3ek',
+    accountReauthHint: 'Réauthentification te7taj. Confirme el mot de passe (w el code ken la 2FA ma3loula).',
+    accountReauthSubmit: 'Confirme w kemmel',
     errorNetwork: 'Ma famech connexion internet.',
     errorTooManyAttempts: 'Barcha mo7awlet. 3awed ba3d chwaya d9aye9.',
     backofficeLoginTitle: 'Dokhoul el super admin',
@@ -1190,6 +1231,28 @@ export const translations = {
     authErrorDisabled: 'Ce mode de connexion est désactivé pour le moment.',
     authErrorLocked: 'Compte bloqué après trop d’essais. Réessaie plus tard ou contacte-nous.',
     authErrorUnknown: 'Une erreur est survenue. Réessaie.',
+    accountUsername: "Nom d'utilisateur",
+    accountUsernameHint: '3–32 caractères : lettres, chiffres, _ . -',
+    accountFirstName: 'Prénom',
+    accountLastName: 'Nom',
+    authErrorUsernameTaken: "Ce nom d'utilisateur existe déjà. Choisis-en un autre.",
+    mfaCodeLabel: 'Code à 6 chiffres (ou code de secours)',
+    mfaCodeHint: "Tape le code de ton application d'authentification, ou un code de secours.",
+    mfaCodeSubmit: 'Vérifier et se connecter',
+    mfaEnrollTitle: 'Active la double authentification',
+    mfaEnrollHint:
+      "Scanne le lien ci-dessus (ou la clé) avec ton application d'authentification. Cette clé ne se montre qu'une seule fois.",
+    mfaRecoveryShownTitle: 'Codes de secours',
+    mfaRecoveryShownHint: 'À conserver précieusement : ils ne seront plus jamais affichés.',
+    mfaErrorInvalidCode: 'Code invalide ou défi expiré. Réessaie.',
+    accountVerifyBanner: 'Vérifie ta boîte mail : un code de vérification t’attend pour activer le compte.',
+    accountVerifyTokenPlaceholder: 'Code de vérification',
+    accountVerifySubmit: 'Activer le compte',
+    accountVerifyResend: "Renvoyer l'e-mail",
+    accountReauthTitle: 'Confirme ton mot de passe',
+    accountReauthHint:
+      'Réauthentification demandée. Confirme ton mot de passe (et ton code si la double authentification est activée).',
+    accountReauthSubmit: 'Confirmer et continuer',
     errorNetwork: 'Connexion internet indisponible.',
     errorTooManyAttempts: 'Trop de tentatives. Réessaie dans quelques minutes.',
     backofficeLoginTitle: 'Accès super admin',
@@ -1607,6 +1670,26 @@ export const translations = {
     authErrorDisabled: 'طريقة تسجيل الدخول هذه معطّلة حاليًا.',
     authErrorLocked: 'تم قفل الحساب بعد محاولات كثيرة. أعد المحاولة لاحقًا أو تواصل معنا.',
     authErrorUnknown: 'حدث خطأ. أعد المحاولة.',
+    accountUsername: 'اسم الحساب',
+    accountUsernameHint: '3–32 حرفًا: أحرف وأرقام و _ . -',
+    accountFirstName: 'الاسم الشخصي',
+    accountLastName: 'اسم العائلة',
+    authErrorUsernameTaken: 'اسم الحساب مستعمل بالفعل. اختر اسمًا آخر.',
+    mfaCodeLabel: 'رمز من 6 أرقام (أو رمز احتياطي)',
+    mfaCodeHint: 'أدخل الرمز من تطبيق المصادقة، أو رمزًا احتياطيًا.',
+    mfaCodeSubmit: 'تحقّق وادخل',
+    mfaEnrollTitle: 'فعّل المصادقة الثنائية',
+    mfaEnrollHint: 'امسح الرابط أعلاه (أو المفتاح) بتطبيق المصادقة. هذا المفتاح يظهر مرة واحدة فقط.',
+    mfaRecoveryShownTitle: 'الرموز الاحتياطية',
+    mfaRecoveryShownHint: 'احتفظ بها بعناية: لن تُعرض أبدًا مرة أخرى.',
+    mfaErrorInvalidCode: 'رمز غير صالح أو انتهت صلاحية التحدي. أعد المحاولة.',
+    accountVerifyBanner: 'افحص بريدك: رمز تفعيل الحساب بانتظارك.',
+    accountVerifyTokenPlaceholder: 'رمز التفعيل',
+    accountVerifySubmit: 'تفعيل الحساب',
+    accountVerifyResend: 'أعد إرسال البريد',
+    accountReauthTitle: 'أكّد كلمة المرور',
+    accountReauthHint: 'مطلوب إعادة المصادقة. أكّد كلمة المرور (ورمزك إن كانت المصادقة الثنائية مفعّلة).',
+    accountReauthSubmit: 'تأكيد ومتابعة',
     errorNetwork: 'الاتصال بالإنترنت غير متوفر.',
     errorTooManyAttempts: 'محاولات كثيرة جدًا. أعد المحاولة بعد بضع دقائق.',
     backofficeLoginTitle: 'دخول المدير',

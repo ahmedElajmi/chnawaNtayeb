@@ -1,4 +1,4 @@
-import type { CloudStatus, BackofficeSessionGateway, BackofficeLoginResult } from '../ports';
+import type { CloudStatus, BackofficeSessionGateway, BackofficeLoginResult, FinalizedBackofficeLogin } from '../ports';
 import { Store } from '../store';
 
 export interface BackofficeSessionState {
@@ -28,9 +28,20 @@ export class BackofficeSessionStore extends Store<BackofficeSessionState> {
     if (valid) this.signedIn(await this.gateway.connectCloud());
   }
 
-  /** Checks the credentials with the server; signs in on success. */
+  /** Checks the credentials with the server. A PRIVILEGED enrolled account gets an
+   *  MFA challenge instead of a token (Lot 3): that result is handed back untouched
+   *  and the login completes through `finalizeMfaLogin` (no session exists before
+   *  the second factor). A plain account signs in right away. */
   async login(username: string, password: string): Promise<BackofficeLoginResult> {
     const result = await this.gateway.login(username, password);
+    if (result.ok === true) this.signedIn(result.cloud);
+    return result;
+  }
+
+  /** Completes the login of a privileged account: the second factor is verified
+   *  by the SERVER against the single-use challenge — nothing is decided here. */
+  async finalizeMfaLogin(challenge: string, code: string): Promise<FinalizedBackofficeLogin> {
+    const result = await this.gateway.finalizeMfaLogin(challenge, code);
     if (result.ok) this.signedIn(result.cloud);
     return result;
   }

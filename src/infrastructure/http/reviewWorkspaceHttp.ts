@@ -1,5 +1,6 @@
 import type { ReviewKind, WorkCopy } from '@/core/review';
 import type { ReviewWorkspaceWriter, WorkspaceWriteResult, WriteResult } from '@/application';
+import { runSensitive } from '@/application/backoffice/stepUpRun';
 import { dataHeaders, deleteDoc } from './dataApi';
 import { createHttpSharedCollection } from './sharedCollectionHttp';
 
@@ -26,7 +27,7 @@ function failure(status: number, conflict: boolean): WorkspaceWriteResult {
   };
 }
 
-async function commit(
+async function commitOnce(
   path: 'save' | 'publish' | 'unpublish' | 'import',
   body: Record<string, unknown>
 ): Promise<WorkspaceWriteResult> {
@@ -36,12 +37,32 @@ async function commit(
       headers: { 'Content-Type': 'application/json', ...dataHeaders() },
       body: JSON.stringify(body),
     });
-    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; conflict?: boolean };
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      conflict?: boolean;
+      error?: { code?: string };
+    };
     if (res.ok && data.ok) return { ok: true };
+    // The R-2 policy (publish/unpublish/import) refuses WITHOUT any business effect when
+    // this session lacks a recent re-authentication: surface it as an actionable code.
+    if (res.status === 403 && data.error?.code === 'STEP_UP_REQUIRED') {
+      return { ok: false, error: 'err:step-up-required' };
+    }
     return failure(res.status, data.conflict === true);
   } catch {
     return failure(0, false);
   }
+}
+
+/** `publish`/`unpublish`/`import` are R-2 sensitive: the assisted continuation applies
+ *  (the commit is conflict-guarded on `expected` — an accidental double execution lands
+ *  as a REFUSAL, never as a second write). `save` is a plain draft write. */
+function commit(
+  path: 'save' | 'publish' | 'unpublish' | 'import',
+  body: Record<string, unknown>
+): Promise<WorkspaceWriteResult> {
+  if (path === 'save') return commitOnce(path, body);
+  return runSensitive(() => commitOnce(path, body));
 }
 
 export function createHttpReviewWorkspace<K extends ReviewKind>(
