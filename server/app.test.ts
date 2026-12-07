@@ -523,8 +523,10 @@ describe('the dedicated /api/kitchen transport limit (lot F1 A1)', () => {
 
   it('test 8 — the other endpoints keep their limits unchanged', async () => {
     const { base, close } = await a1Boot();
-    // a small-JSON endpoint: over 100 KiB is still a 413 (unchanged)
-    const register413 = await fetch(base + '/api/auth/register', {
+    // a small-JSON endpoint: over 100 KiB is still a 413 (unchanged). The path CANONIC
+    // is /api/v1/auth/* — an unknown /api/* path answers 404 JSON (this one is only cut
+    // by the body limit BEFORE the router, which is the point of the assertion here).
+    const register413 = await fetch(base + '/api/v1/auth/register', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -535,6 +537,18 @@ describe('the dedicated /api/kitchen transport limit (lot F1 A1)', () => {
       }),
     });
     expect(register413.status).toBe(413);
+    // An UNROUTED API path answers a machine-readable 404, never the SPA page
+    // (the SPA fallback used to serve an HTML 200 on GET — it masked dead routes).
+    const missingGet = await fetch(base + '/api/auth/me', { headers: { Authorization: 'Bearer stale' } });
+    expect(missingGet.status).toBe(404);
+    expect(String(missingGet.headers.get('content-type'))).toContain('application/json');
+    const missingPost = await fetch(base + '/api/auth/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{}',
+    });
+    expect(missingPost.status).toBe(404);
+    expect(((await missingPost.json()) as { error?: { code?: string } }).error?.code).toBe('NOT_FOUND');
     // the data batches: the 5 MiB limit is unchanged (a >100 KiB body is NOT a 413)
     const changes = await fetch(base + '/api/data/changes', {
       method: 'POST',

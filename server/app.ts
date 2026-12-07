@@ -12,7 +12,7 @@ import { createSensitiveStepUpGuard } from './authorization/stepUpPolicy';
 import { backofficeHttpRoutes } from './authorization/backofficeHttpRoutes';
 import { createMysqlAuthorizationPort } from './infrastructure/mysql/authorizationRepository';
 import { createMysqlMfaRepository } from './infrastructure/mysql/mfaRepository';
-import { readMfaEncryptionKey } from './authentication/mfa/config';
+import { readMfaEncryptionKey, readStepUpTtlSeconds } from './authentication/mfa/config';
 import { bindMfaRuntime } from './authentication/mfa/runtime';
 import { mfaHttpRoutes } from './authentication/mfa/httpRoutes';
 import { ADMIN_PERMISSION } from '@/core/authorization';
@@ -25,7 +25,13 @@ import { kitchenRoutes } from './routes/kitchenRoutes';
 import { stockRoutes } from './routes/stockRoutes';
 import { createStockRepositoryFromEnv } from './infrastructure/mysql/stockRepository';
 import { createMysqlConnection, readMysqlConfig } from './infrastructure/mysql/connection';
-import { createMysqlSessionRepository, createMysqlSecuritySettingsRepository, createMysqlAuthenticationRepository, createMysqlSecurityTokenRepository, createMysqlRegistration } from './infrastructure/mysql/authenticationRepository';
+import {
+  createMysqlSessionRepository,
+  createMysqlSecuritySettingsRepository,
+  createMysqlAuthenticationRepository,
+  createMysqlSecurityTokenRepository,
+  createMysqlRegistration,
+} from './infrastructure/mysql/authenticationRepository';
 import { createMysqlUserRepository } from './infrastructure/mysql/userRepository';
 import { createUserSessionHttpBridge } from './authentication/sessionHttp';
 import { authHttpRoutes } from './authentication/httpRoutes';
@@ -146,27 +152,29 @@ export async function createApiApp({ u2, u3, mfaKey, vision }: AppDependencies):
     u2 ??
     (createStockRepositoryFromEnv()
       ? (() => {
-        const authDb = createMysqlConnection(readMysqlConfig());
-        return {
-          users: createMysqlUserRepository(authDb),
-          authentication: createMysqlAuthenticationRepository(authDb),
-          sessions: createMysqlSessionRepository(authDb),
-          tokens: createMysqlSecurityTokenRepository(authDb),
-          settings: createMysqlSecuritySettingsRepository(authDb),
-          registration: createMysqlRegistration(authDb),
-          // Fake sender in development (no real e-mail ever sent; tokens are never
-          // logged). The SMTP adapter is a deployment-time concern (validated decision).
-          mail: new FakeMailSender(true),
-          mfaRepository: createMysqlMfaRepository(authDb),
-        };
-      })()
-    : null);
+          const authDb = createMysqlConnection(readMysqlConfig());
+          return {
+            users: createMysqlUserRepository(authDb),
+            authentication: createMysqlAuthenticationRepository(authDb),
+            sessions: createMysqlSessionRepository(authDb),
+            tokens: createMysqlSecurityTokenRepository(authDb),
+            settings: createMysqlSecuritySettingsRepository(authDb),
+            registration: createMysqlRegistration(authDb),
+            // Fake sender in development (no real e-mail ever sent; tokens are never
+            // logged). The SMTP adapter is a deployment-time concern (validated decision).
+            mail: new FakeMailSender(true),
+            mfaRepository: createMysqlMfaRepository(authDb),
+          };
+        })()
+      : null);
   // The U3 authorization port (the single permission authority) is needed BEFORE the
   // login routes mount: the MFA binding derives the privilege oracle from it.
   const u2Bridge = u2Deps
-    ? createUserSessionHttpBridge({ users: u2Deps.users, sessions: u2Deps.sessions, settings: u2Deps.settings }).verifyBearerToken
+    ? createUserSessionHttpBridge({ users: u2Deps.users, sessions: u2Deps.sessions, settings: u2Deps.settings })
+        .verifyBearerToken
     : null;
-  const authorizationPort = u3 ?? (u2Deps ? createMysqlAuthorizationPort(createMysqlConnection(readMysqlConfig())) : null);
+  const authorizationPort =
+    u3 ?? (u2Deps ? createMysqlAuthorizationPort(createMysqlConnection(readMysqlConfig())) : null);
   // The U2 MFA runtime (Lot MFA) — bound through the ONE shared helper (audit D-1/D-2:
   // production and the E2E harness share the exact same binding; a world built here
   // without the runtime can NEVER let a privileged account through the login).
@@ -174,6 +182,9 @@ export async function createApiApp({ u2, u3, mfaKey, vision }: AppDependencies):
     ? bindMfaRuntime(u2Deps, {
         key: mfaKey ?? readMfaEncryptionKey(),
         privilegedOf: authorizationPort ? (userId) => authorizationPort.can(userId, ADMIN_PERMISSION) : undefined,
+        // The step-up window is a deployment setting, read ONCE at startup and refused
+        // if invalid (Lot 3): 3600 s by default, never a silent fallback.
+        policy: { stepUpTtlMs: readStepUpTtlSeconds() * 1000 },
       })
     : null;
   app.use(authHttpRoutes(u2Deps));
@@ -197,8 +208,7 @@ export async function createApiApp({ u2, u3, mfaKey, vision }: AppDependencies):
             sessions: u2Deps.sessions,
             settings: u2Deps.settings,
           }).verifyBearerSession,
-          fail: (res, status, code, message) =>
-            res.status(status).json({ error: { code, message, details: null } }),
+          fail: (res, status, code, message) => res.status(status).json({ error: { code, message, details: null } }),
         })
       : undefined;
   // The backoffice over U2/U3: the legacy env-password HMAC login is GONE.
@@ -213,7 +223,11 @@ export async function createApiApp({ u2, u3, mfaKey, vision }: AppDependencies):
               settings: u2Deps.settings,
             },
             authorization: authorizationPort,
-            authorizationService: { users: u2Deps.users, port: authorizationPort, critical: authorizationPort.critical },
+            authorizationService: {
+              users: u2Deps.users,
+              port: authorizationPort,
+              critical: authorizationPort.critical,
+            },
             mfa: mfaService,
           }
         : null
@@ -235,5 +249,13 @@ export async function createApiApp({ u2, u3, mfaKey, vision }: AppDependencies):
   app.use(dataRoutes(dataStore, identity, sensitiveStepUp));
   app.use(visionRoutes(vision));
   app.use(seoRoutes());
+
+  // No unrouted API path ever reaches the SPA fallback (server.ts serves index.html for
+  // the other GETs): a client expects a machine-readable failure. This also unmasks old
+  // endpoints — an HTML 200 on a GET silently masqueraded a dead route (audit public MFA).
+  app.all('/api/*', (_req, res) => {
+    res.status(404).json({ error: { code: 'NOT_FOUND', message: 'Unknown API route.', details: null } });
+  });
+
   return app;
 }
