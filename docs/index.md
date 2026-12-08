@@ -27,8 +27,9 @@ docs/
 │   ├── _transverses/               traces historiques (bilan-etape-b.md, analyses/audits-consolides.md)
 │   ├── fondations-techniques/ bascule-fournisseur · datastore-protocole · contrats-api ·
 │   │ socle-autorisation · socle-stock · cutover-backend-u2u3 · mfa-totp
-│   ├── donnees-moteur/            stock-entrees-sync · conversions-disponibilite ·
-│   │                              substitutions · moteur-matching · catalogue-modeles
+│   ├── donnees-moteur/            moteur-mysql · stock-entrees-sync ·
+│   │                              conversions-disponibilite · substitutions ·
+│   │                              moteur-matching · catalogue-modeles
 │   ├── consultation-catalogue/    accueil · catalogue-suggestions · fiche-mode-cuisine ·
 │   │                              budget-recettes
 │   ├── frigo-courses-planning/    frigo-courses-ui · planning · listes-de-courses

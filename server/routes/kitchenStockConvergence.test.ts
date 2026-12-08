@@ -1,11 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
-import { rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import path from 'node:path';
-import knex, { type Knex } from 'knex';
-import betterSqlite3 from 'better-sqlite3';
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { presenceEntryId, stockDerivedPresence, STALE_DEVICE_MS, type StockSection } from '../../src/core/kitchen';
@@ -21,18 +16,16 @@ import { KitchenSync } from '../../src/application/kitchen/KitchenSync';
 import { createLocalKitchenRepository } from '../../src/infrastructure/local/localRepositories';
 import { kitchenRoutes } from './kitchenRoutes';
 import { createU2TestWorld, type U2TestWorld } from '../testing/u2World';
-import { createMemoryDataStore } from '../storage/memoryDataStore';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
 import { resetWatermarks } from '../storage/watermark';
-import { createSqlStore, ensureSchema } from '../storage/sqlStore';
 import { createFirestoreStore } from '../storage/firestoreStore';
-import { COLLECTIONS } from '../storage/collections';
 import type { DataStore } from '../storage/types';
 
 /**
  * Convergence of the stock of entries (lot F1, § 10 of the execution dossier) AT THE CLIENT
  * LEVEL: two devices run the REAL KitchenStore + KitchenSync + local repository (a per-device
- * scoped local document) against the REAL kitchen routes on each of the three DataStore
- * backends (memory, SQLite, Firestore emulator). The devices reconcile through the stock
+ * scoped local document) against the REAL kitchen routes on each of the surviving DataStore
+ * backends (MySQL scratch database — GO M1 — and Firestore emulator). The devices reconcile through the stock
  * section; the legacy conversions, tombstones, offline operations and the stale-device reset
  * are exercised end to end. The Firestore suite is skipped cleanly when the emulator is off.
  */
@@ -300,7 +293,7 @@ function convergenceSuite(
     let backend: Backend;
     let time: { value: number };
 
-beforeAll(async () => {
+    beforeAll(async () => {
       resetWatermarks();
       stubLocalStorage();
       time = { value: Date.now() };
@@ -468,36 +461,24 @@ beforeAll(async () => {
   });
 }
 
-convergenceSuite(
-  'memory store',
-  async () => bootRoutes(createMemoryDataStore()),
-  (backend) => backend.close()
-);
-
-describe('sqlite backend', () => {
-  let db: Knex;
-  let driver: betterSqlite3.Database;
-  let file = '';
+describe.skipIf(!mysqlStorageConfigured)('mysql backend (scratch database)', () => {
+  let world: MysqlStorageWorld;
 
   beforeAll(async () => {
-    file = path.join(tmpdir(), `chnawa-kitchen-convergence-${process.pid}-${Date.now()}.db`);
-    driver = betterSqlite3(file);
-    db = knex({ client: 'better-sqlite3', connection: { filename: file } });
-    await ensureSchema(db);
+    if (!mysqlStorageConfigured) return;
+    world = await createMysqlStorageWorld();
   });
 
   afterAll(async () => {
-    await db.destroy();
-    driver.close();
-    rmSync(file, { force: true });
+    await world?.close();
   });
 
   convergenceSuite(
-    'sqlite store',
-    async () => bootRoutes(createSqlStore(db)),
+    'mysql store',
+    async () => bootRoutes(world.store),
     async (backend) => {
       await backend.close();
-      for (const spec of Object.values(COLLECTIONS)) driver.prepare(`DELETE FROM ${spec.name}`).run();
+      await world.reset();
     }
   );
 });

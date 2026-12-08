@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import {
@@ -12,9 +12,10 @@ import {
 } from '../../src/core/kitchen';
 import { kitchenRoutes } from './kitchenRoutes';
 import { createU2TestWorld, type U2TestWorld } from '../testing/u2World';
-import { createMemoryDataStore } from '../storage/memoryDataStore';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
 import { resetWatermarks } from '../storage/watermark';
 import type { DataStore } from '../storage/types';
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 /**
  * Server-side stock section of /api/kitchen (unified model): strict push validation,
@@ -25,7 +26,6 @@ import type { DataStore } from '../storage/types';
 
 const v = (physical: number, device = 'd1', counter = 0): ElementVersion => ({ physical, counter, device });
 
-
 const INGREDIENT_IDS = ['ingA', 'ingB', 'ingC', 'ingD', 'perm1', 'veg1'];
 for (let i = 0; i < 620; i++) INGREDIENT_IDS.push(`bulk${i}`);
 
@@ -35,22 +35,32 @@ let base = '';
 let store: DataStore;
 
 let world: U2TestWorld = createU2TestWorld();
+let mysqlWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
 
 beforeAll(async () => {
+  if (mysqlStorageConfigured) mysqlWorld = await createMysqlStorageWorld();
   resetWatermarks();
-  store = createMemoryDataStore();
-  // The registry the stock validation reads: the referenced ingredients must exist
-  for (const id of INGREDIENT_IDS) {
-    await store.put('ingredients', id, {
-      id,
-      name_fr: `Ingrédient ${id}`,
-      name_derja: '',
-      name_ar: '',
-      category: id.startsWith('perm') ? 'canned_pantry' : 'vegetables',
-      default_purchase_unit_id: 'pièce',
-      price_min_tnd: 1,
-      price_max_tnd: 2,
-    });
+  store = m1().fresh();
+  // The registry the stock validation reads: the referenced ingredients must exist —
+  // seeded through commit batches (620 sequential round-trips would be the slow path).
+  const ingredientDoc = (id: string): Record<string, unknown> => ({
+    id,
+    name_fr: `Ingrédient ${id}`,
+    name_derja: '',
+    name_ar: '',
+    category: id.startsWith('perm') ? 'canned_pantry' : 'vegetables',
+    default_purchase_unit_id: 'pièce',
+    price_min_tnd: 1,
+    price_max_tnd: 2,
+  });
+  for (let i = 0; i < INGREDIENT_IDS.length; i += 10) {
+    await store.commit(
+      INGREDIENT_IDS.slice(i, i + 10).map((id) => ({ name: 'ingredients', id, doc: ingredientDoc(id) }))
+    );
   }
   app = express();
   app.use(express.json({ limit: '4mb' })); // 600 envelopes exceed the default body limit
@@ -62,10 +72,12 @@ beforeAll(async () => {
       resolve();
     });
   });
-});
+}, 60_000);
 
-afterAll(() => {
+afterAll(async () => {
   server?.close();
+  await mysqlWorld?.close();
+  mysqlWorld = null;
 });
 
 const register = async (email: string): Promise<string> =>
@@ -117,7 +129,7 @@ const activeStock = (ingredientId: string, version: ElementVersion): StockSectio
 let tokenSeq = 0;
 const newAccount = async (): Promise<string> => register(`f1stock${++tokenSeq}@test.tn`);
 
-describe('the stock section of /api/kitchen (server, unified model)', () => {
+describe.skipIf(!mysqlStorageConfigured)('the stock section of /api/kitchen (server, unified model)', () => {
   it('a direct stock push stores the canonical envelopes with the deterministic ids', async () => {
     const token = await newAccount();
     const res = await putSections(token, { stock: section(activeStock('ingA', v(1000, 'devA')), 1000) });

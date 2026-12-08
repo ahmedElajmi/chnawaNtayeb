@@ -285,19 +285,22 @@ Les brouillons de l'éditeur ne font pas partie de la sauvegarde.
   suppression est vide (et non « base vide » : `SyncedCollectionStore.receive`). Le serveur (SEO) ne
   montre lui aussi que les recettes de la base.
 
-### Bascule SQL (préparée dans PR E, pas encore branchée)
+### Moteur MySQL du contrat (GO M1) — Firestore toujours par défaut
 
-Le stockage reste Firestore ; l'implémentation SQL du contrat existe et passe **la même suite de
-contrat** sur SQLite ( knex + `better-sqlite3` en local) :
+L'implémentation MySQL du contrat (`server/storage/mysqlStore.ts`) passe **la même suite de
+contrat** sur une base MySQL réelle (base jetable par suite) et **la suite de contention à deux
+pools** : base sélectionnée par `DATA_STORE=mysql` (défaut inchangé : `firestore`).
 
-- `server/storage/sqlStore.ts` : `createSqlStore(knex)` — une **table par collection du registre**
-  (`id` clé primaire · `data` JSON : le document sans son id · `revision` ms · `updated_at` · `deleted`),
-  documents stockés tels quels (les parseurs du core ne changent pas). Les requêtes par champ JSON
-  gèrent les dialectes ciblés (Postgres `->>`, MySQL `json_extract`, SQL Server `JSON_VALUE`,
-  SQLite `json_extract`). Non branché : `server/app.ts` garde Firestore jusqu'à la bascule.
-- `ensureSchema(knex)` : crée les tables (idempotent).
-- `scripts/sql/import-json.ts` : importe un fichier `{ "collection": [ { "id", ...document } ] }`
-  dans les tables — c'est le format que produira l'export (différé).
-- Bascule prévue : créer l'instance Knex (`DATA_STORE`/`SQL_CONNECTION`), `ensureSchema()`, remplacer
-  `createFirestoreStore` par `createSqlStore` dans `server/app.ts`, importer le dump. Les hachés
-  argon2 de `auth` suivent avec les comptes : aucun client ne perd son mot de passe.
+- Quatre tables partagées du moteur (`storage_docs` · `storage_fields` · `storage_query` ·
+  `storage_revisions`) : rangs relationnels normalisés et typés (aucune colonne JSON/JSONB
+  métier) ; un document se matérialise par réassemblage de ses rangs (marche préfixe,
+  marqueurs objet/tableau). Contrairement au prototype `sqlStore` supprimé (TEXT id + colonne
+  JSON), ses violations ne sont PAS reprises.
+- Mappings déclaratifs (A-3) : seuls les champs `QUERYABLE_FIELDS` d'une collection sont
+  queryables (égalité/préfixe indexés) ; `/where` renvoie 400 sur un champ non mappé.
+- Révisions : compteur par collection pris dans la transaction d'écriture — un commit = un
+  tie-set par collection, séquence strictement croissante, pas de trou, pas de réutilisation.
+- `scripts/sql/import-json.ts` est SUPPRIMÉ (GO M1/B-2) : l'import éditorial relationnel sera
+  réécrit en M3 sur les tables métier, pas sur l'adaptateur générique.
+- Bascule de production (plus tard, GO dédié) : les dump/migrations de données restent hors
+  lot M1 — aucune migration double écriture, aucun cutover implicite.

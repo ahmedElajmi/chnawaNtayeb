@@ -10,21 +10,30 @@
  * are other migrations' responsibility.
  */
 
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createMemoryDataStore } from './memoryDataStore';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 import { seedUnitRegistry } from './unitRegistrySeed';
 import { migrateUnits } from '../migrations/unitRegistryMigration';
 import type { DataStore } from './types';
 import { deriveUnitRegistrySeed, parseStoredUnitDimension, parseStoredUnitInfo } from '../../src/core/units';
 
 let store: DataStore;
+let mysqlWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
 
 beforeAll(async () => {
-  store = createMemoryDataStore();
+  if (mysqlStorageConfigured) mysqlWorld = await createMysqlStorageWorld();
+  store = m1().fresh();
 });
 
 afterAll(async () => {
-  // The memory store holds nothing durable; nothing to close.
+  await mysqlWorld?.close();
+  mysqlWorld = null;
 });
 
 const docsOf = async (name: string): Promise<Record<string, unknown>[]> => {
@@ -36,7 +45,7 @@ const docsOf = async (name: string): Promise<Record<string, unknown>[]> => {
   return docs;
 };
 
-describe('seedUnitRegistry — migration M1', () => {
+describe.skipIf(!mysqlStorageConfigured)('seedUnitRegistry — migration M1', () => {
   it('seeds the dimensions and the units from the derived core seed (no alias — chef framework 26/11)', async () => {
     const result = await seedUnitRegistry(store);
     const seed = deriveUnitRegistrySeed();
@@ -98,11 +107,11 @@ describe('seedUnitRegistry — migration M1', () => {
   });
 });
 
-describe('seedUnitRegistry — M4 gate (audit D 28/11)', () => {
+describe.skipIf(!mysqlStorageConfigured)('seedUnitRegistry — M4 gate (audit D 28/11)', () => {
   // A migrated space (M4 ran after M1) must stay untouched by EVERY restart: no legacy
   // resurrection, no deleted-marker loss, no dimension re-creation (chef GO 28/11).
   it('never resurrects the retired legacy documents after M4, run after run', async () => {
-    const gated = createMemoryDataStore();
+    const gated = m1().fresh();
     await seedUnitRegistry(gated);
     await migrateUnits(gated);
     const liveIdsOf = async (name: string): Promise<string[]> => {
@@ -137,7 +146,7 @@ describe('seedUnitRegistry — M4 gate (audit D 28/11)', () => {
 
   // A NOT-yet-migrated space keeps the seeding behavior unchanged (the gate is M4-only).
   it('still seeds a legacy space where M4 has not run', async () => {
-    const fresh = createMemoryDataStore();
+    const fresh = m1().fresh();
     const result = await seedUnitRegistry(fresh);
     expect(result.unitsCreated).toBe(deriveUnitRegistrySeed().units.length);
     expect(result.dimensionsCreated).toBe(2);

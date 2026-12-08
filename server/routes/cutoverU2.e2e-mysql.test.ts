@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import type { Knex } from 'knex';
@@ -27,7 +27,9 @@ import { backofficeHttpRoutes } from '../authorization/backofficeHttpRoutes';
 import { createU3IdentityResolver } from '../authorization/identityHttp';
 import { createSensitiveStepUpGuard } from '../authorization/stepUpPolicy';
 import { ADMIN_PERMISSION, CATALOG_PUBLISH_PERMISSION, CONTENT_MANAGE_PERMISSION } from '@/core/authorization';
-import { createMemoryDataStore } from '../storage/memoryDataStore';
+import { createMysqlStorageWorld, type MysqlStorageWorld } from '../testing/mysqlStorage';
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 import { resetWatermarks } from '../storage/watermark';
 import { hashPassword } from '../authentication/security';
 
@@ -101,11 +103,20 @@ const put = (path: string, body: unknown, headers: Record<string, string> = {}) 
   });
 const auth = (token: string): Record<string, string> => ({ Authorization: `Bearer ${token}` });
 
+let storageWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!storageWorld) throw new Error('MySQL storage world missing — set MYSQL_* (incl. MYSQL_ROOT_PASSWORD) in .env');
+  return storageWorld;
+};
+
 beforeAll(async () => {
   if (!configured) return;
   db = createMysqlConnection(readMysqlConfig());
   await runMigrations(db, MIGRATIONS);
   resetWatermarks();
+  // The business DataStore surface runs on the REAL MySQL engine now (GO M1) — its own
+  // disposable scratch database, dropped whole in afterAll (no residue in the suite base).
+  storageWorld = await createMysqlStorageWorld();
 
   const users = createMysqlUserRepository(db);
   const sessions = createMysqlSessionRepository(db);
@@ -173,7 +184,7 @@ beforeAll(async () => {
 
   const bridge = createUserSessionHttpBridge({ users, sessions, settings }).verifyBearerToken;
   const resolver = createU3IdentityResolver({ verifyBearerToken: bridge, authorization });
-  const store = createMemoryDataStore(); // the business DataStore is out of the cutover scope
+  const store = m1().store; // the business DataStore is out of the cutover scope (its own scratch DB)
 
   const app = express();
   app.use(express.json());
@@ -243,6 +254,8 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
+  await storageWorld?.close();
+  storageWorld = null;
   if (configured && db) {
     // Teardown of EVERYTHING the journey created (order follows the FKs), then a residue
     // assertion — the system role and the real Super Admin stay untouched.
@@ -454,7 +467,7 @@ describe('the U2/U3 cutover on the real MySQL', () => {
       }).verifyBearerSession,
       fail: (res, status, code, message) => res.status(status).json({ error: { code, message, details: null } }),
     });
-    appC.use(dataRoutes(createMemoryDataStore(), e2eResolver!, controlledGuard));
+    appC.use(dataRoutes(m1().fresh(), e2eResolver!, controlledGuard));
     const putC = (path: string, body: unknown, headers: Record<string, string>) =>
       new Promise<Response>((resolve) => {
         const server = appC.listen(0, '127.0.0.1', () => {

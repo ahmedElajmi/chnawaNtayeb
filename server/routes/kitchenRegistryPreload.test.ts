@@ -1,11 +1,12 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { kitchenRoutes } from './kitchenRoutes';
 import { createU2TestWorld, type U2TestWorld } from '../testing/u2World';
-import { createMemoryDataStore } from '../storage/memoryDataStore';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
 import { resetWatermarks } from '../storage/watermark';
 import type { DataStore } from '../storage/types';
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 /** A DataStore that records which collections the routes page and get. */
 function countingStore(underlying: DataStore) {
@@ -33,11 +34,17 @@ let paged!: Map<string, number>;
 let gets!: Map<string, number>;
 
 let world: U2TestWorld;
+let mysqlWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
 
 beforeAll(async () => {
+  if (mysqlStorageConfigured) mysqlWorld = await createMysqlStorageWorld();
   resetWatermarks();
   world = createU2TestWorld();
-  const underlying = createMemoryDataStore();
+  const underlying = m1().fresh();
   // The stock validation checks the ingredient references against the catalog: the ids
   // the pushes use are seeded as real ingredients (the registry rules are part of the
   // F1 contract, § 4.5 of the execution dossier).
@@ -69,8 +76,10 @@ beforeAll(async () => {
   });
 });
 
-afterAll(() => {
+afterAll(async () => {
   server?.close();
+  await mysqlWorld?.close();
+  mysqlWorld = null;
 });
 
 const put = async (path: string, body: unknown, token: string) =>
@@ -102,41 +111,44 @@ const registryEnvelope = (ingredientId: string, physical: number) => ({
   version: { physical, counter: 0, device: 'test' },
 });
 
-describe('kitchen registry preload (loaded only when a stock validation can happen)', () => {
-  let token = '';
+describe.skipIf(!mysqlStorageConfigured)(
+  'kitchen registry preload (loaded only when a stock validation can happen)',
+  () => {
+    let token = '';
 
-  it('creates a client account to test with', async () => {
-    token = (await world.createActiveAccount({ username: 'preload-mig' })).token;
-    expect(token).not.toBe('');
-  });
+    it('creates a client account to test with', async () => {
+      token = (await world.createActiveAccount({ username: 'preload-mig' })).token;
+      expect(token).not.toBe('');
+    });
 
-  it('a favorites-only push on a fresh account loads NO registry data', async () => {
-    const readsBefore = registryReads() + ingredientGets();
-    const res = await put('/api/kitchen', { sections: { favorites: section(['r1']) } }, token);
-    expect(res.status).toBe(200);
-    expect(registryReads() + ingredientGets()).toBe(readsBefore);
-  });
+    it('a favorites-only push on a fresh account loads NO registry data', async () => {
+      const readsBefore = registryReads() + ingredientGets();
+      const res = await put('/api/kitchen', { sections: { favorites: section(['r1']) } }, token);
+      expect(res.status).toBe(200);
+      expect(registryReads() + ingredientGets()).toBe(readsBefore);
+    });
 
-  it('a push carrying a stock section loads the registries (unchanged behavior)', async () => {
-    const res = await put(
-      '/api/kitchen',
-      { sections: { stock: section({ st_ing1: registryEnvelope('ing1', 1000) }, 1000) } },
-      token
-    );
-    expect(res.status).toBe(200);
-    expect(registryReads()).toBeGreaterThanOrEqual(1);
-    expect(ingredientGets()).toBeGreaterThanOrEqual(1);
-  });
+    it('a push carrying a stock section loads the registries (unchanged behavior)', async () => {
+      const res = await put(
+        '/api/kitchen',
+        { sections: { stock: section({ st_ing1: registryEnvelope('ing1', 1000) }, 1000) } },
+        token
+      );
+      expect(res.status).toBe(200);
+      expect(registryReads()).toBeGreaterThanOrEqual(1);
+      expect(ingredientGets()).toBeGreaterThanOrEqual(1);
+    });
 
-  it('a favorites-only push on an account whose stock is stored loads nothing (no conversion anymore)', async () => {
-    // The account now holds a stored stock section: without the legacy conversion the
-    // merge has no stock candidates to validate, so a favorites-only push reads nothing
-    const readsBefore = registryReads() + ingredientGets();
-    const res = await put('/api/kitchen', { sections: { favorites: section(['r3']) } }, token);
-    expect(res.status).toBe(200);
-    expect(registryReads() + ingredientGets()).toBe(readsBefore);
-    const data = (await res.json()) as { doc?: { sections?: Record<string, { value?: unknown }> } };
-    const stock = (data.doc?.sections?.stock?.value ?? {}) as Record<string, unknown>;
-    expect(Object.keys(stock)).toContain('st_ing1'); // the stored stock is untouched
-  });
-});
+    it('a favorites-only push on an account whose stock is stored loads nothing (no conversion anymore)', async () => {
+      // The account now holds a stored stock section: without the legacy conversion the
+      // merge has no stock candidates to validate, so a favorites-only push reads nothing
+      const readsBefore = registryReads() + ingredientGets();
+      const res = await put('/api/kitchen', { sections: { favorites: section(['r3']) } }, token);
+      expect(res.status).toBe(200);
+      expect(registryReads() + ingredientGets()).toBe(readsBefore);
+      const data = (await res.json()) as { doc?: { sections?: Record<string, { value?: unknown }> } };
+      const stock = (data.doc?.sections?.stock?.value ?? {}) as Record<string, unknown>;
+      expect(Object.keys(stock)).toContain('st_ing1'); // the stored stock is untouched
+    });
+  }
+);

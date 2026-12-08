@@ -2,7 +2,8 @@
 /**
  * REAL integration suite: the SITE gateways (userAuthHttpGateway AND
  * accountProfileHttpGateway) run UNMOCKED against the REAL createApiApp — the same
- * Express app production serves — with the memory U2/U3 world and DATA_STORE=memory.
+ * Express app production serves — with the memory U2/U3 world and DATA_STORE=mysql over
+ * a disposable scratch database (GO M1: the DataStore backing is the REAL MySQL engine).
  * The ONLY dispatch is how a browser resolves a relative URL: fetch is bound to the
  * test server's origin (the gateway keeps calling '/api/v1/...' exactly like in a page).
  *
@@ -12,6 +13,11 @@
  * suite covers every state an HTTP round-trip can actually produce.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import {
+  createMysqlStorageWorld,
+  mysqlStorageConfigured,
+  type MysqlStorageWorld,
+} from '../../../server/testing/mysqlStorage';
 import { Secret, TOTP } from 'otpauth';
 import type { AddressInfo } from 'node:net';
 import { createApiApp } from '../../../server/app';
@@ -19,6 +25,7 @@ import { createU2TestWorld } from '../../../server/testing/u2World';
 import { _resetUserAuthGatewayForTests, userAuthHttpGateway } from './userAuthHttpGateway';
 import { accountProfileHttpGateway } from './accountProfileHttpGateway';
 import { clearUserSession, readUserSession, saveUserSession } from './userSession';
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 /** Drops the device session WITHOUT a server round-trip (test-internal). */
 const clearDeviceByHand = (): void => clearUserSession();
@@ -55,12 +62,17 @@ const totpCode = (base32: string, offsetWindows = 0): string =>
   }).generate({ timestamp: Date.now() + offsetWindows * 30_000 });
 
 const device: Map<string, string> = new Map();
-/** The suite drives the REAL app: the memory provider is selected for THIS file only
+/** The suite drives the REAL app: the MySQL provider is selected for THIS file only
  *  (saved/restored — the rest of the full suite keeps its own environment). */
 const savedDataStore = process.env.DATA_STORE;
+const savedMysqlDatabase = process.env.MYSQL_DATABASE;
+let storageWorld: MysqlStorageWorld | null = null;
 
 beforeAll(async () => {
-  process.env.DATA_STORE = 'memory';
+  if (!mysqlStorageConfigured) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  storageWorld = await createMysqlStorageWorld();
+  process.env.DATA_STORE = 'mysql';
+  process.env.MYSQL_DATABASE = storageWorld.database;
   // The node environment has no localStorage: an in-memory one backs the device store
   // (the same precedent as the session-storage unit tests).
   vi.stubGlobal('localStorage', {
@@ -127,11 +139,15 @@ beforeAll(async () => {
   vi.stubGlobal('fetch', boundFetch);
 }, 30_000);
 
-afterAll(() => {
+afterAll(async () => {
   vi.unstubAllGlobals();
   closeServer();
   if (savedDataStore === undefined) delete process.env.DATA_STORE;
   else process.env.DATA_STORE = savedDataStore;
+  if (savedMysqlDatabase === undefined) delete process.env.MYSQL_DATABASE;
+  else process.env.MYSQL_DATABASE = savedMysqlDatabase;
+  await storageWorld?.close();
+  storageWorld = null;
 });
 
 beforeEach(() => {

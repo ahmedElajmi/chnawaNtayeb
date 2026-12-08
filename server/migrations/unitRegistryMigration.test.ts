@@ -1,8 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import { createMemoryDataStore } from '../storage/memoryDataStore';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 import { migrateUnits } from './unitRegistryMigration';
 import { parseStoredTargetUnit, parseStoredTargetDimension } from '../../src/core/units';
 import { seedUnitRegistry } from '../storage/unitRegistrySeed';
+
+/** GO M1: the DataStore backing is the REAL MySQL engine — one disposable scratch
+ * database for the file; every scenario claims a fresh store (queued deterministic reset). */
+let mysqlWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
+
+beforeAll(async () => {
+  if (mysqlStorageConfigured) mysqlWorld = await createMysqlStorageWorld();
+});
+
+afterAll(async () => {
+  await mysqlWorld?.close();
+  mysqlWorld = null;
+});
 
 const legacyUnit = (id: string, label: string, patch: Record<string, unknown> = {}): Record<string, unknown> => ({
   id,
@@ -14,7 +33,7 @@ const legacyUnit = (id: string, label: string, patch: Record<string, unknown> = 
   ...patch,
 });
 
-describe('migrateUnits — M4 toward the target registry (chef order 26/11)', () => {
+describe.skipIf(!mysqlStorageConfigured)('migrateUnits — M4 toward the target registry (chef order 26/11)', () => {
   // A fully seeded space (M1 first): an undefined correspondence creation NEVER erases the
   // base-unit link established by a converted legacy document (regression of the audit C2).
   it('keeps every base-unit link when M1 seeded the whole registry first', async () => {
@@ -25,7 +44,7 @@ describe('migrateUnits — M4 toward the target registry (chef order 26/11)', ()
     // chef). Every correspondence line is consumed by a match, `unusedCorrespondence` is
     // empty. The regression this locks: the correspondence-creation branch used to
     // overwrite the base links with `undefined`.
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await seedUnitRegistry(store);
     const report = await migrateUnits(store);
     expect(report.legacyUnitsRead).toBe(36); // 35 correspondence units + « jaune » (D5 N4)
@@ -55,7 +74,7 @@ describe('migrateUnits — M4 toward the target registry (chef order 26/11)', ()
   });
 
   it('an empty space gets the target registry from the validated correspondence', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     const report = await migrateUnits(store);
     expect(report.legacyUnitsRead).toBe(0);
     expect(report.unitsConverted).toBe(35);
@@ -76,7 +95,7 @@ describe('migrateUnits — M4 toward the target registry (chef order 26/11)', ()
   });
 
   it('legacy documents are converted with the correspondence, then removed after verification', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('units', 'kg', legacyUnit('kg', 'kg', { dimension: 'mass', factor_to_base: 1000 }));
     await store.put('units', 'custom', legacyUnit('custom', 'barquette maison', { kind: 'count' }));
     const report = await migrateUnits(store);
@@ -100,7 +119,7 @@ describe('migrateUnits — M4 toward the target registry (chef order 26/11)', ()
   });
 
   it('the names and descriptions travel to the global i18n engine, without loss', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put(
       'units',
       'c-a-s',
@@ -124,7 +143,7 @@ describe('migrateUnits — M4 toward the target registry (chef order 26/11)', ()
   });
 
   it('is idempotent: the second run generates nothing new (ids, docs, translations)', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('units', 'kg', legacyUnit('kg', 'kg', { dimension: 'mass', factor_to_base: 1000 }));
     const first = await migrateUnits(store);
     const beforeUnits = await store.ids('units');
@@ -145,7 +164,7 @@ describe('migrateUnits — M4 toward the target registry (chef order 26/11)', ()
   });
 
   it('resumes after interruption through the persisted correspondence', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('units', 'kg', legacyUnit('kg', 'kg', { dimension: 'mass', factor_to_base: 1000 }));
     await migrateUnits(store); // full run
     const line = (await store.get('migration_unit_ids', 'kg')) as Record<string, unknown>;
@@ -161,7 +180,7 @@ describe('migrateUnits — M4 toward the target registry (chef order 26/11)', ()
   });
 
   it('factor and dimension divergences are kept as persisted and reported (never requalified)', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('units', 'kg', legacyUnit('kg', 'kg', { dimension: 'volume', factor_to_base: 999 }));
     const report = await migrateUnits(store);
     expect(report.divergences).toContain('kg: factor persisted 999 != validated 1000');
@@ -170,7 +189,7 @@ describe('migrateUnits — M4 toward the target registry (chef order 26/11)', ()
   });
 
   it('rewrites the ingredient purchase references through the correspondence', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('units', 'kg', legacyUnit('kg', 'kg', { dimension: 'mass', factor_to_base: 1000 }));
     await store.put('ingredients', 'ing1', { id: 'ing1', default_purchase_unit_id: 'kg', revision: 1 });
     const report = await migrateUnits(store);

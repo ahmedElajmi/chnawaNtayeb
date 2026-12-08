@@ -1,14 +1,32 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { computeChanges } from './gateway';
-import { createMemoryDataStore } from './memoryDataStore';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
 import { resetWatermarks } from './watermark';
-import type { ChangeCursor } from './types';
+import type { ChangeCursor, DataStore } from './types';
 
-const store = createMemoryDataStore();
+let mysqlWorld: MysqlStorageWorld | null = null;
+let store: DataStore;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
 const publicIdentity = { read: 'public' as const };
 const adminIdentity = { read: 'admin' as const };
 
-describe('computeChanges (the batched change feed)', () => {
+beforeAll(async () => {
+  if (mysqlStorageConfigured) {
+    mysqlWorld = await createMysqlStorageWorld();
+    store = m1().fresh();
+  }
+});
+
+afterAll(async () => {
+  await mysqlWorld?.close();
+  mysqlWorld = null;
+});
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
+describe.skipIf(!mysqlStorageConfigured)('computeChanges (the batched change feed)', () => {
   beforeEach(() => resetWatermarks());
 
   it('returns the deltas of the collections the client follows', async () => {

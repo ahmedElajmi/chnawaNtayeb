@@ -1,14 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { Express } from 'express';
 import type { AddressInfo } from 'node:net';
-import knex, { type Knex } from 'knex';
-import betterSqlite3 from 'better-sqlite3';
-import { rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+
 import { createApiApp } from './app';
-import { ensureSchema } from './storage/sqlStore';
 import { resetWatermarks } from './storage/watermark';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from './testing/mysqlStorage';
 import { createU2TestWorld } from './testing/u2World';
 import {
   activeEnvelope,
@@ -20,44 +16,43 @@ import {
 } from '../src/core/kitchen';
 
 /**
- * The provider selection (lot 1.3): one active provider chosen by DATA_STORE, an unknown
- * value is an explicit startup error, memory is refused in production, sql runs locally on
- * SQLite (SQLITE_PATH), the default stays Firestore (degraded when unconfigured).
+ * The provider selection (GO M1/B-1): one active provider chosen by DATA_STORE — the
+ * branches are now `mysql` (the reference engine for the dev/test runs) and `firestore`
+ * (the default, degraded when unconfigured). An unknown value is an explicit startup
+ * error, never a silent fallback; a MySQL selection without its connection settings is a
+ * fail-closed startup error too.
  */
 
 const world = createU2TestWorld();
 const deps: import('./app').AppDependencies = { u2: world.deps, u3: world.authorization, vision: null };
 
-const saved = {
+const m1Saved = {
   DATA_STORE: process.env.DATA_STORE,
-  SQLITE_PATH: process.env.SQLITE_PATH,
+  MYSQL_DATABASE: process.env.MYSQL_DATABASE,
   NODE_ENV: process.env.NODE_ENV,
 };
-afterAll(() => {
-  process.env.DATA_STORE = saved.DATA_STORE;
-  process.env.SQLITE_PATH = saved.SQLITE_PATH;
-  process.env.NODE_ENV = saved.NODE_ENV;
-});
-
-let db: Knex;
-let driver: betterSqlite3.Database;
-let file = '';
-
-beforeAll(() => {
-  file = join(tmpdir(), `app-selection-${process.pid}-${Date.now()}.db`);
-  driver = betterSqlite3(file);
-  db = knex({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
-});
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 afterAll(async () => {
-  await db.destroy();
-  driver.close();
-  // The app's own Knex instance still holds the file: the temp cleanup is best-effort
-  try {
-    rmSync(file, { force: true });
-  } catch {
-    /* the temp directory is cleaned by the OS */
-  }
+  process.env.DATA_STORE = m1Saved.DATA_STORE;
+  process.env.MYSQL_DATABASE = m1Saved.MYSQL_DATABASE;
+  process.env.NODE_ENV = m1Saved.NODE_ENV;
+  await mysqlWorld?.close();
+  mysqlWorld = null;
+});
+
+let mysqlWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
+
+beforeAll(async () => {
+  if (!mysqlStorageConfigured) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  mysqlWorld = await createMysqlStorageWorld();
+  // The whole file drives the app through the REAL MySQL engine on the scratch database.
+  process.env.DATA_STORE = 'mysql';
+  process.env.MYSQL_DATABASE = mysqlWorld.database;
 });
 
 /** Boots the app on a free port; the caller closes the server when done. */
@@ -73,7 +68,7 @@ async function start(app: Express): Promise<{ base: string; close: () => Promise
 
 describe('the login wiring (audit D-1/D-2 — the ONE MFA binding)', () => {
   it('a world WITHOUT a bound MFA runtime still refuses every PRIVILEGED login (fail-closed), while a plain account keeps the historical U2 login', async () => {
-    process.env.DATA_STORE = 'memory';
+    process.env.DATA_STORE = 'mysql';
     process.env.NODE_ENV = 'test';
     // The production-shaped world WITHOUT the runtime (no repository, nothing bound):
     // the U3 oracle rides the world anyway and the privileged account is REFUSED —
@@ -115,7 +110,7 @@ describe('the login wiring (audit D-1/D-2 — the ONE MFA binding)', () => {
   });
 
   it('a world WITH the bound runtime: the login of a privileged account NEVER yields a session — it yields a single-use challenge (the wiring under test IS the production one)', async () => {
-    process.env.DATA_STORE = 'memory';
+    process.env.DATA_STORE = 'mysql';
     process.env.NODE_ENV = 'test';
     // world.deps carries its runtime through the SAME `bindMfaRuntime` contract as app.ts.
     const { base, close } = await start(await createApiApp({ u2: world.deps, u3: world.authorization, vision: null }));
@@ -136,22 +131,19 @@ describe('the login wiring (audit D-1/D-2 — the ONE MFA binding)', () => {
 describe('DATA_STORE selection', () => {
   it('an unknown value is an explicit startup error, never a silent fallback', async () => {
     process.env.DATA_STORE = 'mongo';
-    await expect(createApiApp(deps)).rejects.toThrow(
-      'DATA_STORE="mongo" is unknown: expected firestore | sql | memory'
-    );
+    await expect(createApiApp(deps)).rejects.toThrow('DATA_STORE="mongo" is unknown: expected firestore | mysql');
   });
 
-  it('memory is refused in production', async () => {
-    process.env.DATA_STORE = 'memory';
-    process.env.NODE_ENV = 'production';
-    await expect(createApiApp(deps)).rejects.toThrow('DATA_STORE=memory is refused in production');
-  });
-
-  it('sql needs its local connection setting', async () => {
-    process.env.DATA_STORE = 'sql';
-    delete process.env.SQLITE_PATH;
+  it('a MySQL selection without its connection settings fails closed (never a fallback)', async () => {
+    process.env.DATA_STORE = 'mysql';
     process.env.NODE_ENV = 'test';
-    await expect(createApiApp(deps)).rejects.toThrow('DATA_STORE=sql needs SQLITE_PATH');
+    const savedUser = process.env.MYSQL_USER;
+    delete process.env.MYSQL_USER;
+    try {
+      await expect(createApiApp(deps)).rejects.toThrow('MySQL configuration incomplete');
+    } finally {
+      process.env.MYSQL_USER = savedUser;
+    }
   });
 
   it('the default stays Firestore, degraded to the endpoints when unconfigured', async () => {
@@ -164,15 +156,15 @@ describe('DATA_STORE selection', () => {
     await close();
   });
 
-  it('the sql option serves the endpoints through the contract (schema ensured at startup)', async () => {
-    process.env.DATA_STORE = 'sql';
-    process.env.SQLITE_PATH = file;
+  it('the mysql option serves the endpoints through the contract (schema ensured at startup)', async () => {
+    process.env.DATA_STORE = 'mysql';
+    process.env.MYSQL_DATABASE = m1().database;
     process.env.NODE_ENV = 'test';
     const { base, close } = await start(await createApiApp(deps));
-    // The startup ensured the schema: one table per registry collection is really there
-    const table = driver.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='recipes'").get();
-    expect(table).toBeDefined();
-    // And the change feed answers through the contract (a real read of the SQLite store)
+    // The startup ensured the schema: the four engine tables are really there
+    const rows = (await m1().db.raw("SHOW TABLES LIKE 'storage_docs'"))[0] as unknown[];
+    expect(rows.length).toBe(1);
+    // And the change feed answers through the contract (a real read of the MySQL store)
     const feed = await fetch(`${base}/api/data/changes`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -322,45 +314,31 @@ const A1_COUNTRY = {
 
 describe('the dedicated /api/kitchen transport limit (lot F1 A1)', () => {
   beforeAll(async () => {
-    process.env.DATA_STORE = 'sql';
-    process.env.SQLITE_PATH = file;
+    process.env.DATA_STORE = 'mysql';
+    process.env.MYSQL_DATABASE = m1().database;
     process.env.NODE_ENV = 'test';
     resetWatermarks();
     a1Now = Date.now();
-    // The registry the kitchen validation reads (same seeds as the measure): countries for
-    // the registration flow, the 700 referenced ingredients for the stock envelopes.
-    await ensureSchema(db);
-    await db('countries').insert({
-      id: 'TN',
-      data: JSON.stringify(A1_COUNTRY),
-      revision: 1,
-      updated_at: new Date().toISOString(),
-      deleted: false,
+    // The registry the kitchen validation reads (same seeds as the measure), through the
+    // DataStore contract itself: countries for the registration flow, the 700 referenced
+    // ingredients for the stock envelopes.
+    const store = m1().store;
+    await store.put('countries', 'TN', A1_COUNTRY);
+    const ingredientDoc = (id: string): Record<string, unknown> => ({
+      id,
+      name_fr: `Ingrédient ${id}`,
+      name_derja: '',
+      name_ar: '',
+      category: id.startsWith('perm') ? 'canned_pantry' : 'vegetables',
+      default_purchase_unit_id: 'pièce',
+      price_min_tnd: 1,
+      price_max_tnd: 2,
     });
-    await db.batchInsert(
-      'ingredients',
-      Array.from({ length: A1_INGREDIENT_COUNT }, (_, i) => {
-        const id = A1_INGREDIENT(i);
-        return {
-          id,
-          data: JSON.stringify({
-            id,
-            name_fr: `Ingrédient ${id}`,
-            name_derja: '',
-            name_ar: '',
-            category: id.startsWith('perm') ? 'canned_pantry' : 'vegetables',
-            default_purchase_unit_id: 'pièce',
-            price_min_tnd: 1,
-            price_max_tnd: 2,
-          }),
-          revision: 1,
-          updated_at: new Date().toISOString(),
-          deleted: false,
-        };
-      }),
-      100
-    );
-  });
+    const ids = Array.from({ length: A1_INGREDIENT_COUNT }, (_, i) => A1_INGREDIENT(i));
+    for (let i = 0; i < ids.length; i += 10) {
+      await store.commit(ids.slice(i, i + 10).map((id) => ({ name: 'ingredients', id, doc: ingredientDoc(id) })));
+    }
+  }, 120_000);
 
   const a1Boot = async (): Promise<{ base: string; close: () => Promise<void> }> => start(await createApiApp(deps));
 

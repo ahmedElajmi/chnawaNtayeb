@@ -1,25 +1,25 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import type { Knex } from 'knex';
-import { rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { COLLECTIONS } from './collections';
-import { createSqliteKnex, createSqlStore, ensureSchema } from './sqlStore';
-import { createMemoryDataStore } from './memoryDataStore';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMysqlConnection, readMysqlConfig } from '../infrastructure/mysql/connection';
+import { createMysqlStore } from './mysqlStore';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 import { TRANSACT_REJEUX, withTransactRetries } from './conflicts';
 import type { DataStore, StorageChanges } from './types';
 
 /**
- * Contention and constraints suite (lot 1.4, C1 + C4): real parallel connections over the
- * same backing, not just concurrent calls on one adapter. The contract suite
- * (contract.ts) stays the behavioural reference — this suite proves the mechanisms hold
- * when two writers really race: revision sequences, read-merge-write serialisation,
+ * Contention and constraints suite (lot 1.4, C1 + C4; carried over by GO M1): real parallel
+ * connections over the same backing, not just concurrent calls on one adapter. The contract
+ * suite (contract.ts) stays the behavioural reference — this suite proves the mechanisms
+ * hold when two writers really race: revision sequences, read-merge-write serialisation,
  * guarded claims, catch-up under concurrent writes, G-DIR (query coherence, T1–T5),
  * rollback.
  *
- * Engines: memory (reference) and SQLite (real parallel connections) always run. Any other
- * SQL engine runs the same scenarios when TEST_SQL_CLIENT + TEST_SQL_DSN are provided
- * (validated micro-arbitrage 2); absent, it is skipped cleanly and stays "not demonstrated".
+ * Engine (GO M1): REAL two-pool MySQL over a disposable scratch database — the reference
+ * engine of the wave. The memory reference leg and the SQLite leg are gone with their
+ * adapters (removed in the same GO): the scenarios themselves are unchanged, the engine
+ * under them changed. Firestore stays out of contention (adapter covered by the emulator
+ * lane suites).
  */
 
 const DOC = (name: string): Record<string, unknown> => ({
@@ -235,74 +235,29 @@ function contentionScenarios(
   });
 }
 
-contentionScenarios('memory', async () => {
-  // One adapter IS one concurrency domain for the memory store (single process); the
-  // contract suite covers the parallel-call shapes on it. A reset = fresh stores.
-  let storeA = createMemoryDataStore();
-  return {
-    get storeA() {
-      return storeA;
-    },
-    get storeB() {
-      return storeA;
-    },
-    reset: async () => {
-      storeA = createMemoryDataStore();
-    },
-    close: async () => undefined,
-  };
-});
-
-describe('SQLite file: real parallel connections', () => {
-  let dbA: Knex;
-  let dbB: Knex;
-  let file = '';
+describe.skipIf(!mysqlStorageConfigured)('MySQL scratch database: real parallel connections', () => {
+  let world: MysqlStorageWorld;
+  let dbB: ReturnType<typeof createMysqlConnection>;
 
   beforeAll(async () => {
-    file = join(tmpdir(), `contention-${process.pid}-${Date.now()}.db`);
-    dbA = createSqliteKnex(file);
-    dbB = createSqliteKnex(file); // a second pool, its own connection: the two really race
-    await ensureSchema(dbA);
+    if (!mysqlStorageConfigured) return;
+    world = await createMysqlStorageWorld();
+    // A second pool, its own connection: the two really race over the same backing.
+    dbB = createMysqlConnection({ ...readMysqlConfig(), database: world.database });
   });
 
   afterAll(async () => {
-    await dbA.destroy();
-    await dbB.destroy();
-    // WAL leaves -wal/-shm sidecars next to the file
-    rmSync(file, { force: true });
-    rmSync(`${file}-wal`, { force: true });
-    rmSync(`${file}-shm`, { force: true });
+    await dbB?.destroy();
+    await world?.close();
   });
 
-  contentionScenarios('sqlite', async () => ({
-    storeA: createSqlStore(dbA),
-    storeB: createSqlStore(dbB),
-    reset: async () => {
-      // A straggler from the previous scenario may still hold the write lock for a moment
-      for (let attempt = 0; ; attempt++) {
-        try {
-          for (const spec of Object.values(COLLECTIONS)) await dbA(spec.name).delete();
-          return;
-        } catch (error) {
-          if (attempt >= 20) throw error;
-          await new Promise((resolve) => setTimeout(resolve, 25));
-        }
-      }
-    },
-    close: async () => undefined,
+  contentionScenarios('mysql (2 pools, scratch database)', async () => ({
+    storeA: createMysqlStore(world.db),
+    storeB: createMysqlStore(dbB),
+    reset: world.reset,
+    close: async () => undefined, // the suite teardown owns the world
   }));
 });
-
-// NOTE (removal of the speculative “any other SQL engine” gate): the generic SQL store
-// targets SQLite BY DESIGN (validated micro-arbitrage 2 — decided, not reopened); its
-// schema (a TEXT primary key) is structurally refused by MySQL, and production NEVER
-// backs the DataStore on another engine (the accounts and stock run NATIVE MySQL
-// repositories, not this adapter). A knob that no available engine can satisfy was a
-// permanent skipped block in every run — a dead scenario, removed rather than kept
-// skipped. The contention mechanisms stay demonstrated on the ALWAYS-RUN memory
-// reference and SQLite (above): the same scenarios, real parallel connections.
-// To re-introduce a third engine, ensureSchema must first become engine-aware (a
-// dedicated GO).
 
 describe('transact retry budget (C3: initial attempt + 3 rejeux, then a clean error)', () => {
   it('retries a conflict within the budget and succeeds', async () => {

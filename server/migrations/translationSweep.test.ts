@@ -1,8 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import { createMemoryDataStore } from '../storage/memoryDataStore';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 import { sweepTranslations } from './translationSweep';
 import { resolveTranslationDocTexts, translationDocId } from '../../src/core/i18n/persistence';
 import type { Recipe } from '../../src/core/catalog/types';
+
+/** GO M1: the DataStore backing is the REAL MySQL engine — one disposable scratch
+ * database for the file; every scenario claims a fresh store (queued deterministic reset). */
+let mysqlWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
+
+beforeAll(async () => {
+  if (mysqlStorageConfigured) mysqlWorld = await createMysqlStorageWorld();
+});
+
+afterAll(async () => {
+  await mysqlWorld?.close();
+  mysqlWorld = null;
+});
 
 const recipe = (): Record<string, unknown> => ({
   id: 'rec_osban',
@@ -34,9 +53,9 @@ const unit = (): Record<string, unknown> => ({
   description_ar: '',
 });
 
-describe('translationSweep (server migration, re-runnable)', () => {
+describe.skipIf(!mysqlStorageConfigured)('translationSweep (server migration, re-runnable)', () => {
   it('migrates every entity, tags the steps, proves the sweep lossless', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('recipes', 'rec_osban', recipe());
     await store.put('ingredients', 'ing_tomate', ingredient());
     await store.put('units', 'kg', unit());
@@ -83,7 +102,7 @@ describe('translationSweep (server migration, re-runnable)', () => {
   });
 
   it('never overwrites a pre-existing diverging row: listed for review instead', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('recipes', 'rec_osban', recipe());
     // A row someone wrote by hand, differing from the extraction:
     await store.put('recipe_translations', translationDocId('rec_osban', 'fr'), {
@@ -102,7 +121,7 @@ describe('translationSweep (server migration, re-runnable)', () => {
   });
 
   it('is idempotent: a second run writes nothing, skips everything, finds no diff', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('recipes', 'rec_osban', recipe());
     await store.put('ingredients', 'ing_tomate', ingredient());
     await store.put('units', 'kg', unit());

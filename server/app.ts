@@ -2,8 +2,8 @@ import express from 'express';
 import { legacyRedirect, setCatalogSource } from './seo';
 import { securityHeadersMiddleware } from './headers';
 import { createFirestoreStore } from './storage/firestoreStore';
-import { createMemoryDataStore } from './storage/memoryDataStore';
-import { createSqlStore, createSqliteKnex, ensureSchema } from './storage/sqlStore';
+import { createMysqlStore, ensureMysqlStorageSchema } from './storage/mysqlStore';
+import { createMysqlConnection, readMysqlConfig } from './infrastructure/mysql/connection';
 import { getAdminFirestore } from './firebaseAdmin';
 import type { DataStore } from './storage/types';
 import type { IdentityResolver } from './authorization/identityHttp';
@@ -24,7 +24,6 @@ import { dataRoutes } from './routes/dataRoutes';
 import { kitchenRoutes } from './routes/kitchenRoutes';
 import { stockRoutes } from './routes/stockRoutes';
 import { createStockRepositoryFromEnv } from './infrastructure/mysql/stockRepository';
-import { createMysqlConnection, readMysqlConfig } from './infrastructure/mysql/connection';
 import {
   createMysqlSessionRepository,
   createMysqlSecuritySettingsRepository,
@@ -59,27 +58,22 @@ export interface AppDependencies {
 
 /**
  * Selects the provider from DATA_STORE (default `firestore`). An unknown value is a startup
- * error, never a silent fallback. `memory` is a local-run convenience, refused in production.
- * `sql` is the local/test run of the generic adapter (better-sqlite3 via SQLITE_PATH): the
- * production switch stays the one global migration, never this setting.
+ * error, never a silent fallback (GO M1/B-1: the local Memory and SQLite branches are GONE —
+ * MySQL is the reference engine for the dev/test runs; the production switch stays the one
+ * global migration, never this setting).
  */
 async function createDataStore(): Promise<DataStore | null> {
   const raw = process.env.DATA_STORE ?? 'firestore';
-  if (raw !== 'firestore' && raw !== 'sql' && raw !== 'memory') {
-    throw new Error(`DATA_STORE="${raw}" is unknown: expected firestore | sql | memory`);
+  if (raw !== 'firestore' && raw !== 'mysql') {
+    throw new Error(`DATA_STORE="${raw}" is unknown: expected firestore | mysql`);
   }
   switch (raw) {
-    case 'memory':
-      if (process.env.NODE_ENV === 'production') {
-        throw new Error('DATA_STORE=memory is refused in production: data would not survive a restart');
-      }
-      return createMemoryDataStore();
-    case 'sql': {
-      const path = process.env.SQLITE_PATH?.trim();
-      if (!path) throw new Error('DATA_STORE=sql needs SQLITE_PATH (a local SQLite file for tests)');
-      const db = createSqliteKnex(path);
-      await ensureSchema(db);
-      const store = createSqlStore(db);
+    case 'mysql': {
+      // Fail-closed: readMysqlConfig throws a precise error when MYSQL_USER/MYSQL_DATABASE
+      // (and a valid MYSQL_PORT) are missing — never a silent fallback to another engine.
+      const db = createMysqlConnection(readMysqlConfig());
+      await ensureMysqlStorageSchema(db);
+      const store = createMysqlStore(db);
       // Migration M1 (lot F2-L2-a): seed the central unit registry (idempotent, re-runnable).
       await seedUnitRegistry(store);
       return store;

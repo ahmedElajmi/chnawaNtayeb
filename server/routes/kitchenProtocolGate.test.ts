@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { kitchenRoutes } from './kitchenRoutes';
 import { createU2TestWorld, type U2TestWorld } from '../testing/u2World';
-import { createMemoryDataStore } from '../storage/memoryDataStore';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
 import { resetWatermarks } from '../storage/watermark';
 import type { DataStore } from '../storage/types';
 
@@ -14,18 +14,24 @@ import type { DataStore } from '../storage/types';
  * Protocol refusals are counted by the rate limiter (they cannot bypass it).
  */
 
-
 let app: express.Express;
 let server: ReturnType<express.Express['listen']>;
 let base = '';
 let token = '';
 
 let world: U2TestWorld;
+let mysqlWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 beforeAll(async () => {
+  if (mysqlStorageConfigured) mysqlWorld = await createMysqlStorageWorld();
   resetWatermarks();
   world = createU2TestWorld();
-  const store: DataStore = createMemoryDataStore();
+  const store: DataStore = m1().fresh();
   app = express();
   app.use(express.json());
   app.use(kitchenRoutes(store, { sessionVerifier: world.verifyBearerToken, syncLimit: 1000 }));
@@ -34,8 +40,10 @@ beforeAll(async () => {
   token = (await world.createActiveAccount({ userId: 'user-gate', username: 'user-gate' })).token;
 });
 
-afterAll(() => {
+afterAll(async () => {
   server?.close();
+  await mysqlWorld?.close();
+  mysqlWorld = null;
 });
 
 const get = (path = '/api/kitchen', headers: Record<string, string> = {}) => fetch(`${base}${path}`, { headers });
@@ -50,7 +58,7 @@ const put = (headers: Record<string, string> = {}, body: unknown = { sections: {
 const auth = (): Record<string, string> => ({ Authorization: `Bearer ${token}` });
 const version = (value: string): Record<string, string> => ({ 'X-Kitchen-Protocol-Version': value });
 
-describe('the protocol version gate (B22-07)', () => {
+describe.skipIf(!mysqlStorageConfigured)('the protocol version gate (B22-07)', () => {
   describe('writes (PUT)', () => {
     it('succeeds for the supported version and its equivalent representations', async () => {
       for (const value of ['1', '1.0', '01']) {
@@ -143,7 +151,7 @@ describe('the protocol version gate (B22-07)', () => {
     it('counts the protocol refusals: repeated refusals eventually hit the limiter', async () => {
       const limited = express();
       limited.use(express.json());
-      limited.use(kitchenRoutes(createMemoryDataStore(), { sessionVerifier: world.verifyBearerToken, syncLimit: 2 }));
+      limited.use(kitchenRoutes(m1().fresh(), { sessionVerifier: world.verifyBearerToken, syncLimit: 2 }));
       const scoped = limited.listen(0);
       const limitBase = `http://127.0.0.1:${(scoped.address() as AddressInfo).port}`;
       try {

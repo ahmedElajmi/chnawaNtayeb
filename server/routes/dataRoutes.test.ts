@@ -1,9 +1,9 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { dataRoutes } from './dataRoutes';
 import { adminDataRoutes } from './adminDataRoutes';
-import { createMemoryDataStore } from '../storage/memoryDataStore';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
 import { resetWatermarks } from '../storage/watermark';
 import { createU3IdentityResolver } from '../authorization/identityHttp';
 import { createSensitiveStepUpGuard } from '../authorization/stepUpPolicy';
@@ -11,20 +11,31 @@ import { createU2TestWorld, type U2TestWorld } from '../testing/u2World';
 import { TOTP, Secret } from 'otpauth';
 import { ADMIN_PERMISSION } from '@/core/authorization';
 
-
 let server: ReturnType<express.Express['listen']>;
 let base = '';
 let adminToken = '';
 let world: U2TestWorld;
+/** The DataStore backing is the REAL MySQL engine now (GO M1): one disposable scratch
+ * database for the file, a fresh store (queued deterministic reset) per scenario group. */
+let mysqlWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 beforeAll(async () => {
+  if (mysqlStorageConfigured) mysqlWorld = await createMysqlStorageWorld();
   resetWatermarks();
-  const store = createMemoryDataStore();
+  const store = m1().fresh();
   const app = express();
   app.use(express.json());
   world = createU2TestWorld();
   await world.createActiveAccount({ username: 'admin-mig', permissions: [ADMIN_PERMISSION], roleName: 'admins-mig' });
-  const resolver = createU3IdentityResolver({ verifyBearerToken: world.verifyBearerToken, authorization: world.authorization });
+  const resolver = createU3IdentityResolver({
+    verifyBearerToken: world.verifyBearerToken,
+    authorization: world.authorization,
+  });
   const sensitiveStepUp = createSensitiveStepUpGuard({
     mfa: world.mfa,
     verifyBearerSession: world.verifyBearerSession,
@@ -45,14 +56,28 @@ beforeAll(async () => {
   const gated = await post('/api/v1/auth/login', { username: 'admin-mig', password: 'fixture-Passw0rd-1' });
   const gatedBody = (await gated.json()) as { data: { purpose: string; secretBase32?: string; challenge: string } };
   expect(gatedBody.data.purpose).toBe('enroll'); // privileged + not enrolled: the enrollment challenge
-  const totp = new TOTP({ issuer: world.mfa.issuer, label: 'admin-mig@u2-tests.example', algorithm: 'SHA1', digits: 6, period: 30, secret: Secret.fromBase32(gatedBody.data.secretBase32!) });
-  const confirmed = await post('/api/v1/auth/mfa/challenge/enroll', { challenge: gatedBody.data.challenge, code: totp.generate({ timestamp: Date.now() }) });
+  const totp = new TOTP({
+    issuer: world.mfa.issuer,
+    label: 'admin-mig@u2-tests.example',
+    algorithm: 'SHA1',
+    digits: 6,
+    period: 30,
+    secret: Secret.fromBase32(gatedBody.data.secretBase32!),
+  });
+  const confirmed = await post('/api/v1/auth/mfa/challenge/enroll', {
+    challenge: gatedBody.data.challenge,
+    code: totp.generate({ timestamp: Date.now() }),
+  });
   expect(confirmed.status).toBe(200);
   adminToken = ((await confirmed.json()) as { data: { token: string } }).data.token;
   expect(adminToken).not.toBe('');
 });
 
-afterAll(() => server?.close());
+afterAll(async () => {
+  server?.close();
+  await mysqlWorld?.close();
+  mysqlWorld = null;
+});
 
 const get = async (path: string, headers: Record<string, string> = {}) => fetch(base + path, { headers });
 const post = async (path: string, body: unknown, headers: Record<string, string> = {}) =>
@@ -238,7 +263,7 @@ describe('data endpoints over HTTP', () => {
 
 /** The SENSITIVE-mutation policy (audit R-2): the four publish/import operations demand
  *  MFA obligations + a recent re-authentication of THIS session — server-side only. */
-describe('the sensitive-mutation policy (audit R-2)', () => {
+describe.skipIf(!mysqlStorageConfigured)('the sensitive-mutation policy (audit R-2)', () => {
   let world2: U2TestWorld;
   let base2 = '';
   let server2: ReturnType<express.Express['listen']> | undefined;
@@ -247,18 +272,30 @@ describe('the sensitive-mutation policy (audit R-2)', () => {
   let guardNow = Date.now();
 
   const post2 = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-    fetch(base2 + path, { method: 'POST', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+    fetch(base2 + path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...headers },
+      body: JSON.stringify(body),
+    });
   const get2 = (path: string, headers: Record<string, string> = {}) => fetch(base2 + path, { headers });
   const auth2 = (t: string): Record<string, string> => ({ Authorization: `Bearer ${t}` });
-  const publish = (t: string) => post2('/admin/api/settings/publish', { doc: 'matching', config: { version: 1, weights: {} }, note: '', expected_version: null }, auth2(t));
+  const publish = (t: string) =>
+    post2(
+      '/admin/api/settings/publish',
+      { doc: 'matching', config: { version: 1, weights: {} }, note: '', expected_version: null },
+      auth2(t)
+    );
 
   beforeAll(async () => {
     resetWatermarks();
     world2 = createU2TestWorld();
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     const app2 = express();
     app2.use(express.json());
-    const resolver = createU3IdentityResolver({ verifyBearerToken: world2.verifyBearerToken, authorization: world2.authorization });
+    const resolver = createU3IdentityResolver({
+      verifyBearerToken: world2.verifyBearerToken,
+      authorization: world2.authorization,
+    });
     const controlledMfa = { ...world2.mfa, now: () => guardNow };
     const sensitiveStepUp = createSensitiveStepUpGuard({
       mfa: controlledMfa,
@@ -287,8 +324,18 @@ describe('the sensitive-mutation policy (audit R-2)', () => {
     const gated = await post2('/api/v1/auth/login', { username: privilegedName, password: 'fixture-Passw0rd-1' });
     const gatedBody = (await gated.json()) as { data: { purpose: string; secretBase32?: string; challenge: string } };
     expect(gatedBody.data.purpose).toBe('enroll');
-    const totp = new TOTP({ issuer: world2.mfa.issuer, label: `${privilegedName}@u2-tests.example`, algorithm: 'SHA1', digits: 6, period: 30, secret: Secret.fromBase32(gatedBody.data.secretBase32!) });
-    const confirmed = await post2('/api/v1/auth/mfa/challenge/enroll', { challenge: gatedBody.data.challenge, code: totp.generate({ timestamp: Date.now() }) });
+    const totp = new TOTP({
+      issuer: world2.mfa.issuer,
+      label: `${privilegedName}@u2-tests.example`,
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30,
+      secret: Secret.fromBase32(gatedBody.data.secretBase32!),
+    });
+    const confirmed = await post2('/api/v1/auth/mfa/challenge/enroll', {
+      challenge: gatedBody.data.challenge,
+      code: totp.generate({ timestamp: Date.now() }),
+    });
     expect(confirmed.status).toBe(200);
     const adminToken2 = ((await confirmed.json()) as { data: { token: string } }).data.token;
     expect((await publish(adminToken2)).status).toBe(200); // valid proof → success
@@ -298,7 +345,11 @@ describe('the sensitive-mutation policy (audit R-2)', () => {
     expect((await publish(proofless)).status).toBe(403); // no step-up → refused
     // A proof of ANOTHER session proves nothing for this one (session-bound).
     const third = await world2.loginAs(privilegedName, 'fixture-Passw0rd-1');
-    const stepUpOther = await post2('/api/v1/auth/mfa/step-up', { password: 'fixture-Passw0rd-1', code: totp.generate({ timestamp: Date.now() + 30_000 }) }, auth2(third));
+    const stepUpOther = await post2(
+      '/api/v1/auth/mfa/step-up',
+      { password: 'fixture-Passw0rd-1', code: totp.generate({ timestamp: Date.now() + 30_000 }) },
+      auth2(third)
+    );
     expect(stepUpOther.status).toBe(200);
     expect((await publish(proofless)).status).toBe(403); // the OTHER session's proof is not this one's
     // An aged-out proof: past the TTL, the same session is refused again.
@@ -330,7 +381,7 @@ describe('the sensitive-mutation policy (audit R-2)', () => {
  *  languages, themes) — those writes demand the same recent re-authentication of THIS
  *  session as the review workflow. The drafts (workspace, migration, manager collections)
  *  keep their existing gates only. */
-describe('the sensitive direct-mutation policy (audit R-2\')', () => {
+describe.skipIf(!mysqlStorageConfigured)("the sensitive direct-mutation policy (audit R-2')", () => {
   let world3: U2TestWorld;
   let base3 = '';
   let server3: ReturnType<express.Express['listen']> | undefined;
@@ -347,10 +398,13 @@ describe('the sensitive direct-mutation policy (audit R-2\')', () => {
   beforeAll(async () => {
     resetWatermarks();
     world3 = createU2TestWorld();
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     const app3 = express();
     app3.use(express.json());
-    const resolver = createU3IdentityResolver({ verifyBearerToken: world3.verifyBearerToken, authorization: world3.authorization });
+    const resolver = createU3IdentityResolver({
+      verifyBearerToken: world3.verifyBearerToken,
+      authorization: world3.authorization,
+    });
     const controlledMfa = { ...world3.mfa, now: () => guardNow3 };
     const sensitiveStepUp = createSensitiveStepUpGuard({
       mfa: controlledMfa,
@@ -377,8 +431,18 @@ describe('the sensitive direct-mutation policy (audit R-2\')', () => {
     const gated = await req3('POST', '/api/v1/auth/login', { username: adminName, password: 'fixture-Passw0rd-1' });
     const gatedBody = (await gated.json()) as { data: { purpose: string; secretBase32?: string; challenge: string } };
     expect(gatedBody.data.purpose).toBe('enroll');
-    const totp = new TOTP({ issuer: world3.mfa.issuer, label: `${adminName}@u2-tests.example`, algorithm: 'SHA1', digits: 6, period: 30, secret: Secret.fromBase32(gatedBody.data.secretBase32!) });
-    const confirmed = await req3('POST', '/api/v1/auth/mfa/challenge/enroll', { challenge: gatedBody.data.challenge, code: totp.generate({ timestamp: Date.now() }) });
+    const totp = new TOTP({
+      issuer: world3.mfa.issuer,
+      label: `${adminName}@u2-tests.example`,
+      algorithm: 'SHA1',
+      digits: 6,
+      period: 30,
+      secret: Secret.fromBase32(gatedBody.data.secretBase32!),
+    });
+    const confirmed = await req3('POST', '/api/v1/auth/mfa/challenge/enroll', {
+      challenge: gatedBody.data.challenge,
+      code: totp.generate({ timestamp: Date.now() }),
+    });
     expect(confirmed.status).toBe(200);
     const freshToken = ((await confirmed.json()) as { data: { token: string } }).data.token;
 
@@ -395,12 +459,18 @@ describe('the sensitive direct-mutation policy (audit R-2\')', () => {
     // The FRESH proof opens the same verbs (U2+U3+step-up all satisfied).
     expect((await req3('PUT', '/api/data/recipes/rx1', { doc: RECIPE }, auth3(freshToken))).status).toBe(200);
     expect((await req3('DELETE', '/api/data/recipes/rx1', undefined, auth3(freshToken))).status).toBe(200);
-    expect((await req3('POST', '/api/data/recipes', { docs: [{ ...RECIPE, id: 'rb1' }] }, auth3(freshToken))).status).toBe(200);
-    expect((await req3('POST', '/api/data/recipes/replace', { docs: [{ ...RECIPE, id: 'rr1' }] }, auth3(freshToken))).status).toBe(200);
+    expect(
+      (await req3('POST', '/api/data/recipes', { docs: [{ ...RECIPE, id: 'rb1' }] }, auth3(freshToken))).status
+    ).toBe(200);
+    expect(
+      (await req3('POST', '/api/data/recipes/replace', { docs: [{ ...RECIPE, id: 'rr1' }] }, auth3(freshToken))).status
+    ).toBe(200);
 
     // The drafts are PRESERVED (no step-up): a workspace-adjacent admin-read collection
     // keeps its existing U3 gate only.
-    expect((await req3('PUT', '/api/data/migration_region_ids/m1', { doc: { id: 'm1' } }, auth3(proofless))).status).toBe(200);
+    expect(
+      (await req3('PUT', '/api/data/migration_region_ids/m1', { doc: { id: 'm1' } }, auth3(proofless))).status
+    ).toBe(200);
 
     // An AGED-OUT proof: past the TTL the same session is refused again (server-side age).
     guardNow3 += 16 * 60_000;
@@ -409,12 +479,15 @@ describe('the sensitive direct-mutation policy (audit R-2\')', () => {
 
   it('fail-closed: WITHOUT a mounted guard the sensitive direct writes are refused, drafts stay writable', async () => {
     const world4 = createU2TestWorld();
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     const app4 = express();
     let base4 = '';
     let server4: ReturnType<express.Express['listen']> | undefined;
     app4.use(express.json());
-    const resolver = createU3IdentityResolver({ verifyBearerToken: world4.verifyBearerToken, authorization: world4.authorization });
+    const resolver = createU3IdentityResolver({
+      verifyBearerToken: world4.verifyBearerToken,
+      authorization: world4.authorization,
+    });
     app4.use(dataRoutes(store, resolver)); // NO guard passed — the policy must still refuse
     await new Promise<void>((resolve) => {
       server4 = app4.listen(0, () => {
@@ -432,7 +505,9 @@ describe('the sensitive direct-mutation policy (audit R-2\')', () => {
     await world4.createActiveAccount({ username: adminName, permissions: [ADMIN_PERMISSION] });
     const token = await world4.loginAs(adminName, 'fixture-Passw0rd-1');
     expect((await req4('PUT', '/api/data/recipes/rx1', { doc: RECIPE }, auth3(token))).status).toBe(403);
-    expect((await req4('PUT', '/api/data/migration_region_ids/m2', { doc: { id: 'm2' } }, auth3(token))).status).toBe(200);
+    expect((await req4('PUT', '/api/data/migration_region_ids/m2', { doc: { id: 'm2' } }, auth3(token))).status).toBe(
+      200
+    );
     server4?.close();
   });
 });

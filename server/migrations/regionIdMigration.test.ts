@@ -1,8 +1,27 @@
-import { describe, expect, it } from 'vitest';
-import { createMemoryDataStore } from '../storage/memoryDataStore';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
+
 import { migrateRegionIds } from './regionIdMigration';
 import { sweepTranslations } from './translationSweep';
 import { translationDocId } from '../../src/core/i18n/persistence';
+
+/** GO M1: the DataStore backing is the REAL MySQL engine — one disposable scratch
+ * database for the file; every scenario claims a fresh store (queued deterministic reset). */
+let mysqlWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
+
+beforeAll(async () => {
+  if (mysqlStorageConfigured) mysqlWorld = await createMysqlStorageWorld();
+});
+
+afterAll(async () => {
+  await mysqlWorld?.close();
+  mysqlWorld = null;
+});
 
 const country = (id: string, regions: [string, string][]): Record<string, unknown> => ({
   id,
@@ -11,9 +30,9 @@ const country = (id: string, regions: [string, string][]): Record<string, unknow
   regions: regions.map(([rid, name]) => ({ id: rid, name_fr: name, name_ar: name })),
 });
 
-describe('migrateRegionIds — global uniqueness of region ids (chef Option 2)', () => {
+describe.skipIf(!mysqlStorageConfigured)('migrateRegionIds — global uniqueness of region ids (chef Option 2)', () => {
   it('qualifies every holder of a colliding id, remaps addresses, verifies uniqueness', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('countries', 'BR', country('BR', [['ce', 'Ceará']]));
     await store.put('countries', 'CM', country('CM', [['ce', 'Centre']]));
     await store.put('countries', 'TN', country('TN', [['tunis', 'Tunis']]));
@@ -51,7 +70,7 @@ describe('migrateRegionIds — global uniqueness of region ids (chef Option 2)',
   });
 
   it('is idempotent and resumable: a converged run writes nothing; a partial one converges', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('countries', 'BR', country('BR', [['ce', 'Ceará']]));
     await store.put('countries', 'CM', country('CM', [['ce', 'Centre']]));
 
@@ -66,7 +85,7 @@ describe('migrateRegionIds — global uniqueness of region ids (chef Option 2)',
     // Resumption: a PARTIAL state (the plan was PERSISTED before the interruption, one
     // country already migrated) converges through the persisted correspondence — nothing
     // applied twice, nothing lost.
-    const partial = createMemoryDataStore();
+    const partial = m1().fresh();
     await partial.put('countries', 'BR', country('BR', [['br_ce', 'Ceará']])); // already migrated
     await partial.put('countries', 'CM', country('CM', [['ce', 'Centre']])); // not yet
     // The plan persisted before the interruption (explicit correspondence):
@@ -78,7 +97,7 @@ describe('migrateRegionIds — global uniqueness of region ids (chef Option 2)',
   });
 
   it('never overwrites: an unresolvable qualified id is reported, the countries untouched', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('countries', 'BR', country('BR', [['pe', 'Pernambuco']]));
     await store.put('countries', 'PE', country('PE', [['pe', 'Lima']]));
     await store.put('countries', 'XX', country('XX', [['br_pe', 'Some region']]));
@@ -94,9 +113,9 @@ describe('migrateRegionIds — global uniqueness of region ids (chef Option 2)',
   });
 });
 
-describe('i18n sweep after the region migration (the collision is gone)', () => {
+describe.skipIf(!mysqlStorageConfigured)('i18n sweep after the region migration (the collision is gone)', () => {
   it('writes every region translation without divergence once ids are globally unique', async () => {
-    const store = createMemoryDataStore();
+    const store = m1().fresh();
     await store.put('countries', 'BR', country('BR', [['ce', 'Ceará']]));
     await store.put('countries', 'CM', country('CM', [['ce', 'Centre']]));
 

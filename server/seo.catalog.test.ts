@@ -1,10 +1,6 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
-import knex, { type Knex } from 'knex';
-import betterSqlite3 from 'better-sqlite3';
-import { rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { createSqlStore, ensureSchema } from './storage/sqlStore';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from './testing/mysqlStorage';
+import type { DataStore } from './storage/types';
 import { contractPublishedCatalog, type PublishedCatalogSource } from './storage/publishedCatalog';
 import { initialRecipes } from '../src/core/catalog';
 import { slugify } from '../src/core/shared';
@@ -20,28 +16,25 @@ import { slugify } from '../src/core/shared';
  * robot arriving after the refresh delay).
  */
 
-let db: Knex;
-let driver: betterSqlite3.Database;
-let file = '';
+let mysqlWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
 
 beforeAll(async () => {
-  file = join(tmpdir(), `seo-catalog-${process.pid}-${Date.now()}.db`);
-  driver = betterSqlite3(file);
-  db = knex({ client: 'better-sqlite3', connection: { filename: file }, useNullAsDefault: true });
-  await ensureSchema(db);
+  if (mysqlStorageConfigured) mysqlWorld = await createMysqlStorageWorld();
 });
 
 afterAll(async () => {
-  await db.destroy();
-  driver.close();
-  rmSync(file, { force: true });
+  await mysqlWorld?.close();
+  mysqlWorld = null;
 });
 
 afterEach(() => {
   vi.useRealTimers();
-  // The tests share one SQLite file: each scenario starts from an empty collection
-  driver.prepare('DELETE FROM recipes').run();
 });
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 /** A valid stored recipe (the parser of the registry accepts it as it is). */
 const doc = (name: string): Record<string, unknown> => ({
@@ -64,7 +57,7 @@ async function freshReader(source: PublishedCatalogSource | null) {
   return seo;
 }
 
-describe('seo catalog reader (getCatalog over the storage contract)', () => {
+describe.skipIf(!mysqlStorageConfigured)('seo catalog reader (getCatalog over the storage contract)', () => {
   it('serves the built-in fallback when no source is wired (no storage configured)', async () => {
     const { getCatalog } = await freshReader(null);
     const catalog = await getCatalog();
@@ -73,7 +66,7 @@ describe('seo catalog reader (getCatalog over the storage contract)', () => {
   });
 
   it('loads the published recipes completely, deletions applied, through the contract', async () => {
-    const store = createSqlStore(db);
+    const store: DataStore = m1().fresh();
     const { getCatalog } = await freshReader(contractPublishedCatalog(store));
     await store.put('recipes', 'r1', doc('Ojja'));
     await store.put('recipes', 'r2', doc('Kafteji'));
@@ -83,7 +76,7 @@ describe('seo catalog reader (getCatalog over the storage contract)', () => {
   });
 
   it('catches up incrementally: the second read applies only the new changes', async () => {
-    const store = createSqlStore(db);
+    const store: DataStore = m1().fresh();
     const { getCatalog } = await freshReader(contractPublishedCatalog(store));
     const first = await getCatalog(); // first load: the storage holds nothing yet
     expect(first.recipes).toEqual([]);
@@ -97,7 +90,7 @@ describe('seo catalog reader (getCatalog over the storage contract)', () => {
   });
 
   it('keeps the last catalog when the storage becomes unavailable', async () => {
-    const store = createSqlStore(db);
+    const store: DataStore = m1().fresh();
     const { getCatalog, setCatalogSource } = await freshReader(contractPublishedCatalog(store));
     await store.put('recipes', 'r1', doc('Ojja'));
     await getCatalog();
@@ -109,7 +102,7 @@ describe('seo catalog reader (getCatalog over the storage contract)', () => {
   });
 
   it('moves the cursor only after a page was fully applied (resume after an error)', { timeout: 30_000 }, async () => {
-    const store = createSqlStore(db);
+    const store: DataStore = m1().fresh();
     const source = contractPublishedCatalog(store);
     // The recipes feed succeeds on its first page and fails on the second one: the cursor
     // stays at the first applied page (the other collections are unaffected).
@@ -137,8 +130,7 @@ describe('seo catalog reader (getCatalog over the storage contract)', () => {
   });
 
   it('paginates a long catch-up beyond one contract page', { timeout: 30_000 }, async () => {
-    await ensureSchema(db);
-    const store = createSqlStore(db);
+    const store: DataStore = m1().fresh();
     const { getCatalog } = await freshReader(contractPublishedCatalog(store));
     for (let i = 0; i < 350; i++) await store.put('recipes', `r${i}`, doc(`Recette ${i}`));
     const catalog = await getCatalog();

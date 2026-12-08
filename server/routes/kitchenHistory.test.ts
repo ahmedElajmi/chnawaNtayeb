@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import express from 'express';
 import type { AddressInfo } from 'node:net';
 import { kitchenRoutes } from './kitchenRoutes';
@@ -6,7 +6,7 @@ import { dataRoutes } from './dataRoutes';
 import { createU3IdentityResolver } from '../authorization/identityHttp';
 import { createU2TestWorld, type U2TestWorld } from '../testing/u2World';
 import { authHttpRoutes } from '../authentication/httpRoutes';
-import { createMemoryDataStore } from '../storage/memoryDataStore';
+import { createMysqlStorageWorld, mysqlStorageConfigured, type MysqlStorageWorld } from '../testing/mysqlStorage';
 import { resetWatermarks } from '../storage/watermark';
 import type { DataStore } from '../storage/types';
 
@@ -16,11 +16,18 @@ let base = '';
 let store: DataStore;
 
 let world: U2TestWorld;
+let mysqlWorld: MysqlStorageWorld | null = null;
+const m1 = (): MysqlStorageWorld => {
+  if (!mysqlWorld) throw new Error('MySQL storage world missing — set MYSQL_* in .env');
+  return mysqlWorld;
+};
+vi.setConfig({ testTimeout: 60_000, hookTimeout: 120_000 });
 
 beforeAll(async () => {
+  if (mysqlStorageConfigured) mysqlWorld = await createMysqlStorageWorld();
   resetWatermarks();
   world = createU2TestWorld();
-  store = createMemoryDataStore();
+  store = m1().fresh();
   app = express();
   app.use(express.json());
   // (the legacy auth routes are gone — sessions come from the U2 memory world)
@@ -28,7 +35,12 @@ beforeAll(async () => {
   // The eviction test posts more entries than the production limiter allows in a minute:
   // the ceiling is lifted here so the route logic alone is under test.
   app.use(kitchenRoutes(store, { sessionVerifier: world.verifyBearerToken, syncLimit: 1000 }));
-  app.use(dataRoutes(store, createU3IdentityResolver({ verifyBearerToken: world.verifyBearerToken, authorization: world.authorization })));
+  app.use(
+    dataRoutes(
+      store,
+      createU3IdentityResolver({ verifyBearerToken: world.verifyBearerToken, authorization: world.authorization })
+    )
+  );
   await new Promise<void>((resolve) => {
     server = app.listen(0, () => {
       base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
@@ -37,8 +49,10 @@ beforeAll(async () => {
   });
 });
 
-afterAll(() => {
+afterAll(async () => {
   server?.close();
+  await mysqlWorld?.close();
+  mysqlWorld = null;
 });
 
 const get = async (path: string, headers: Record<string, string> = {}) => fetch(base + path, { headers });
@@ -89,7 +103,7 @@ const uidOf = async (token: string): Promise<string> => {
   return ((await me.json()) as { data: { user: { userId: string } } }).data.user.userId;
 };
 
-describe('kitchen history routes over HTTP', () => {
+describe.skipIf(!mysqlStorageConfigured)('kitchen history routes over HTTP', () => {
   let token = '';
   let token2 = '';
   let guestToken = '';
