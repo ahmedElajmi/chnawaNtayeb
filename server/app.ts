@@ -6,6 +6,10 @@ import { createMysqlStore, ensureMysqlStorageSchema } from './storage/mysqlStore
 import { createMysqlConnection, readMysqlConfig } from './infrastructure/mysql/connection';
 import { getAdminFirestore } from './firebaseAdmin';
 import type { DataStore } from './storage/types';
+import { runMigrations, MIGRATIONS } from './infrastructure/mysql/migrations';
+import { createMysqlReferentialCollections } from './infrastructure/mysql/referentialRepository';
+import { createMysqlStockSyncSource } from './infrastructure/mysql/stockSyncSource';
+import { EMPTY_FARMS, type RelationalSyncFarms } from './referentials/referentialRepository';
 import type { IdentityResolver } from './authorization/identityHttp';
 import { createU3IdentityResolver } from './authorization/identityHttp';
 import { createSensitiveStepUpGuard } from './authorization/stepUpPolicy';
@@ -72,6 +76,10 @@ async function createDataStore(): Promise<DataStore | null> {
       // Fail-closed: readMysqlConfig throws a precise error when MYSQL_USER/MYSQL_DATABASE
       // (and a valid MYSQL_PORT) are missing — never a silent fallback to another engine.
       const db = createMysqlConnection(readMysqlConfig());
+      // The relational schema first (idempotent runner, GET_LOCK-serialized): the socle
+      // tables (001–006) AND the L1 domain tables (referentials + sync journal). A missing
+      // migration is a deployment gap — answered loudly by the migration runner.
+      await runMigrations(db, MIGRATIONS);
       await ensureMysqlStorageSchema(db);
       const store = createMysqlStore(db);
       // Migration M1 (lot F2-L2-a): seed the central unit registry (idempotent, re-runnable).
@@ -87,6 +95,18 @@ async function createDataStore(): Promise<DataStore | null> {
       return store;
     }
   }
+}
+
+/**
+ * The relational farms of the L1 domain (GO L1): the migrated referential collections ride
+ * the SAME data endpoints (their change feed reads the relational journal, their writes
+ * are the atomic business+journal transactions); the stock publishes its owner-scoped
+ * feed the same way. ONLY the MySQL provider farms them — Firestore keeps the generic
+ * store for these collections until the cutover (no hybrid write anywhere).
+ */
+async function createRelationalFarms(db: ReturnType<typeof createMysqlConnection>): Promise<RelationalSyncFarms> {
+  const collections = createMysqlReferentialCollections(db);
+  return { collections, ownerFeeds: [createMysqlStockSyncSource(db)] };
 }
 
 /** API of the app (the web pages are added by server.ts: Vite in dev, dist/ in production). */
@@ -136,6 +156,14 @@ export async function createApiApp({ u2, u3, mfaKey, vision }: AppDependencies):
   // The storage contract: the selected provider behind it, anything else changed nowhere else.
   // No provider configured (no service account): the endpoints degrade, as before.
   const dataStore = await createDataStore();
+  // The relational farms ride the configured database when the MySQL provider is selected
+  // (a second pool over the same base — the referential domain and the stock journal live
+  // side by side with the generic engine until their next migration lands). Firestore
+  // keeps the generic store for these collections until the cutover: no hybrid write.
+  const relational: RelationalSyncFarms =
+    (process.env.DATA_STORE ?? 'firestore') === 'mysql'
+      ? await createRelationalFarms(createMysqlConnection(readMysqlConfig()))
+      : EMPTY_FARMS;
   // The server-side SEO pages read the public catalog through the same contract
   setCatalogSource(contractPublishedCatalog(dataStore));
   // The U2 authentication HTTP exposure (U4 Lot 1): the MySQL-backed U2 repositories when
@@ -240,7 +268,7 @@ export async function createApiApp({ u2, u3, mfaKey, vision }: AppDependencies):
   app.use(adminDataRoutes(dataStore, identity, u2Deps ? u2Deps.users : undefined, sensitiveStepUp));
   // The same R-2' policy guards the GENERIC data endpoints' direct writes to the public
   // catalog (recipes, ingredients, categories, units, translations, languages, themes).
-  app.use(dataRoutes(dataStore, identity, sensitiveStepUp));
+  app.use(dataRoutes(dataStore, identity, sensitiveStepUp, relational));
   app.use(visionRoutes(vision));
   app.use(seoRoutes());
 

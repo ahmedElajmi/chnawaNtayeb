@@ -4,7 +4,12 @@ import type { AddressInfo } from 'node:net';
 import type { Knex } from 'knex';
 import { createMysqlConnection, readMysqlConfig } from '../infrastructure/mysql/connection';
 import { createMysqlStockRepository } from '../infrastructure/mysql/stockRepository';
-import { createMysqlSessionRepository, createMysqlSecuritySettingsRepository, createMysqlAuthenticationRepository, createMysqlRegistration } from '../infrastructure/mysql/authenticationRepository';
+import {
+  createMysqlSessionRepository,
+  createMysqlSecuritySettingsRepository,
+  createMysqlAuthenticationRepository,
+  createMysqlRegistration,
+} from '../infrastructure/mysql/authenticationRepository';
 import { createMysqlUserRepository } from '../infrastructure/mysql/userRepository';
 import { seedStockReferentials } from '../infrastructure/mysql/seedReferentials';
 import { stockRoutes } from './stockRoutes';
@@ -12,6 +17,7 @@ import { createUserSessionHttpBridge } from '../authentication/sessionHttp';
 import { login } from '../authentication/service';
 import { hashPassword } from '../authentication/security';
 import { MIGRATIONS, runMigrations } from '../infrastructure/mysql/migrations';
+import { purgeSyncJournalScopes } from '../infrastructure/mysql/syncChanges';
 import { FakeMailSender } from '../infrastructure/memory/authenticationStore';
 
 /**
@@ -45,7 +51,11 @@ const servers: ReturnType<express.Express['listen']>[] = [];
 
 const get = (path: string, headers: Record<string, string> = {}) => fetch(base + path, { headers });
 const put = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-  fetch(base + path, { method: 'PUT', headers: { 'Content-Type': 'application/json', ...headers }, body: JSON.stringify(body) });
+  fetch(base + path, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...headers },
+    body: JSON.stringify(body),
+  });
 const del = (path: string, headers: Record<string, string> = {}) => fetch(base + path, { method: 'DELETE', headers });
 const auth = (token: string): Record<string, string> => ({ Authorization: `Bearer ${token}` });
 
@@ -129,14 +139,19 @@ afterAll(async () => {
     await db('sessions').whereIn('user_id', ids).del();
     await db('authentication').whereIn('user_id', ids).del();
     await db('users').whereIn('user_id', ids).del();
+    // The JOURNAL rows of the journey's own writes are fixture residue exactly like the
+    // rows above (append-only stream — cleaned through the explicit scope purge helper).
+    await purgeSyncJournalScopes(db, 'stock', ids);
+
     const residues = await db.raw(
       "SELECT (SELECT COUNT(*) FROM stock_entries WHERE user_id LIKE 'u-e2e-stock-%') a," +
         " (SELECT COUNT(*) FROM sessions WHERE user_id LIKE 'u-e2e-stock-%') b," +
         " (SELECT COUNT(*) FROM authentication WHERE user_id LIKE 'u-e2e-stock-%') c," +
-        " (SELECT COUNT(*) FROM users WHERE username LIKE 'u-e2e-stock-%') d"
+        " (SELECT COUNT(*) FROM users WHERE username LIKE 'u-e2e-stock-%') d," +
+        " (SELECT COUNT(*) FROM sync_changes WHERE scope LIKE 'u-e2e-stock-%' OR scope LIKE 'u-mx%') e"
     );
-    const r = residues[0][0] as { a: number; b: number; c: number; d: number };
-    expect(Number(r.a) + Number(r.b) + Number(r.c) + Number(r.d)).toBe(0);
+    const r = residues[0][0] as { a: number; b: number; c: number; d: number; e: number };
+    expect(Number(r.a) + Number(r.b) + Number(r.c) + Number(r.d) + Number(r.e)).toBe(0);
     await db.destroy();
   }
   for (const server of servers) server.close();
@@ -164,16 +179,14 @@ describe.skipIf(!configured)('stock journey END-TO-END over HTTP with real U2 se
   it('declared presence only (no quantity, no unit) and the unit-pairing refusals', async () => {
     const presence = await put('/api/stock/' + INGREDIENT_OTHER, {}, auth(aliceToken));
     expect(presence.status).toBe(200);
-    expect(((await presence.json()) as { entry: { quantity: number | null; unit_id: string | null } }).entry.quantity).toBeNull();
     expect(
-      (await put('/api/stock/' + INGREDIENT_OTHER, { quantity: 1 }, auth(aliceToken))).status
-    ).toBe(400); // missing-unit
+      ((await presence.json()) as { entry: { quantity: number | null; unit_id: string | null } }).entry.quantity
+    ).toBeNull();
+    expect((await put('/api/stock/' + INGREDIENT_OTHER, { quantity: 1 }, auth(aliceToken))).status).toBe(400); // missing-unit
     expect(
       (await put('/api/stock/' + INGREDIENT_OTHER, { quantity: -1, unit_id: 'kg' }, auth(aliceToken))).status
     ).toBe(400); // invalid-quantity
-    expect(
-      (await put('/api/stock/' + INGREDIENT_OTHER, { unit_id: 'kg' }, auth(aliceToken))).status
-    ).toBe(400); // unexpected-unit
+    expect((await put('/api/stock/' + INGREDIENT_OTHER, { unit_id: 'kg' }, auth(aliceToken))).status).toBe(400); // unexpected-unit
   });
 
   it('an ingredient OUTSIDE the seeded referential is refused (unknown-ingredient, 400)', async () => {
@@ -196,7 +209,9 @@ describe.skipIf(!configured)('stock journey END-TO-END over HTTP with real U2 se
 
   it('a REVOKED U2 session is refused (401) — the revocation is effective for the stock', async () => {
     const sessions = createMysqlSessionRepository(db);
-    const tokenHash = (await db('sessions').where({ user_id: bobUserId.value }).first('token_hash') as { token_hash: string }).token_hash;
+    const tokenHash = (
+      (await db('sessions').where({ user_id: bobUserId.value }).first('token_hash')) as { token_hash: string }
+    ).token_hash;
     expect(await sessions.revoke(tokenHash, Date.now())).toBe(true);
     expect((await get('/api/stock', auth(bobToken))).status).toBe(401);
   });

@@ -34,7 +34,13 @@ describe('createU3IdentityResolver (U2 session + U3 permissions)', () => {
 
   it('an authenticated account WITHOUT permissions is still a visitor (deny-by-default)', async () => {
     const { token } = await world.createActiveAccount({ username: 'plain' });
-    await expect(identity()(request(token))).resolves.toEqual({ owner: false, canPublish: false, canManage: false });
+    await expect(identity()(request(token))).resolves.toEqual({
+      owner: false,
+      canPublish: false,
+      canManage: false,
+      // GO L1 (additive): the session's uid rides the Identity for the owner-scoped feeds.
+      uid: expect.any(String),
+    });
   });
 
   it('the holder of authorization.manage OWNS everything (the administrator)', async () => {
@@ -43,7 +49,12 @@ describe('createU3IdentityResolver (U2 session + U3 permissions)', () => {
       permissions: [ADMIN_PERMISSION],
       roleName: 'admins',
     });
-    await expect(identity()(request(token))).resolves.toEqual({ owner: true, canPublish: true, canManage: true });
+    await expect(identity()(request(token))).resolves.toEqual({
+      owner: true,
+      canPublish: true,
+      canManage: true,
+      uid: expect.any(String),
+    });
   });
 
   it('a publisher publishes but neither manages content nor owns the system', async () => {
@@ -53,7 +64,7 @@ describe('createU3IdentityResolver (U2 session + U3 permissions)', () => {
       roleName: 'publishers',
     });
     const view: Identity = await identity()(request(token));
-    expect(view).toEqual({ owner: false, canPublish: true, canManage: false });
+    expect(view).toEqual({ owner: false, canPublish: true, canManage: false, uid: expect.any(String) });
   });
 
   it('a content manager manages content without publishing the catalog', async () => {
@@ -62,7 +73,12 @@ describe('createU3IdentityResolver (U2 session + U3 permissions)', () => {
       permissions: [CONTENT_MANAGE_PERMISSION],
       roleName: 'managers',
     });
-    await expect(identity()(request(token))).resolves.toEqual({ owner: false, canPublish: false, canManage: true });
+    await expect(identity()(request(token))).resolves.toEqual({
+      owner: false,
+      canPublish: false,
+      canManage: true,
+      uid: expect.any(String),
+    });
   });
 
   it('an UNKNOWN permission is refused by U3 (fail-closed) — no implicit grant', async () => {

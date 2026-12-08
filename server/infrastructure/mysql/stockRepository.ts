@@ -2,6 +2,7 @@ import type { Knex } from 'knex';
 import { createMysqlConnection, readMysqlConfig } from './connection';
 import { classifySqlError, withContentionBudget } from './errors';
 import { runInTransaction, type TransactionScope } from './transactions';
+import { recordSyncChanges } from './syncChanges';
 import { DesiredStockState, StockEntryState, StockRepository, StockRepositoryError } from '../../stock/stockRepository';
 
 /**
@@ -135,6 +136,10 @@ export function createMysqlStockRepository(db: Knex): StockRepository {
               await trx(TABLE)
                 .where({ user_id: userId, ingredient_id: ingredientId })
                 .update({ quantity, unit_id: unitId, updated_at: now });
+              // GO L1: the stock mutations feed the SAME relational journal (no second
+              // synchronization): the change is published inside THIS transaction — a
+              // rolled-back write never publishes, a committed write always did.
+              await recordSyncChanges(trx, 'stock', [{ id: `${userId}:${ingredientId}`, scope: userId }], now);
               return rowToState({
                 ingredient_id: ingredientId,
                 quantity,
@@ -151,6 +156,7 @@ export function createMysqlStockRepository(db: Knex): StockRepository {
               created_at: now,
               updated_at: now,
             });
+            await recordSyncChanges(trx, 'stock', [{ id: `${userId}:${ingredientId}`, scope: userId }], now);
             return rowToState({
               ingredient_id: ingredientId,
               quantity,
@@ -168,8 +174,24 @@ export function createMysqlStockRepository(db: Knex): StockRepository {
     async delete(userId, ingredientId) {
       try {
         // Idempotent by design (T-4): deleting an absent entry removes nothing and
-        // succeeds — a single statement relies on the engine's implicit atomicity.
-        await db(TABLE).where({ user_id: userId, ingredient_id: ingredientId }).delete();
+        // succeeds. GO L1: the deletion becomes a tombstone in the SAME relational
+        // journal, inside one transaction — a dead device's absence is learnable by the
+        // other devices exactly like a removal of a shared collection item.
+        await withContentionBudget(() =>
+          scope(async (trx) => {
+            const removed = await trx(TABLE).where({ user_id: userId, ingredient_id: ingredientId }).delete();
+            // A tombstone is published only when something actually disappeared: an
+            // already-absent entry is idempotence, not a change to publish.
+            if (Number(removed) > 0) {
+              await recordSyncChanges(
+                trx,
+                'stock',
+                [{ id: `${userId}:${ingredientId}`, scope: userId, deleted: true }],
+                new Date()
+              );
+            }
+          })
+        );
       } catch (error) {
         throw asRepositoryError(error);
       }

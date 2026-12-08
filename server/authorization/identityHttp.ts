@@ -25,6 +25,13 @@ export interface Identity {
   owner: boolean;
   canPublish: boolean;
   canManage: boolean;
+  /**
+   * The authenticated account's uid, when the resolver proved a session. ABSENT for a
+   * visitor. Used only by the owner-scoped feeds (the stock): the feed rows of that
+   * account — the uid is proven by the same session check, never by any payload.
+   * Additive (GO L1): every existing consumer ignores it.
+   */
+  uid?: string;
 }
 
 export const VISITOR_IDENTITY: Identity = { owner: false, canPublish: false, canManage: false };
@@ -51,11 +58,11 @@ export function createU3IdentityResolver(deps: {
     }
     if (!userId) return VISITOR_IDENTITY;
     const owner = await deps.authorization.can(userId, ADMIN_PERMISSION);
-    if (owner) return { owner: true, canPublish: true, canManage: true };
+    if (owner) return { owner: true, canPublish: true, canManage: true, uid: userId };
     const [canPublish, canManage] = await Promise.all([
       deps.authorization.can(userId, CATALOG_PUBLISH_PERMISSION),
       deps.authorization.can(userId, CONTENT_MANAGE_PERMISSION),
     ]);
-    return { owner: false, canPublish, canManage };
+    return { owner: false, canPublish, canManage, uid: userId };
   };
 }

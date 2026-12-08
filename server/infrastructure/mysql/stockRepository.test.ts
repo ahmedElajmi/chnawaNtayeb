@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createMysqlConnection, readMysqlConfig } from './connection';
 import { createMysqlStockRepository } from './stockRepository';
 import { MIGRATIONS, runMigrations } from './migrations';
+import { purgeSyncJournalScopes } from './syncChanges';
 import type { Knex } from 'knex';
 
 /**
@@ -61,6 +62,9 @@ describe.skipIf(!configured)('MySQL stock repository (real local server)', () =>
     if (!db) return;
     // Cleanup in FK order: the stock rows first, then the fixture referentials.
     await db('stock_entries').whereIn('user_id', [USER_A, USER_B]).delete();
+    // The journal rows of the fixture writes are residue of this suite exactly like the
+    // rows above (append-only stream cleaned through the explicit scope purge helper).
+    await purgeSyncJournalScopes(db, 'stock', [USER_A, USER_B]);
     await db('users').whereIn('user_id', [USER_A, USER_B]).delete();
     await db('ingredients').where('ingredient_id', INGREDIENT).delete();
     await db('units').where('unit_id', UNIT).delete();

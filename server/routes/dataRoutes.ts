@@ -7,6 +7,7 @@ import type { IdentityResolver } from '../authorization/identityHttp';
 import type { SensitiveStepUpGuard } from '../authorization/stepUpPolicy';
 import { raiseWatermark } from '../storage/watermark';
 import { DocumentValidationError } from '../storage/validation';
+import { EMPTY_FARMS, type RelationalSyncFarms } from '../referentials/referentialRepository';
 
 /** Body of the batched change feed: the client's newest revision per collection. */
 interface ChangesBody {
@@ -28,7 +29,12 @@ export function dataRoutes(
    *  re-authentication of THIS session as the review workflow's publish step. The
    *  drafts (`*_workspace`) and the manager collections keep their existing gates only.
    *  REQUIRED — its absence keeps the sensitive direct writes fail-closed (403). */
-  sensitiveStepUp?: SensitiveStepUpGuard
+  sensitiveStepUp?: SensitiveStepUpGuard,
+  /** The relational farms (GO L1): the migrated collections ride the SAME endpoints —
+   *  the writes go to their domain source (atomic business + journal transaction), the
+   *  change feed reads the relational journal. The stock's owner-scoped feed is published
+   *  with the session's uid ONLY. All the identity gates below stay upstream of it. */
+  relational: RelationalSyncFarms = EMPTY_FARMS
 ): express.Router {
   const resolveIdentity = resolver;
   const router = express.Router();
@@ -85,6 +91,9 @@ export function dataRoutes(
       return false;
     });
 
+  /** Relational source of a migrated collection, or null when the store keeps serving it. */
+  const relationalOf = (name: string) => relational.collections[name] ?? null;
+
   router.post('/api/data/changes', pollLimiter, async (req, res) => {
     if (!store) return unavailable(res);
     const identity = await resolveIdentity(req);
@@ -108,7 +117,13 @@ export function dataRoutes(
           cursor.id !== undefined ? { revision: cursor.revision, id: cursor.id } : { revision: cursor.revision };
       }
     }
-    const data = await computeChanges(rev, { read: identity.canManage ? 'admin' : 'public' }, store);
+    const data = await computeChanges(
+      rev,
+      { read: identity.canManage ? 'admin' : 'public' },
+      store,
+      relational,
+      identity.uid ?? null
+    );
     res.json({ ok: true, data });
   });
 
@@ -126,7 +141,10 @@ export function dataRoutes(
       return res.status(400).json({ ok: false, error: 'invalid_query' });
     }
     const limit = Math.min(Math.max(parseInt(String(req.query.limit ?? '100'), 10) || 100, 1), 300);
-    const items = await store.findWhere(spec.name, field, value, limit);
+    const relationalSource = relationalOf(spec.name);
+    const items = relationalSource?.findWhere
+      ? await relationalSource.findWhere(field, value, limit)
+      : await store.findWhere(spec.name, field, value, limit);
     return res.json({ ok: true, items });
   });
 
@@ -137,7 +155,9 @@ export function dataRoutes(
     if (!spec || spec.read === 'server') return res.status(404).json({ ok: false, error: 'unknown_collection' });
     const identity = await resolveIdentity(req);
     if (spec.read !== 'public' && !identity.canManage) return forbidden(res);
-    const delta = await store.changes(spec.name, 0, 1);
+    const delta = relationalOf(spec.name)
+      ? await relationalOf(spec.name)!.changes(0, 1)
+      : await store.changes(spec.name, 0, 1);
     return res.json({ ok: true, empty: delta.items.length === 0 && delta.removedIds.length === 0 });
   });
 
@@ -152,7 +172,8 @@ export function dataRoutes(
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return res.status(400).json({ ok: false, error: 'invalid_id' });
     const ownTeamRecord = spec.name === 'admins' && identity.canPublish;
     if (spec.read !== 'public' && !identity.canManage && !ownTeamRecord) return forbidden(res);
-    const doc = await store.get(spec.name, id);
+    const relationalSource = relationalOf(spec.name);
+    const doc = relationalSource ? await relationalSource.get(id) : await store.get(spec.name, id);
     return doc && doc.deleted !== true
       ? res.json({ ok: true, doc })
       : res.status(404).json({ ok: false, error: 'unknown' });
@@ -170,7 +191,10 @@ export function dataRoutes(
     const parsed = spec.parse((req.body ?? {}).doc);
     if (!parsed) return res.status(400).json({ ok: false, error: 'invalid_document' });
     try {
-      const revision = await store.put(spec.name, id, parsed);
+      const relationalSource = relationalOf(spec.name);
+      const revision = relationalSource
+        ? await relationalSource.put(id, parsed)
+        : await store.put(spec.name, id, parsed);
       raiseWatermark(spec.name, revision);
       return res.json({ ok: true, revision });
     } catch (error) {
@@ -188,7 +212,8 @@ export function dataRoutes(
     const id = req.params.id ?? '';
     if (!/^[a-zA-Z0-9_-]{1,128}$/.test(id)) return res.status(400).json({ ok: false, error: 'invalid_id' });
     try {
-      const revision = await store.remove(spec.name, id);
+      const relationalSource = relationalOf(spec.name);
+      const revision = relationalSource ? await relationalSource.remove(id) : await store.remove(spec.name, id);
       raiseWatermark(spec.name, revision);
       return res.json({ ok: true, revision });
     } catch (error) {
@@ -216,8 +241,9 @@ export function dataRoutes(
       ops.push({ name: spec.name, id, doc: parsed });
     }
     let revision = 0;
+    const relationalSource = relationalOf(spec.name);
     for (const op of ops) {
-      revision = await store.put(op.name, op.id, op.doc);
+      revision = relationalSource ? await relationalSource.put(op.id, op.doc) : await store.put(op.name, op.id, op.doc);
     }
     raiseWatermark(spec.name, revision);
     return res.json({ ok: true, revision, written: ops.length });
@@ -244,12 +270,21 @@ export function dataRoutes(
       keep.add(id);
       ops.push({ name: spec.name, id, doc: parsed });
     }
-    for (const id of await store.ids(spec.name)) {
+    let revision = 0;
+    const relationalSource = relationalOf(spec.name);
+    const keptIds = relationalSource ? await relationalSource.ids() : await store.ids(spec.name);
+    for (const id of keptIds) {
       if (!keep.has(id)) ops.push({ name: spec.name, id, doc: { deleted: true } });
     }
-    let revision = 0;
     for (const op of ops) {
-      revision = await store.put(op.name, op.id, op.doc);
+      if (relationalSource) {
+        // A relational remove publishes its tombstone itself (same atomic transaction);
+        // the kept ones are final-state puts.
+        revision =
+          op.doc.deleted === true ? await relationalSource.remove(op.id) : await relationalSource.put(op.id, op.doc);
+      } else {
+        revision = await store.put(op.name, op.id, op.doc);
+      }
     }
     raiseWatermark(spec.name, revision);
     return res.json({ ok: true, revision, written: ops.length, removed: ops.length - keep.size });

@@ -35,18 +35,25 @@ async function ensureJournal(db: Knex): Promise<void> {
   });
 }
 
+/** The runner lock is per DATABASE (see the runner's header note) — identical runners on
+ *  two scratch databases never block each other; two runners on the SAME base always do. */
+const migrationLockName = (db: Knex): string => `socle_stock_migrations:${String(db.client.database() ?? '')}`;
+
 /**
  * Applies every pending migration in order; returns the ids applied by THIS run
  * (empty = everything was already applied). A failed migration stops the run with
  * its error — the journal does not record it, so the next run retries it.
  *
- * A named MySQL lock (GET_LOCK) serializes concurrent runners (two CLIs, or two test
- * suites of the unit lane applying the schema at once): a latecomer waits, then reads
- * the journal already up to date and applies nothing.
+ * A named MySQL lock (GET_LOCK) serializes concurrent runners DELIBERATELY PER DATABASE
+ * (GO L1: two test workers run migrations on their own scratch databases in parallel —
+ * a shared lock name would serialize every worker of the campaign and starve the 30 s
+ * wait under load; one lock name per DATABASE() keeps the guarantee where it belongs:
+ * two runners against the SAME base still serialize, a latecomer waits and reads the
+ * journal already up to date and applies nothing).
  */
 export async function runMigrations(db: Knex, migrations: readonly Migration[]): Promise<string[]> {
   await ensureJournal(db);
-  await db.raw("SELECT GET_LOCK('socle_stock_migrations', 30) AS acquired");
+  await db.raw('SELECT GET_LOCK(?, 30) AS acquired', [migrationLockName(db)]);
   try {
     const applied = new Set((await db(JOURNAL).select('id')).map((row: { id: string }) => row.id as string));
     const appliedNow: string[] = [];
@@ -59,7 +66,7 @@ export async function runMigrations(db: Knex, migrations: readonly Migration[]):
     }
     return appliedNow;
   } finally {
-    await db.raw("SELECT RELEASE_LOCK('socle_stock_migrations')");
+    await db.raw('SELECT RELEASE_LOCK(?)', [migrationLockName(db)]);
   }
 }
 
@@ -329,11 +336,7 @@ export const MIGRATIONS: readonly Migration[] = [
         t.datetime('updated_at', { precision: 3 }).notNullable();
         t.unique('name', { indexName: 'roles_name_uk' });
       });
-      const addCheckIfMissing = async (
-        table: string,
-        name: string,
-        expression: string
-      ): Promise<void> => {
+      const addCheckIfMissing = async (table: string, name: string, expression: string): Promise<void> => {
         const result = await db.raw(
           'SELECT COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS' +
             ' WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?',
@@ -410,7 +413,9 @@ export const MIGRATIONS: readonly Migration[] = [
         t.integer('guard_id').notNullable().primary();
       });
       await addCheckIfMissing('authorization_guard', 'authorization_guard_singleton_chk', 'guard_id = 1');
-      await db.raw('INSERT INTO authorization_guard (guard_id) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM authorization_guard WHERE guard_id = 1)');
+      await db.raw(
+        'INSERT INTO authorization_guard (guard_id) SELECT 1 WHERE NOT EXISTS (SELECT 1 FROM authorization_guard WHERE guard_id = 1)'
+      );
 
       // Triggers on `roles` (A3-5): installed by ensureAuthorizationTriggers below —
       // called right now AND by every migration run (they need the SUPER privilege,
@@ -491,6 +496,134 @@ export const MIGRATIONS: readonly Migration[] = [
       await createIndexIfMissing(db, 'mfa_stepups_user_idx', 'mfa_stepups (user_id)');
     },
   },
+  {
+    // 007 — the relational change journal (GO L1, arbitrage A8): the single synchronization
+    // stream of the migrated relational domains. Each business write records ITS journal
+    // rows inside the SAME transaction as the write (atomicity: a rolled-back business
+    // write never publishes anything, a committed write always did).
+    //
+    // Cursor guarantee (the documented proof of the protocol):
+    // - `sync_state.last_revision` is advanced FIRST, under `SELECT ... FOR UPDATE` on the
+    //   collection's single row: every concurrent writer of the same collection serializes
+    //   on that lock, so the revisions handed to two transactions are always ordered by
+    //   COMMIT time and form a gapless prefix — a client that has consumed revision N can
+    //   never miss a committed change numbered <= N, and can never advance past a change
+    //   that is not yet committed (uncommitted increments are invisible and unreserved).
+    // - `sync_changes` rows are ordered by (revision, doc_id): the composite cursor
+    //   { revision, id } resumes exactly after the last delivered change even inside a
+    //   tie (several doc_ids at one revision).
+    // - the journal is APPEND-ONLY: no UPDATE on rows still reachable by a cursor; only the
+    //   retention purge (purgeSyncJournal, past the client's fullRefreshAfterMs window)
+    //   removes old rows — a client older than the retention window re-reads the whole
+    //   table (the documented refresh, never a silent loss).
+    // - `scope` carries the owner isolation for user-scoped domains (the stock): those rows
+    //   are only ever served through their owner-scoped feed, filtered by the uid of the
+    //   authenticated session, never published through the generic public gates.
+    id: '007_sync_journal',
+    up: async (db) => {
+      await createIfMissing(db, 'sync_state', (t) => {
+        t.string('collection_id', 64).notNullable().primary();
+        t.bigInteger('last_revision').notNullable().defaultTo(0);
+        t.datetime('updated_at', { precision: 3 }).notNullable();
+      });
+      await createIfMissing(db, 'sync_changes', (t) => {
+        t.string('collection_id', 64).notNullable();
+        t.bigInteger('revision').notNullable();
+        // uids (~22) ':' ingredient ids (<=64) fit; the longest future scoped id stays bound
+        t.string('doc_id', 160).notNullable();
+        t.string('scope', 64).notNullable().defaultTo('');
+        t.tinyint('deleted').notNullable().defaultTo(0);
+        t.datetime('changed_at', { precision: 3 }).notNullable();
+        t.primary(['collection_id', 'revision']);
+      });
+      await createIndexIfMissing(db, 'sync_changes_scope_idx', 'sync_changes (collection_id, scope, revision)');
+    },
+  },
+  {
+    // 008 — the referential domain (GO L1, priority domain): the four shared collections
+    // recipe_categories / ingredient_categories / countries / languages become real SQL
+    // tables and leave the generic DataStore. Localized names stay in COLUMNS of the row
+    // (arbitrage A1 — three frozen languages, no join ever to read a name); `countries`
+    // keeps its governorates as owned child rows (JSON interdiction), languages keep the
+    // registry shape of the i18n core. Trees self-reference with RESTRICT (a parent with
+    // children cannot be deleted by accident); regions CASCADE with their country (owned
+    // children, no other reference); everything else RESTRICT by default.
+    // Columns are the typed translation of the core parsers (parseStoredCategory,
+    // parseStoredCountry, parseStoredLanguageRegistryDoc): the core stays the rule source,
+    // the CHECKs are defense in depth only.
+    id: '008_referentials',
+    up: async (db) => {
+      const addCheckIfMissing = async (table: string, name: string, expression: string): Promise<void> => {
+        const result = await db.raw(
+          'SELECT COUNT(*) AS n FROM information_schema.TABLE_CONSTRAINTS' +
+            ' WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?',
+          [table, name]
+        );
+        if (Number(result[0][0].n) > 0) return;
+        await db.raw(`ALTER TABLE \`${table}\` ADD CONSTRAINT ${name} CHECK (${expression})`);
+      };
+      const categoryTable =
+        (table: string): (() => Promise<void>) =>
+        async () => {
+          await createIfMissing(db, table, (t) => {
+            t.string('id', 64).notNullable().primary();
+            t.string('parent_id', 64).nullable();
+            t.string('name_fr', 120).notNullable();
+            t.string('name_derja', 120).notNullable();
+            t.string('name_ar', 120).notNullable();
+            t.string('name_derja_ar', 120).nullable();
+            t.integer('sort_order').notNullable().defaultTo(0);
+            t.string('icon', 8).nullable();
+            t.tinyint('built_in').notNullable().defaultTo(0);
+            t.bigInteger('revision').notNullable().defaultTo(0);
+            t.datetime('created_at', { precision: 3 }).notNullable();
+            t.datetime('updated_at', { precision: 3 }).notNullable();
+            t.foreign('parent_id').references('id').inTable(table).withKeyName(`${table}_parent_fk`);
+          });
+          await addCheckIfMissing(table, `${table}_parent_shape_chk`, 'parent_id IS NULL OR parent_id <> id');
+        };
+      await categoryTable('recipe_categories')();
+      await categoryTable('ingredient_categories')();
+
+      await createIfMissing(db, 'countries', (t) => {
+        t.string('id', 2).notNullable().primary();
+        t.string('dial', 6).notNullable();
+        t.tinyint('enabled').notNullable().defaultTo(1);
+        t.smallint('postal_digits').nullable();
+        t.bigInteger('revision').notNullable().defaultTo(0);
+        t.datetime('created_at', { precision: 3 }).notNullable();
+        t.datetime('updated_at', { precision: 3 }).notNullable();
+      });
+      await addCheckIfMissing(
+        'countries',
+        'countries_dial_shape_chk',
+        "REGEXP_LIKE(dial, '^\\\\+[1-9][0-9]{0,3}$', 'c')"
+      );
+      await createIfMissing(db, 'country_regions', (t) => {
+        t.string('country_id', 2).notNullable();
+        t.string('region_id', 40).notNullable();
+        t.string('name_fr', 80).notNullable();
+        t.string('name_ar', 80).notNullable();
+        t.primary(['country_id', 'region_id']);
+        t.foreign('country_id')
+          .references('id')
+          .inTable('countries')
+          .withKeyName('country_regions_country_fk')
+          .onDelete('CASCADE');
+      });
+
+      await createIfMissing(db, 'languages', (t) => {
+        t.string('code', 16).notNullable().primary();
+        t.string('dir', 3).notNullable();
+        t.tinyint('is_active').notNullable().defaultTo(1);
+        t.integer('sort_order').notNullable().defaultTo(0);
+        t.bigInteger('revision').notNullable().defaultTo(0);
+        t.datetime('created_at', { precision: 3 }).notNullable();
+        t.datetime('updated_at', { precision: 3 }).notNullable();
+      });
+      await addCheckIfMissing('languages', 'languages_direction_chk', "dir IN ('ltr','rtl')");
+    },
+  },
 ];
 
 /** The `roles` triggers of the SQL defense in depth (A3-5, MySQL-only):
@@ -516,9 +649,7 @@ export async function ensureAuthorizationTriggers(db: Knex): Promise<void> {
     } catch (error) {
       const err = error as { errno?: number; code?: string; message?: string };
       const privilegeGap =
-        err.errno === 1419 ||
-        err.code === 'ER_NEED_SUPER' ||
-        String(err.message ?? '').includes('SUPER privilege');
+        err.errno === 1419 || err.code === 'ER_NEED_SUPER' || String(err.message ?? '').includes('SUPER privilege');
       if (!privilegeGap) throw error;
       console.warn(
         `[migrations] trigger ${name} NOT installed (needs SUPER or log_bin_trust_function_creators=1). ` +
